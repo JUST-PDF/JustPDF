@@ -46,20 +46,23 @@ import {
   Underline,
 } from 'lucide-react';
 import {
+  activateSignatureTool,
   deleteSelectedPages,
   duplicateSelectedPages,
   insertBlankPageAfterCurrent,
   insertImageFromFile,
   rotateSelectedPages,
+  setTool,
   showHeaderFooterDialog,
   showImagesToPdfDialog,
   showMergeDialog,
+  showMetadataDialog,
   showPdfToImagesDialog,
   showSplitDialog,
   showWatermarkDialog,
   toggleOrganizeGrid,
 } from '../../app/commands';
-import type { RibbonTabId } from '../../store/contracts';
+import type { RibbonTabId, ToolId } from '../../store/contracts';
 
 export interface RibbonItem {
   readonly label: string;
@@ -70,8 +73,13 @@ export interface RibbonItem {
   readonly run?: () => void;
   /** 열린 문서가 있어야 동작 (기본 true) */
   readonly needsDocument?: boolean;
-  /** 눌림 상태 표시 조건 */
-  readonly activeWhen?: 'organizeGrid';
+  /** 눌림 상태 표시 조건 (페이지 그리드 또는 해당 도구가 켜져 있을 때) */
+  readonly activeWhen?: 'organizeGrid' | ToolId;
+}
+
+/** 도구 버튼: 누르면 켜고, 켜져 있을 때 누르면 선택 도구로 */
+function tool(id: ToolId, label: string, icon: LucideIcon, shortcut?: string): RibbonItem {
+  return { label, icon, run: () => setTool(id, true), activeWhen: id, ...(shortcut ? { shortcut } : {}) };
 }
 
 export interface RibbonGroupSpec {
@@ -93,45 +101,30 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
   edit: [
     {
       label: '본문',
-      items: [
-        { label: '본문 수정', icon: TextCursorInput, phase: 3, shortcut: 'E' },
-        { label: '텍스트 박스', icon: Type, phase: 3, shortcut: 'T' },
-      ],
+      items: [tool('editText', '본문 수정', TextCursorInput, 'E'), tool('addText', '텍스트 박스', Type, 'T')],
     },
     {
       label: '삽입',
       items: [
         { label: '이미지', icon: ImagePlus, shortcut: 'Ctrl+V로 붙여넣기도 가능', run: () => void insertImageFromFile() },
-        { label: '링크', icon: Link, phase: 3 },
+        tool('addLink', '링크', Link),
       ],
     },
   ],
   comment: [
     {
       label: '텍스트 마크업',
-      items: [
-        { label: '형광펜', icon: Highlighter, phase: 3 },
-        { label: '밑줄', icon: Underline, phase: 3 },
-        { label: '취소선', icon: Strikethrough, phase: 3 },
-      ],
+      items: [tool('highlight', '형광펜', Highlighter, 'K'), tool('underline', '밑줄', Underline), tool('strikeout', '취소선', Strikethrough)],
     },
     {
       label: '그리기',
-      items: [
-        { label: '펜', icon: PenLine, phase: 3, shortcut: 'P' },
-        { label: '지우개', icon: Eraser, phase: 3 },
-      ],
+      items: [tool('pen', '펜', PenLine, 'P'), tool('eraser', '지우개', Eraser, 'Shift+E')],
     },
     {
       label: '도형',
-      items: [
-        { label: '사각형', icon: Square, phase: 3, shortcut: 'R' },
-        { label: '원', icon: Circle, phase: 3, shortcut: 'O' },
-        { label: '직선', icon: Minus, phase: 3, shortcut: 'L' },
-        { label: '화살표', icon: ArrowUpRight, phase: 3, shortcut: 'A' },
-      ],
+      items: [tool('rect', '사각형', Square, 'R'), tool('ellipse', '원', Circle, 'O'), tool('line', '직선', Minus, 'L'), tool('arrow', '화살표', ArrowUpRight, 'A')],
     },
-    { label: '메모', items: [{ label: '스티키 노트', icon: StickyNote, phase: 3, shortcut: 'N' }] },
+    { label: '메모', items: [tool('note', '스티키 노트', StickyNote, 'N')] },
   ],
   organize: [
     {
@@ -186,12 +179,12 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
     {
       label: '서명',
       items: [
-        { label: '전자서명', icon: Signature, phase: 3 },
-        { label: '도장', icon: Stamp, phase: 3 },
+        { label: '전자서명', icon: Signature, run: () => activateSignatureTool('sign'), activeWhen: 'signature' },
+        { label: '도장', icon: Stamp, run: () => activateSignatureTool('stamp') },
       ],
     },
-    { label: '보안', items: [{ label: '영구 마스킹', icon: EyeOff, phase: 3 }] },
-    { label: '문서 정보', items: [{ label: '메타데이터', icon: FileCog, phase: 3 }] },
+    { label: '보안', items: [tool('redact', '영구 마스킹', EyeOff)] },
+    { label: '문서 정보', items: [{ label: '메타데이터', icon: FileCog, run: showMetadataDialog }] },
   ],
   ai: [
     {

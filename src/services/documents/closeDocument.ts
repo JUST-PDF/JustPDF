@@ -3,6 +3,7 @@ import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import type { SourceId, TabId } from '../../types/brand';
 import { documentRegistry } from '../pdf/DocumentRegistry';
+import { forgetSession } from '../persistence';
 import { cancelSearch } from '../search/searchController';
 import { cancelTabLoading, forgetTab } from './openDocument';
 
@@ -15,6 +16,8 @@ export async function closeTab(tabId: TabId): Promise<void> {
   // 모델에 남은 소스 + 병합 후 Undo로 모델에서 빠진 소스까지 모두 해제
   const sourceIds = new Set<SourceId>([...(Object.keys(tab.model.sources) as SourceId[]), ...forgetTab(tabId)]);
   useDocumentsStore.getState().closeTab(tabId);
+  // 사용자가 직접 닫은 탭은 복구 대상이 아님
+  void forgetSession(tabId);
   const ui = useUiStore.getState();
   if (ui.search.tabId === tabId) cancelSearch();
   if (ui.snapshot?.tabId === tabId) ui.setSnapshot(null);

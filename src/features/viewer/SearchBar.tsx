@@ -1,7 +1,8 @@
-import { CaseSensitive, ChevronDown, ChevronUp, LoaderCircle, Search, WholeWord, X } from 'lucide-react';
+import { CaseSensitive, ChevronDown, ChevronUp, EyeOff, LoaderCircle, Search, WholeWord, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { closeSearch, findNext, findPrevious, searchFocusSignal } from '../../app/commands';
 import { IconButton } from '../../components/ui/buttons';
+import { redactSearchHits } from '../../services/annotations/markup';
 import { runSearch } from '../../services/search/searchController';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
@@ -89,6 +90,15 @@ export function SearchBar({ tabId, pages }: { tabId: TabId; pages: readonly Page
         />
         <IconButton icon={ChevronUp} label="이전 결과" shortcut="Shift+Enter" disabled={total === 0} onClick={findPrevious} />
         <IconButton icon={ChevronDown} label="다음 결과" shortcut="Enter" disabled={total === 0} onClick={findNext} />
+        <IconButton
+          icon={EyeOff}
+          label="검색 결과 모두 마스킹 표시"
+          disabled={total === 0 || search.status !== 'done'}
+          onClick={() => {
+            const count = redactSearchHits(tabId);
+            if (count > 0) useUiStore.getState().pushToast({ level: 'info', message: `검색 결과 ${count}곳을 마스킹 표시했습니다. 실제 제거는 저장(Phase 4 영구 마스킹) 시 적용됩니다.` });
+          }}
+        />
         <IconButton icon={X} label="검색 닫기" shortcut="Esc" onClick={closeSearch} />
       </div>
       {activeHit && <p className="mt-1.5 truncate px-1 text-[11px] text-fg-muted">{activeHit.snippet}</p>}

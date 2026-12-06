@@ -23,6 +23,8 @@ export async function saveTab(tabId: TabId, options: { saveAs?: boolean } = {}):
   const storage = getPlatform().storage;
   const suggestedName = ensurePdfExtension(tab.title);
   const versionAtStart = tab.version;
+  // 저장을 시작한 시점의 히스토리 위치 → 저장 중 추가 편집이 있어도 그 이후만 "미저장"으로 남는다
+  const historyTopAtStart = tab.history.past[tab.history.past.length - 1] ?? null;
   const build = (): Promise<Uint8Array> =>
     isPristine(tab)
       ? exportTabPdf(tab)
@@ -46,7 +48,7 @@ export async function saveTab(tabId: TabId, options: { saveAs?: boolean } = {}):
     if (result.status === 'cancelled') return;
 
     const changedDuringSave = useDocumentsStore.getState().tabs[tabId]?.version !== versionAtStart;
-    if (!changedDuringSave) store.markSaved(tabId, result.status === 'saved' ? result.ref : tab.saveTarget);
+    store.markSaved(tabId, result.status === 'saved' ? result.ref : tab.saveTarget, historyTopAtStart);
     if (result.status === 'saved') store.setTitle(tabId, result.name);
     ui.pushToast({
       level: 'success',

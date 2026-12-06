@@ -3,15 +3,15 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { concatTransformationMatrix, degrees, PDFDocument, StandardFonts } from 'pdf-lib';
+import { concatTransformationMatrix, degrees, PDFDict, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import { describe, expect, it } from 'vitest';
 import { createEmptyModel } from '../../store/documents/model';
-import type { ImageAnnotation } from '../../types/annotations';
+import type { Annotation, ImageAnnotation } from '../../types/annotations';
 import type { AnnotationId, AssetId, PageId, SourceId } from '../../types/brand';
 import type { DocModel, PageRef, PdfSource } from '../../types/document';
-import { pdfRect } from '../../types/geometry';
+import { pdfPoint, pdfRect } from '../../types/geometry';
 import type { CompileDeps } from './compile';
 import { compileDocument } from './compile';
 import type { FontWeight } from './fonts';
@@ -227,5 +227,187 @@ describe('compileDocument — 이미지·워터마크·쪽 번호', () => {
     expect(out[1]?.text).toContain('2쪽');
     // 서브셋: 2MB 폰트 전체가 아니라 사용한 글자만 → 출력이 작아야 한다
     expect(bytes.byteLength).toBeLessThan(150_000);
+  });
+});
+
+/* ── Phase 3: 편집·주석 내보내기 ────────────────────────────────── */
+
+const meta = (id: string, pageId = 'p1') => ({
+  id: id as AnnotationId,
+  pageId: pageId as PageId,
+  zIndex: 0,
+  opacity: 1,
+  createdAt: 0,
+  updatedAt: 0,
+});
+
+const style = (fontSize = 12, bold = false) => ({
+  fontKey: 'noto-sans-kr' as const,
+  fontSize,
+  bold,
+  italic: false,
+  color: '#112233' as const,
+  align: 'left' as const,
+  lineHeight: 1.3,
+});
+
+function modelWith(annotations: Annotation[], pageCount = 2): DocModel {
+  return {
+    ...createEmptyModel(),
+    sources: { [srcA]: source(srcA, pageCount) } as DocModel['sources'],
+    pages: Array.from({ length: pageCount }, (_, i) => pdfPage(`p${i + 1}`, srcA, i)),
+    annotations: Object.fromEntries(annotations.map((a) => [a.id, a])) as DocModel['annotations'],
+  };
+}
+
+describe('compileDocument — Phase 3 주석 평탄화', () => {
+  it('텍스트 상자(줄바꿈)·본문 수정·도형·펜·마크업을 페이지에 그린다', async () => {
+    const a = await makeSource(['A1', 'A2']);
+    const annotations: Annotation[] = [
+      { ...meta('t1'), type: 'text', rect: pdfRect(50, 200, 120, 60), rotation: 0, content: 'First line\nSecond line', style: style(), background: '#fff3bf', border: { color: '#000000', width: 1, dash: 'dashed' }, padding: 4, autoHeight: true },
+      {
+        ...meta('s1'),
+        type: 'smartTextEdit',
+        originalRect: pdfRect(49, 396, 40, 26),
+        originalText: 'A1',
+        baseline: pdfPoint(50, 400),
+        textAngle: 0,
+        newText: 'B9',
+        style: style(24),
+        maskColor: '#ffffff',
+        maskPadding: 1,
+        removeOriginal: false,
+      },
+      { ...meta('r1'), type: 'shape', shape: 'rect', rect: pdfRect(200, 100, 80, 40), rotation: 15, cornerRadius: 0, stroke: { color: '#e03131', width: 2, dash: 'solid' }, fill: null },
+      { ...meta('e1'), type: 'shape', shape: 'ellipse', rect: pdfRect(200, 200, 60, 30), rotation: 0, stroke: { color: '#1c7ed6', width: 1, dash: 'dotted' }, fill: '#d0ebff' },
+      { ...meta('ar'), type: 'shape', shape: 'arrow', start: pdfPoint(60, 60), end: pdfPoint(160, 90), heads: 'both', headSize: 10, stroke: { color: '#000000', width: 2, dash: 'solid' }, fill: null },
+      { ...meta('d1'), type: 'drawing', strokes: [{ points: [10, 10, 20, 30, 40, 35] }, { points: [100, 100] }], color: '#2f9e44', width: 3, tool: 'marker', opacity: 0.4 },
+      { ...meta('h1'), type: 'highlight', markup: 'highlight', rects: [pdfRect(48, 395, 30, 28)], color: '#ffd43b', selectedText: 'A1', comment: null, opacity: 0.4 },
+      { ...meta('u1'), type: 'highlight', markup: 'underline', rects: [pdfRect(48, 395, 30, 28)], color: '#1c7ed6', selectedText: 'A1', comment: null },
+    ];
+    const bytes = await compileDocument(modelWith(annotations), deps({ [srcA]: a }));
+    const out = await inspect(bytes);
+    expect(out[0]?.text).toContain('First line');
+    expect(out[0]?.text).toContain('Second line');
+    expect(out[0]?.text).toContain('B9');
+    // 두 줄은 위→아래로 lineHeight(12×1.3) 간격
+    const first = out[0]!.items.find((it) => it.str === 'First line')!;
+    const second = out[0]!.items.find((it) => it.str === 'Second line')!;
+    expect(first.transform[5] - second.transform[5]).toBeCloseTo(15.6, 1);
+    // 첫 줄 기준선 = 상자 위(260) − padding(4) − 0.82×12
+    expect(first.transform[5]).toBeCloseTo(260 - 4 - 9.84, 1);
+
+    // 형광펜은 Multiply 블렌드, 마커 펜은 둥근 끝 (ExtGState로 기록)
+    const doc = await PDFDocument.load(bytes);
+    const page = doc.getPage(0);
+    const gsDict = page.node.Resources()?.lookup(PDFName.of('ExtGState'), PDFDict);
+    const modes = (gsDict?.entries() ?? []).map(([, v]) => String((doc.context.lookup(v) as PDFDict).get(PDFName.of('BM'))));
+    expect(modes).toContain('/Multiply');
+    expect(out[1]?.text).toBe('A2'); // 다른 페이지는 영향 없음
+  });
+
+  it.skipIf(!hasKoreanFont)('한글 텍스트 상자와 본문 수정은 서브셋 폰트로 텍스트 추출 가능', async () => {
+    const a = await makeSource(['A1']);
+    const annotations: Annotation[] = [
+      { ...meta('t1'), type: 'text', rect: pdfRect(50, 200, 200, 40), rotation: 90, content: '회의록 초안', style: style(14, true), background: null, border: null, padding: 4, autoHeight: true },
+      {
+        ...meta('s1'),
+        type: 'smartTextEdit',
+        originalRect: pdfRect(49, 396, 40, 26),
+        originalText: 'A1',
+        baseline: pdfPoint(50, 400),
+        textAngle: 0,
+        newText: '수정된 본문',
+        style: style(24),
+        maskColor: '#ffffff',
+        maskPadding: 1,
+        removeOriginal: false,
+      },
+    ];
+    const out = await inspect(await compileDocument(modelWith(annotations, 1), deps({ [srcA]: a })));
+    expect(out[0]?.text).toContain('회의록 초안');
+    expect(out[0]?.text).toContain('수정된 본문');
+  });
+
+  it('메모는 /Text(+/AP), 링크는 /Link(URI·페이지 이동) 네이티브 주석', async () => {
+    const a = await makeSource(['A1', 'A2']);
+    const annotations: Annotation[] = [
+      { ...meta('n1'), type: 'note', anchor: pdfPoint(300, 450), content: '## 확인 필요\n- 숫자 검토', color: '#fcc419', collapsed: true, origin: 'user', popupSize: { width: 200, height: 120 } },
+      { ...meta('l1'), type: 'link', rect: pdfRect(50, 50, 100, 20), target: { kind: 'url', url: 'https://example.com/a' }, showBorder: false },
+      { ...meta('l2'), type: 'link', rect: pdfRect(50, 80, 100, 20), target: { kind: 'page', pageId: 'p2' as PageId }, showBorder: true },
+      { ...meta('l3'), type: 'link', rect: pdfRect(50, 110, 100, 20), target: { kind: 'url', url: 'javascript:alert(1)' }, showBorder: false },
+    ];
+    const bytes = await compileDocument(modelWith(annotations), deps({ [srcA]: a }));
+    const task = getDocument({ data: bytes.slice() });
+    const pdf = await task.promise;
+    const list = await (await pdf.getPage(1)).getAnnotations();
+    const note = list.find((x) => x.subtype === 'Text');
+    expect(note?.contentsObj?.str ?? note?.contents).toContain('확인 필요');
+    expect(note?.hasAppearance).toBe(true);
+    const links = list.filter((x) => x.subtype === 'Link');
+    expect(links.map((l) => l.url).filter(Boolean)).toEqual(['https://example.com/a']); // javascript: 는 기록 안 함
+    const internal = links.find((l) => l.dest);
+    expect(internal).toBeDefined();
+    expect(await pdf.getPageIndex((internal!.dest as [{ num: number; gen: number }])[0])).toBe(1);
+    await task.destroy();
+  });
+
+  it('분할로 링크 대상 페이지가 빠지면 그 링크는 생략', async () => {
+    const a = await makeSource(['A1', 'A2']);
+    const link: Annotation = { ...meta('l2'), type: 'link', rect: pdfRect(50, 80, 100, 20), target: { kind: 'page', pageId: 'p2' as PageId }, showBorder: true };
+    const bytes = await compileDocument(modelWith([link]), deps({ [srcA]: a }), { mode: 'fresh', pageIds: ['p1'] as PageId[] });
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPage(0).node.Annots()?.size() ?? 0).toBe(0);
+  });
+
+  it('적용 전 마스킹 표시가 있으면 저장을 막는다 (가짜 마스킹 방지)', async () => {
+    const a = await makeSource(['A1']);
+    const redaction: Annotation = { ...meta('x1'), type: 'redaction', rects: [pdfRect(40, 390, 50, 30)], fillColor: '#000000', overlayText: null, source: 'area', matchedText: null };
+    await expect(compileDocument(modelWith([redaction], 1), deps({ [srcA]: a }))).rejects.toMatchObject({
+      appError: { message: expect.stringContaining('영구 마스킹') },
+    });
+  });
+});
+
+describe('compileDocument — 문서 속성', () => {
+  async function sourceWithInfo() {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 300]);
+    doc.setTitle('Old Title');
+    doc.setAuthor('Secret Author Kim');
+    doc.setSubject('Old Subject');
+    const xmp = doc.context.stream('<x:xmpmeta>Secret Author Kim</x:xmpmeta>', { Type: 'Metadata', Subtype: 'XML' });
+    doc.catalog.set(PDFName.of('Metadata'), doc.context.register(xmp));
+    return doc.save({ useObjectStreams: false });
+  }
+
+  it('제목·작성자·키워드 변경을 Info에 반영하고 낡은 XMP는 제거', async () => {
+    const a = await sourceWithInfo();
+    const model: DocModel = {
+      ...modelWith([], 1),
+      metadata: { ...createEmptyModel().metadata, title: '새 제목', author: '홍길동', subject: '', keywords: ['보고서', '2026'] },
+    };
+    const doc = await PDFDocument.load(await compileDocument(model, deps({ [srcA]: a })), { updateMetadata: false });
+    expect(doc.getTitle()).toBe('새 제목');
+    expect(doc.getAuthor()).toBe('홍길동');
+    expect(doc.getSubject()).toBeUndefined();
+    expect(doc.getKeywords()).toBe('보고서 2026');
+    expect(doc.getProducer()).toBe('PDF Studio');
+    expect(doc.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
+  });
+
+  it('모든 메타데이터 제거: Info·XMP 객체가 파일에 남지 않는다', async () => {
+    const a = await sourceWithInfo();
+    const model: DocModel = { ...modelWith([], 1), metadata: { ...createEmptyModel().metadata, title: 'Old Title', author: 'Secret Author Kim', stripAll: true } };
+    const bytes = await compileDocument(model, deps({ [srcA]: a }));
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    expect(doc.context.trailerInfo.Info).toBeUndefined();
+    expect(doc.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
+    // 참조가 끊긴 객체까지 포함해 모든 간접 객체를 훑어도 작성자 문자열이 없어야 한다
+    const leaked = doc.context.enumerateIndirectObjects().some(([, obj]) => {
+      if (obj instanceof PDFDict) return obj.get(PDFName.of('Author')) !== undefined;
+      return obj.toString().includes('Secret Author');
+    });
+    expect(leaked).toBe(false);
   });
 });

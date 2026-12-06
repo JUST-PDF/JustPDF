@@ -7,6 +7,7 @@ import fontkit from '@pdf-lib/fontkit';
 import type { PDFDocument, PDFFont } from 'pdf-lib';
 import { StandardFonts } from 'pdf-lib';
 import type { MeasureText } from '../../lib/decorations/placements';
+import { forceLongLocaInTtfSubsets } from './fontkitPatch';
 
 export type FontWeight = 'regular' | 'bold';
 export type FontBytesLoader = (weight: FontWeight) => Promise<Uint8Array>;
@@ -53,7 +54,9 @@ export class ExportFonts {
         this.#doc.registerFontkit(fontkit);
         this.#fontkitRegistered = true;
       }
-      font = await this.#doc.embedFont(await this.#loader(weight), { subset: true });
+      const bytes = await this.#loader(weight);
+      forceLongLocaInTtfSubsets(bytes); // 서브셋 글리프가 빈칸이 되는 fontkit 버그 우회 (fontkitPatch.ts)
+      font = await this.#doc.embedFont(bytes, { subset: true });
       this.#unicode.set(weight, font);
     }
     return font;

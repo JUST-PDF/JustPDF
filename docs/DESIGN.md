@@ -1,0 +1,585 @@
+# PDF Studio — 1단계 설계안
+
+> 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기
+> 1차: Vite 로컬 웹앱 → 추후 Tauri v2 데스크톱 앱으로 그대로 패키징
+> 작성일: 2026-12-06 · 상태: **승인됨 (2026-12-06)**. §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
+
+이 문서는 설명과 결정 사항을 담고, **핵심 계약(타입·인터페이스·좌표 변환)은 실제 컴파일되는 코드로 작성**해 두었다. 문서와 코드가 어긋나지 않도록 코드 파일이 단일 진실 공급원(Single Source of Truth)이다.
+
+| 설계 산출물 (작성 완료) | 내용 |
+|---|---|
+| [src/types/annotations.ts](../src/types/annotations.ts) | 주석·수정 객체 10종 판별 유니온 |
+| [src/types/document.ts](../src/types/document.ts) | 문서 모델(DocModel), 페이지, 워터마크, OCR 결과, 보기 상태 |
+| [src/types/geometry.ts](../src/types/geometry.ts) | 좌표계 브랜드 타입(PdfRect/ViewportRect…), PageGeometry |
+| [src/types/brand.ts](../src/types/brand.ts) · [errors.ts](../src/types/errors.ts) | ID 브랜드 타입, 에러 분류 |
+| [src/lib/coords/](../src/lib/coords/viewport.ts) | 좌표 변환 순수 함수 (matrix · viewport · rect) |
+| [src/services/platform/StorageAdapter.ts](../src/services/platform/StorageAdapter.ts) | 파일 I/O 추상화 |
+| [src/services/platform/NetworkAdapter.ts](../src/services/platform/NetworkAdapter.ts) | 네트워크 추상화 + 에러 분류 |
+| [src/store/contracts.ts](../src/store/contracts.ts) | Zustand 스토어 7개의 상태·액션 계약 |
+| [src/lib/annotations/handlers.ts](../src/lib/annotations/handlers.ts) | 타입별 동작 레지스트리 계약 (완전성 강제) |
+| [src/services/ocr/local/protocol.ts](../src/services/ocr/local/protocol.ts) | OCR Web Worker 메시지 프로토콜 |
+
+### 설계 단계 검증 결과
+
+- **TypeScript 7.0.2 strict** (`noUncheckedIndexedAccess`, `verbatimModuleSyntax` 포함) 타입 체크 통과.
+- **단위 테스트 39개 통과** (Vitest 5.1): 회전 4종 모서리 대응, 왕복 변환, CropBox 오프셋, UserUnit, HiDPI 상한, 영역 렌더 역변환.
+- **pdf.js 동등성 테스트 통과**: pdf-lib으로 만든 까다로운 페이지(/Rotate 90·270·180, CropBox 오프셋, UserUnit 2) × 추가 회전 4종 × 줌 4종 = 64개 조합에서 우리 행렬이 실제 pdfjs-dist 6.5 `PageViewport.transform`과 소수점 9자리까지 일치.
+- **타입 수준 테스트** ([schema.typetest.ts](../src/types/__typetests__/schema.typetest.ts)): PdfRect/ViewportRect 혼용, PageId/AnnotationId 혼용, `line` 도형에 `rect` 지정 같은 실수가 컴파일 에러가 되는지 검사. 이 테스트로 실제 구멍을 하나 찾아 고쳤다. `intersects(pdfRect, viewportRect)`가 제네릭 추론(S = `'pdf' | 'viewport'`)으로 통과하던 문제로, 두 번째 인자에 `NoInfer<S>`를 적용했다.
+
+---
+
+## 0. 승인 시 확정된 설계 원칙 (필수 조건)
+
+### P1. 작업 위치와 이력
+- 구현은 사용자가 지정한 프로젝트 폴더의 git 저장소에서만 진행한다.
+- **초기 커밋 = 설계 문서 + 계약 코드**(`docs/`, `src/types`, `src/lib`, `src/services/platform`, `src/services/ocr/local/protocol.ts`, `src/store/contracts.ts`). 구현 코드는 그 뒤에 Phase 단위로 커밋한다.
+- 내려받는 자산(`public/fonts`, `public/models`)과 `node_modules`, 빌드 결과는 `.gitignore`로 제외한다.
+
+### P2. 네이티브 PDF 주석은 Appearance Stream(`/AP`)을 반드시 직접 생성 (Phase 4)
+하이브리드 저장에서 PDF 주석으로 기록하는 객체(형광펜·밑줄·취소선, 펜, 사각형·원·직선·화살표, 노트, 테두리 있는 링크)는 **뷰어가 외관을 다시 만들어 줄 것이라고 가정하지 않는다.** `/NeedAppearances`에도 의존하지 않는다.
+
+| 주석 | PDF 하위 유형 | 필수 사전 항목 | `/AP /N` 내용 |
+|---|---|---|---|
+| 형광펜 | `/Highlight` | `/QuadPoints` `/C` `/CA` | 사각형 채움 + ExtGState `/BM /Multiply`, `/ca` |
+| 밑줄·취소선 | `/Underline` `/StrikeOut` | `/QuadPoints` `/C` | 줄별 선분 |
+| 펜 | `/Ink` | `/InkList` `/BS` `/C` | 폴리라인(둥근 끝·이음) |
+| 사각형·원 | `/Square` `/Circle` | `/BS` `/C` `/IC` | 사각형 / 베지어 4개 근사 타원 |
+| 직선·화살표 | `/Line` | `/L` `/LE` `/BS` | 선분 + 화살촉 삼각형 |
+| 노트 | `/Text` (+ `/Popup`) | `/Contents` `/Name /Comment` | 말풍선 아이콘 |
+| 링크 | `/Link` | `/A` (`/URI`·`/GoTo`) `/Border` | 테두리 표시일 때만 |
+
+- 모든 주석에 공통으로 `/F 4`(Print: 인쇄에도 나옴), `/NM`, `/M`, `/Rect`를 넣는다.
+- 외관은 Form XObject로 만든다. `/BBox`는 `/Rect`와 일치시키고 선 두께 여유를 포함한다. `/Resources`에는 투명도와 블렌드용 ExtGState를 넣는다.
+- 외관 생성 함수는 타입별 순수 함수(`export/appearance/*.ts`)로 두고, 주석 객체에서 콘텐츠 스트림 문자열을 만든다. 단위 테스트 대상이다.
+- **검증**:
+  - ① 구조 테스트: 출력의 모든 주석이 비어 있지 않은 `/AP /N` 스트림을 갖고 `BBox`가 `Rect`를 포함하는지 확인한다.
+  - ② 교차 엔진 렌더 테스트: pdf.js(Firefox 내장 뷰어 엔진)와 PDFium WASM 바인딩(Chrome·Edge 내장 뷰어 엔진)으로 렌더해서 주석 영역 픽셀이 빈 페이지와 다른지 확인한다. PDFium 바인딩 패키지는 Phase 4 착수 시 확정한다.
+
+### P3. 재편집 메타데이터 × 레드액션 보안 (Phase 4)
+앱 재편집용 데이터(`/NM pdfstudio:*` 주석 + 앱 JSON)는 **원본 모델을 그대로 직렬화하지 않는다.** 반드시 `sanitizeForEmbed(model, redactions)` 정제 투영을 거친다.
+
+1. **레드액션 객체는 적용 후 소멸한다.** 영역, `matchedText`, `source` 어느 것도 앱 데이터에 남기지 않는다(가림 상자는 래스터에 이미 구워져 있다).
+2. **스마트 본문 수정의 `originalText`는 앱 데이터에 절대 기록하지 않는다**(`removeOriginal` 여부와 무관). 재편집에는 `originalRect`·`newText`·`style`·`maskColor`만 있으면 된다.
+3. **레드액션 영역과 겹치는 객체는 제거한다**: 주석(형광펜 `selectedText`·`comment` 포함), 양식 필드 값, OCR 줄, 링크.
+4. 레드액션이 적용된 페이지의 **`/Thumb`(내장 썸네일), `/PieceInfo`**를 제거한다. 문서의 **`/StructTreeRoot`**(태그 PDF의 `/ActualText`·`/Alt`에 원문이 남을 수 있음)도 제거하고 사용자에게 알린다.
+5. **누출 검사기(Leak Guard)는 테스트뿐 아니라 실제 저장 경로에서도 실행한다.**
+   - 비밀 문자열 집합: 레드액션 영역 아래의 텍스트 항목, OCR 줄, `matchedText`, 제거 대상 `originalText`를 모은다. NFC 정규화를 하고, 한글은 2자 이상, 그 외 문자는 4자 이상만 대상으로 한다(짧은 문자열의 오탐 방지).
+   - 검사 대상 A: 출력 PDF를 pdf.js로 다시 열어 **전 페이지 텍스트 추출**한 결과. 서브셋 폰트로 인코딩된 텍스트는 바이트 검색으로 찾을 수 없어서 필요하다.
+   - 검사 대상 B: **모든 간접 객체의 원시 바이트**. 스트림은 Flate 해제 후 검사하고, Info·XMP·주석 `/Contents`·`/T`·앱 JSON·양식 값·북마크 제목을 포함한다. 인코딩은 UTF-8, UTF-16BE(BOM), PDFDocEncoding/Latin-1, 16진 문자열 변형까지 본다.
+   - 하나라도 발견되면 **저장을 중단**하고 발견 위치를 보여준다(예: "북마크 제목 1건, 메모 1건"). 사용자는 "해당 항목도 제거 후 저장" 또는 취소를 고른다.
+- **자동 테스트 픽스처**: 비밀 문자열을 본문 텍스트, Info Title, XMP, 북마크 제목, 겹치는 형광펜의 `selectedText`, 영역 밖 메모, `removeOriginal` 본문 수정, 영역 아래 OCR 줄, 영역 아래 양식 값, 페이지 썸네일에 심어 둔다. 기대 결과는 다음과 같다.
+  - 영역과 관련된 항목은 **출력 전체(전 스트림·메타데이터·앱 JSON) 기준 0건**이어야 한다.
+  - 영역 밖에서 사용자가 직접 쓴 메모처럼 정책상 남는 항목은 Leak Guard가 **반드시 보고**해야 한다.
+
+---
+
+## 1. 기술 스택 (2026-12 기준 최신 안정 버전 확인)
+
+| 영역 | 패키지 | 버전 | 비고 |
+|---|---|---|---|
+| Core | react / react-dom | 19.3 | |
+| 빌드 | vite / @vitejs/plugin-react | 8.4 / 6.3 | Node 22.12+ 필요 (현재 22.17 ✓) |
+| 언어 | typescript | 7.0 | Go 네이티브 컴파일러. `baseUrl` 제거됨 → `paths`만 사용 |
+| 스타일 | tailwindcss / @tailwindcss/vite | 4.3 | CSS-first 설정(`@theme`), `@custom-variant`로 dark/sepia |
+| 아이콘·MD | lucide-react / react-markdown / remark-gfm | 1.88 / 10.1 / 4.0 | 수식 렌더링용 remark-math + rehype-katex 추가 제안 |
+| PDF 렌더 | pdfjs-dist | **6.5** | ⚠ v6 변경점은 아래 참고 |
+| PDF 편집 | pdf-lib / @pdf-lib/fontkit | 1.17.1 / 1.1.1 | 2021년 이후 릴리스 없음(안정적이지만 유지보수 중단) → 리스크 항목 참고 |
+| ZIP | jszip | 3.10 | |
+| OCR | onnxruntime-web | 1.31 | `onnxruntime-web/webgpu` 진입점, WASM 자동 폴백 |
+| 상태 | zustand / immer | 5.1 / 11.2 | Immer 패치로 Undo/Redo |
+| 저장 | idb | 8.0 | |
+| 정렬 DnD | @dnd-kit/core · sortable | 6.3 / 10.0 | 썸네일·탭·이미지 목록 재정렬 (직접 구현 대비 접근성·터치 지원) |
+| 자산 복사 | vite-plugin-static-copy | 4.1 | pdf.js cmaps/폰트/wasm, ORT wasm을 로컬로 복사 (오프라인 동작) |
+| 테스트 | vitest | 5.1 | |
+
+**pdf.js v6에서 확인한 변경점** (설치 후 타입 정의로 직접 확인):
+- 문서 해제는 `PDFDocumentProxy.destroy()`가 아니라 **`loadingTask.destroy()`** 로 한다. `PDFDocumentProxy`에는 `destroy()`가 없다.
+- `getDocument`의 `isEvalSupported` 옵션은 없어졌다. 대신 `cMapUrl`, `standardFontDataUrl`, **`wasmUrl`**(JBIG2/OpenJPEG/QCMS), **`iccUrl`** 을 로컬 경로로 지정한다.
+- `page.render({ canvas, viewport, transform })`: `canvas`를 넘기는 방식이 기본이고 `canvasContext`는 선택 사항이다.
+- `TextLayer` 클래스는 v4와 같은 API다(`new TextLayer({ textContentSource, container, viewport }).render()`).
+- `RendererWorker`(오프스크린 렌더 워커, `enableWebGPU` 옵션)가 새로 생겼다. Phase 1에서 실험만 하고, 기본은 표준 캔버스 렌더로 둔다.
+- `getDocument({ data })`는 버퍼를 워커로 **transfer(detach)** 한다. 원본 `Uint8Array`는 pdf-lib 내보내기와 IndexedDB 저장에도 쓰므로 **pdf.js에는 항상 `bytes.slice()` 복사본**을 넘긴다.
+
+**대상 브라우저**: Chromium 계열(Chrome/Edge) 최신을 1순위로 한다. Tauri v2의 Windows 웹뷰(WebView2)도 Chromium이라 일치한다. Firefox/Safari는 best-effort로 두고, File System Access API가 없으면 다운로드로, WebGPU가 없으면 WASM으로 폴백한다.
+
+---
+
+## 2. 아키텍처 개요
+
+```
+┌──────────────────────────── UI (React 19) ─────────────────────────────┐
+│ features/  titlebar · ribbon · viewer · sidebar · organize · convert …  │
+│            ▲ 구독(selectors)                      │ 액션 호출            │
+└────────────┼──────────────────────────────────────┼─────────────────────┘
+┌────────────┴──────── store/ (Zustand) ────────────▼─────────────────────┐
+│ documents(모델·히스토리·보기) · ui · settings · ocr · ai · signatures · clipboard │
+│   └ 모든 문서 변경 = commit(recipe) → immer 패치 → Undo/Redo               │
+└────────────┬───────────────────────────────────────────────┬────────────┘
+             │ 순수 데이터                                     │ 비직렬화 런타임 객체
+┌────────────▼────────── services/ ───────────────────────────▼───────────┐
+│ pdf/      DocumentRegistry(sourceId→PDFDocumentProxy) · RenderScheduler  │
+│ export/   compile(DocModel+원본바이트 → PDF 바이트) · redaction · gc      │
+│ ocr/      OcrService ─▶ [Web Worker: onnxruntime-web PaddleOCR]          │
+│           vision/ (chat-vision · mistral-ocr · upstage-parse)            │
+│ ai/       AiClient(SSE) · contextBuilder · mapReduce                     │
+│ persistence/ idb · autosave · AssetStore(assetId→Blob)                   │
+│ platform/ ── StorageAdapter ── NetworkAdapter ──┐                         │
+└──────────────────────────────────────────────────┼─────────────────────┘
+                 웹: FSA API / fetch + Vite 프록시 │ Tauri: plugin-fs / plugin-dialog / plugin-http
+┌──────────────────────────────────────────────────▼─────────────────────┐
+│ lib/ (순수 함수, React·DOM·pdf.js 무의존) coords · annotations · text · sse … │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+**계층 규칙**
+1. `lib/`는 아무것도 import하지 않는다(타입 제외). 모든 수학·파싱 로직이 여기 있고 100% 단위 테스트 대상이다.
+2. `services/`는 React를 모른다. 스토어는 액션 계층에서만 서비스를 호출한다.
+3. `features/`(UI)는 `window.fetch`, `showSaveFilePicker`, `localStorage`를 **직접 호출하지 않는다**. 반드시 `Platform` 컨텍스트를 거친다. Tauri 전환 시 수정 범위가 `services/platform/tauri/` 하나로 끝나게 하기 위해서다.
+4. 무거운 객체(PDFDocumentProxy, 캔버스, Worker, Blob)는 스토어 밖의 레지스트리에 둔다. 스토어에는 직렬화 가능한 데이터만 둔다.
+
+---
+
+## 3. 폴더 구조
+
+```
+pdf-studio/
+├─ index.html
+├─ package.json
+├─ vite.config.ts              # React · Tailwind v4 · 정적 자산 복사 · 프록시 플러그인
+├─ tsconfig.json · tsconfig.app.json · tsconfig.node.json
+├─ server/                     # Vite dev/preview 미들웨어 (Node 전용, 앱 번들 미포함)
+│  ├─ proxyPdf.ts              # GET  /api/proxy-pdf?url=…
+│  ├─ proxyApi.ts              # POST /api/proxy  (AI/OCR API CORS 우회, SSE 패스스루)
+│  └─ requestGuards.ts         # 동일 출처·Host 검사, URL 검증, 크기/시간 제한
+├─ scripts/
+│  └─ fetch-assets.mjs         # Noto Sans KR · PaddleOCR ONNX 모델 다운로드 + SHA-256 검증
+├─ public/
+│  ├─ fonts/                   # NotoSansKR-Regular.ttf / -Bold.ttf   (스크립트로 받음, git 제외)
+│  └─ models/ocr/              # det.onnx · rec_korean.onnx · dict.txt (스크립트로 받음, git 제외)
+│     ※ 자동 복사: /pdfjs/{cmaps,standard_fonts,wasm,iccs}/ · /ort/*.wasm
+├─ docs/DESIGN.md              # 이 문서
+└─ src/
+   ├─ main.tsx · App.tsx · index.css
+   ├─ app/
+   │  ├─ PlatformProvider.tsx  # Storage/Network 어댑터 주입
+   │  ├─ shortcuts.ts          # 전역 단축키 맵 + 디스패처
+   │  └─ bootstrap.ts          # pdf.js 워커 설정, 복구 세션 확인
+   ├─ types/                   # ✅ brand · geometry · annotations · document · errors (+ __typetests__)
+   ├─ lib/                     # 순수 함수
+   │  ├─ coords/               # ✅ matrix · viewport · rect (+ 테스트 2종)
+   │  ├─ annotations/          # ✅ handlers(계약) · geometry(타입별 bounds/hitTest/translate) · eraser
+   │  ├─ text/                 # textRuns(본문 런 그룹핑) · search · tokens(토큰 추정) · chunking
+   │  ├─ pages/selector.ts     # "1-3, 5, 8-" 파서
+   │  ├─ url/normalizePdfUrl.ts# arXiv abs→pdf 등
+   │  ├─ sse.ts                # SSE 스트림 파서
+   │  ├─ color.ts              # 배경색 샘플링(중앙값) · hex↔rgb
+   │  └─ id.ts                 # ✅
+   ├─ services/
+   │  ├─ platform/             # ✅ 인터페이스 · web/ (Phase 1) · tauri/ (Phase 6)
+   │  ├─ pdf/                  # pdfjs · DocumentRegistry · RenderScheduler · CanvasPool · textIndex · snapshot
+   │  ├─ export/               # compile · fonts · writers/ · redaction · forms · searchableText · gc · compress · convert
+   │  ├─ ocr/                  # OcrService · local/(protocol ✅ · ocr.worker · det · rec · postprocess) · vision/
+   │  ├─ ai/                   # AiClient · providers · prompts · contextBuilder · mapReduce
+   │  ├─ persistence/          # db(idb 스키마) · autosave · recovery · AssetStore
+   │  └─ print.ts
+   ├─ store/
+   │  ├─ contracts.ts          # ✅ 전체 스토어 계약
+   │  ├─ documents/            # store · history · actions/{annotations,pages,forms,metadata} · selectors
+   │  └─ ui.ts · settings.ts · ocr.ts · ai.ts · signatures.ts · clipboard.ts
+   ├─ features/
+   │  ├─ titlebar/             # TabBar · QuickAccess · OpenUrlDialog
+   │  ├─ ribbon/               # Ribbon · tabs/{Home,Edit,Comment,Organize,Convert,Protect,Ai}Tab
+   │  ├─ viewer/               # Viewport · PageView · PageCanvas · TextLayer · FormLayer
+   │  │                        # AnnotationLayer(SVG) · SearchBar · FloatingPropertyBar · tools/*
+   │  ├─ annotations/          # svg/(타입별 렌더러) · canvas/(래스터 페인터) · editors/
+   │  ├─ sidebar/              # Thumbnails · Outline · AnnotationList
+   │  └─ organize/ · convert/ · protect/ · ocr/ · ai/ · settings/
+   └─ components/ui/           # Button · Dialog · Popover · Slider · ColorPicker · Toast · Progress …
+```
+
+---
+
+## 4. 문서 모델: "원본 불변 + 선언적 편집"
+
+**핵심 결정**: 원본 PDF 바이트는 절대 수정하지 않는다. 사용자가 하는 모든 작업은 [`DocModel`](../src/types/document.ts)이라는 순수 JSON 데이터의 변경이다. PDF 바이트는 **저장·인쇄·변환하는 순간에만** pdf-lib 파이프라인(§10.9)이 원본 + 모델을 합성해서 만든다.
+
+```ts
+interface DocModel {
+  sources:     Record<SourceId, PdfSource>;     // 원본 PDF들 (병합 시 추가), 바이트는 IndexedDB에 sha256 키로
+  pages:       PageRef[];                        // 최종 페이지 순서 = 배열 순서
+  annotations: Record<AnnotationId, Annotation>; // 10종 판별 유니온
+  formValues:  Record<string, FormValue>;        // AcroForm 값
+  metadata:    DocumentMetadata;
+  watermarks:  WatermarkSpec[];                  // 선언적 → 미리보기는 오버레이, 반영은 내보내기 시
+  headerFooter: HeaderFooterSpec | null;         // {page}/{total}은 내보내기 시 최종 순서로 계산
+  ocr:         Record<PageId, OcrPageResult>;    // Searchable PDF용 위치 정보
+}
+
+type PageContent =
+  | { kind: 'pdf'; sourceId: SourceId; pageIndex: number }  // 어떤 원본의 몇 번째 페이지인가
+  | { kind: 'blank'; width: number; height: number };
+interface PageRef { id: PageId; content: PageContent; rotation: Rotation }
+```
+
+이 구조에서 얻는 것:
+- **페이지 재정렬·삭제·회전·복제·병합 = 배열 조작**이라 즉시 반영되고 Undo가 공짜다. 주석은 인덱스가 아니라 `PageId`로 묶여 있어서 페이지를 옮기면 주석도 따라간다.
+- **자동 복구**는 모델 JSON과 원본 바이트(sha256 중복 제거)만 저장하면 끝난다.
+- **내보내기 결과가 결정적**이다. 같은 모델이면 같은 PDF가 나온다.
+- 병합한 외부 PDF도 `sources`에 하나 더 추가될 뿐이다.
+
+---
+
+## 5. 주석·수정 객체 스키마
+
+전체 정의: [src/types/annotations.ts](../src/types/annotations.ts)
+
+**공통 규칙**: ① 좌표는 모두 PDF 사용자 공간(pt) ② 이미지·서명 PNG는 `AssetId`로 참조(Undo 패치와 스냅샷이 가볍다) ③ 순수 JSON ④ `rotation`은 사각형 중심 기준 PDF 반시계 각도.
+
+| `type` | 핵심 필드 | 내보내기 계층 |
+|---|---|---|
+| `smartTextEdit` | originalRect · originalText · baseline · newText · style · **maskColor** · removeOriginal | 페이지 콘텐츠 |
+| `highlight` | **markup**: `highlight \| underline \| strikeout` · rects[] · color · selectedText | PDF 주석 |
+| `text` | rect · rotation · content · style(크기·색·굵기·정렬) · background · border | 페이지 콘텐츠 |
+| `image` | rect · rotation · assetId · mime · naturalW/H · lockAspectRatio · origin | 페이지 콘텐츠 |
+| `drawing` | strokes[{ points: 평탄화 number[], pressures? }] · color · width · tool | PDF 주석 (Ink) |
+| `shape` | **중첩 유니온** `shape`: rect·ellipse(rect, rotation) / line·arrow(start, end) | PDF 주석 |
+| `signature` | rect · rotation · assetId · signatureId · kind(drawn/uploaded/stamp) | 페이지 콘텐츠 |
+| `redaction` | rects[] · fillColor · overlayText · source(area/text/search) | **파괴적 처리** |
+| `note` | anchor · content(Markdown) · collapsed · **origin: user \| ai** | PDF 주석 (Text) |
+| `link` | rect · target: `{url}` \| `{pageId}` | PDF 주석 (Link) |
+
+- 형광펜·밑줄·취소선은 기하와 데이터 구조가 같아서 `highlight` 하나에 `markup` 판별자를 두었다. `shape`는 도형 종류마다 필요한 기하 필드가 달라서 **중첩 판별 유니온**으로 만들었다. 그래서 `line`에 `rect`를 넣으면 컴파일 에러가 난다.
+- 지우개는 객체가 아니라 도구다. 지나간 스트로크를 분할하거나 삭제하는 커밋을 만든다.
+- **완전성 강제**: 기하, SVG 렌더, 캔버스 페인터, pdf-lib writer 같은 각 계층은 `{ [K in AnnotationType]: Handler<AnnotationOf<K>> }` 매핑 타입 레지스트리로 구현한다([handlers.ts](../src/lib/annotations/handlers.ts)). 유니온에 새 타입을 추가하면 모든 레지스트리가 컴파일 에러를 낸다. `ANNOTATION_TYPES` 배열과 `ANNOTATION_EXPORT_LAYER`도 `satisfies`로 같은 검사를 받는다.
+
+---
+
+## 6. Zustand 스토어 설계
+
+전체 계약: [src/store/contracts.ts](../src/store/contracts.ts)
+
+| 스토어 | 내용 | 영속성 |
+|---|---|---|
+| `useDocumentsStore` | 탭 목록·순서·활성 탭, 탭별 `DocModel`·히스토리·보기 상태(줌/스크롤/레이아웃)·선택·페이지 기하 | IndexedDB (autosave) |
+| `useUiStore` | 테마, 리본 탭, 활성 도구 + 도구별 옵션, 좌/우 패널, 대화상자, 검색, 드래그 미리보기, 토스트 | 테마·도구 옵션만 localStorage |
+| `useSettingsStore` | AI Provider 목록(Base URL·API Key·Model), OCR·내보내기 설정, 최근 URL | localStorage (키는 선택적으로 sessionStorage) |
+| `useOcrStore` | OCR 작업 큐·진행률·백엔드(webgpu/wasm) | 휘발 |
+| `useAiStore` | 탭별 대화 스레드·스트리밍 상태 | 휘발 |
+| `useSignatureStore` | 서명·도장 보관함 메타 (PNG는 IndexedDB assets) | IndexedDB |
+| `useClipboardStore` | 앱 내부 객체 클립보드 + OS 클립보드 마커 | 휘발 |
+
+### Undo/Redo: 탭별 Immer 패치 스택
+
+```ts
+commit(tabId, '주석 추가', draft => { draft.annotations[id] = ann; }, { coalesceKey? })
+```
+- 문서 변경은 `commit` 하나로만 들어온다. 내부에서 `produceWithPatches(tab.model, recipe)`로 `patches`와 `inversePatches`를 받아 `history.past`에 넣고 `future`를 비운다. Undo는 `applyPatches(model, inversePatches)`다.
+- **병합(coalescing)**: 같은 `coalesceKey`로 800ms 안에 들어온 커밋은 한 항목으로 합친다. 색상 슬라이더 드래그나 양식 타이핑처럼 연속된 입력에 쓴다.
+- **드래그 중에는 커밋하지 않는다**: 이동·리사이즈·회전 중에는 `UiStore.interaction`에 미리보기 변환만 두고, pointerup에서 한 번만 커밋한다. 히스토리가 오염되지 않고, 드래그 중 리렌더는 해당 객체로 한정된다.
+- 히스토리 상한은 탭당 200 항목이다. 패치는 Immer 구조 공유 덕분에 변경분만 담는다.
+- 보기 상태(줌·스크롤), 선택, 검색 결과는 Undo 대상이 아니다.
+- 페이지 삭제 같은 복합 작업은 하나의 recipe 안에서 페이지·주석·OCR 결과를 함께 지운다. Undo 한 번이면 전부 돌아온다.
+
+---
+
+## 7. 좌표 변환 모듈
+
+구현: [src/lib/coords/viewport.ts](../src/lib/coords/viewport.ts) · [matrix.ts](../src/lib/coords/matrix.ts) · [rect.ts](../src/lib/coords/rect.ts)
+
+### 7.1 세 좌표계 (타입으로 구분)
+
+| 공간 | 원점·축 | 단위 | 용도 |
+|---|---|---|---|
+| `pdf` | 좌하단, y↑, 회전 전 원본 | pt (1/72 in) | **모든 저장 데이터**, pdf-lib 내보내기 |
+| `viewport` | 페이지 박스 좌상단, y↓, 줌·회전 반영 | CSS px | 포인터 입력, DOM 오버레이 배치 |
+| `device` | 캔버스 좌상단 | 백킹 스토어 px (= CSS px × outputScale) | 캔버스 픽셀 샘플링, OCR 입력 이미지 |
+
+`PdfRect`, `ViewportRect` 등은 **팬텀 브랜드 타입**이다. 런타임 비용 없이 공간을 섞으면 컴파일 에러가 나고, 생성자(`pdfRect()`, `viewportRect()`)를 쓰도록 강제한다.
+
+### 7.2 PDF → viewport 행렬 (pdf.js PageViewport와 동일)
+
+```
+scale = zoom × (96/72) × userUnit          // 100% = 실제 인쇄 크기
+cx, cy = viewBox 중심
+회전  [a b c d] (× scale)     표시 크기
+  0°  [ 1  0  0 -1]           W × H
+ 90°  [ 0  1  1  0]           H × W
+180°  [-1  0  0  1]           W × H
+270°  [ 0 -1 -1  0]           H × W
+e = offX − a·cx − c·cy,  f = offY − b·cx − d·cy
+(offX, offY) = 축이 바뀌면 (|cy−y0|, |cx−x0|)·scale, 아니면 (|cx−x0|, |cy−y0|)·scale
+```
+- 역변환은 `invert(matrix)`, 사각형은 네 모서리를 변환한 AABB다. 90° 단위라서 사각형은 정확히 사각형으로 대응한다.
+- **표시 회전 = 고유 /Rotate + 페이지 회전(저장) + 보기 회전(비저장)**. `sumRotation()`으로 합산한다.
+- pdf.js 렌더러에는 `page.getViewport({ scale: zoom × 96/72, rotation })`을 그대로 넘긴다. 동등성 테스트가 두 결과가 같은 행렬임을 보장한다.
+
+### 7.3 HiDPI · 영역 렌더
+
+- `computeOutputScale(cssW, cssH, dpr, maxPixels)`: DPR을 반영하되 캔버스 픽셀 수가 16.7M을 넘으면 비율을 유지하면서 배율을 낮춘다(`capped: true`). 400% 줌에서 메모리가 폭주하지 않게 한다. 200% 이상 줌에서 화질이 떨어지는 문제는 Phase 1에서 **타일 렌더링**(보이는 영역만 고해상도)으로 보완할지 측정 후 결정한다.
+- `regionRenderTransform(region, pixelScale)`: 스냅샷, 영역 OCR, 레드액션 래스터화를 위해 **페이지 전체가 아니라 영역만** 고해상도로 렌더한다. `regionPixelRectToPdf()`가 OCR 결과 박스를 PDF 좌표로 되돌린다.
+- `uprightObjectAngle(rotation)`: 회전된 페이지에 새 텍스트나 이미지를 넣을 때 화면에서 바로 서 보이도록 하는 보정각이다. 기준은 문서에 저장되는 회전(고유 + 페이지)이고, 임시 보기 회전은 제외한다.
+
+### 7.4 주석 오버레이 렌더링 방식
+
+각 페이지 위에 `<svg>`를 하나 두고 `<g transform="matrix(a b c d e f)">` 안에서 **주석을 PDF 좌표 그대로 그린다**. 줌, 회전, 크롭은 그룹 행렬 하나로 끝난다. 텍스트만 y축이 뒤집히므로 `scale(1,-1)`로 보정한다. 선택 핸들이나 인라인 편집기처럼 HTML 요소가 필요한 곳만 `pdfRectToViewport()`로 위치를 계산한다.
+
+---
+
+## 8. 플랫폼 어댑터
+
+### 8.1 StorageAdapter ([코드](../src/services/platform/StorageAdapter.ts))
+
+```ts
+interface StorageAdapter {
+  pickFiles({ multiple, filters }): Promise<OpenedFile[]>;
+  readDropped(dataTransfer): Promise<OpenedFile[]>;
+  save({ bytes, suggestedName, filters, ref }): Promise<SaveResult>;   // Ctrl+S
+  saveAs({ bytes, suggestedName, filters }): Promise<SaveResult>;
+  saveMany(files): Promise<SaveResult>;                                 // 분할·이미지 추출
+  reopen(ref): Promise<OpenedFile | null>;                              // 자동 복구
+}
+type FileHandleRef = { kind: 'web-fsa'; handle } | { kind: 'web-blob'; name } | { kind: 'tauri-path'; path };
+```
+
+| 동작 | 웹 (Phase 1) | Tauri (Phase 6) |
+|---|---|---|
+| 열기 | `showOpenFilePicker`, 없으면 `<input type=file>` | `plugin-dialog open()` + `plugin-fs readFile` |
+| 드롭 | `item.getAsFileSystemHandle()`(덮어쓰기 가능), 없으면 `getAsFile()` | 웹뷰 drag-drop 이벤트 경로 |
+| 덮어쓰기 | `handle.requestPermission({mode:'readwrite'})` → `createWritable()` | `plugin-fs writeFile(path)` |
+| 다른 이름 | `showSaveFilePicker`, 없으면 `<a download>` | `plugin-dialog save()` |
+| 복구 재열기 | IndexedDB에 저장한 `FileSystemFileHandle` + 권한 재요청 | 경로 재읽기 |
+
+### 8.2 NetworkAdapter ([코드](../src/services/platform/NetworkAdapter.ts))
+
+```ts
+interface NetworkAdapter {
+  fetchBinary(url, { signal, onProgress, maxBytes, expect: 'pdf' }): Promise<BinaryResponse>;
+  request({ url, method, headers, body, signal, timeoutMs, transport }): Promise<HttpResponse>; // body = ReadableStream (SSE)
+}
+class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'timeout'|…; status; retryAfterSec; detail }
+```
+- `fetchBinary`(웹)는 같은 출처·`blob:`·`data:` URL이면 직접 fetch하고, 그 밖의 URL은 **처음부터 `/api/proxy-pdf`를 경유**한다. 외부 PDF 서버는 대부분 CORS 헤더가 없어서, 직접 시도하면 실패 요청과 콘솔 에러만 남기 때문이다. `Content-Length`로 진행률을 계산하고, 앞 1KB에서 `%PDF-`를 확인해 HTML 오류 페이지를 걸러낸다.
+- `request`는 AI/OCR API용이다. Provider 설정의 `transport: 'proxy'`일 때만 `/api/proxy`를 경유한다. CORS 헤더를 주지 않는 API나 `OLLAMA_ORIGINS`를 설정하지 않은 로컬 서버에 쓴다.
+- 에러 분류는 `classifyHttpStatus` 순수 함수가 맡는다(401→auth, 403→forbidden, 429→rate_limit + `Retry-After`, 5xx→server). 브라우저는 CORS 실패와 네트워크 실패를 구분하지 못한다(둘 다 `TypeError`). 그래서 직접 요청이 `TypeError`로 실패하고 `navigator.onLine`이 true이면 `cors`로 분류하고 "프록시 경유로 다시 시도" 버튼을 보여준다.
+- Tauri에서는 `@tauri-apps/plugin-http`의 `fetch`를 쓴다. CORS가 없으므로 `transport`는 무시한다.
+
+### 8.3 Vite 프록시 미들웨어 명세 (`server/`)
+
+`configureServer`와 `configurePreviewServer` 양쪽에 등록해서 `vite preview`에서도 동작한다.
+
+| 항목 | `/api/proxy-pdf` | `/api/proxy` |
+|---|---|---|
+| 메서드 | GET `?url=` | POST, 대상 = `X-Target-Url` 헤더 |
+| 허용 스킴 | http/https | http/https (localhost 허용 → Ollama/vLLM) |
+| 응답 | 바이트 스트리밍, `Content-Length`·`Content-Disposition` 전달, `X-Final-Url` | 상태·헤더·본문 그대로 스트리밍 (SSE 버퍼링 없음) |
+| 제한 | 리다이렉트 5회, 타임아웃 60s, 최대 512MiB | 타임아웃 10분(스트리밍), 요청 본문 50MiB |
+| 에러 | JSON `{ error: { kind, status, message } }` | 업스트림 응답 그대로 |
+
+**보안**: 로컬호스트 프록시는 다른 웹사이트가 악용할 수 있는 SSRF 통로가 될 수 있다. 그래서 ① `Sec-Fetch-Site`가 `same-origin`이 아니면 403을 반환하고 ② **CORS 헤더를 절대 붙이지 않으며** ③ Vite `server.allowedHosts`와 `Host` 헤더 검사로 DNS 리바인딩을 막는다. API 키는 프록시 로그에 남기지 않는다.
+
+---
+
+## 9. 렌더링 파이프라인 (HiDPI · 대용량)
+
+1. **로드**: `NetworkAdapter`나 `StorageAdapter`로 받은 바이트를 sha256으로 해시하고 IndexedDB `sources`에 저장한다. pdf.js에는 `getDocument({ data: bytes.slice(), cMapUrl, standardFontDataUrl, wasmUrl, iccUrl })`로 넘긴다. 한글 PDF는 CMap이 필수다.
+2. **기하 수집**: 처음 20페이지의 `page.view/rotate/userUnit`을 바로 읽는다. 나머지는 1페이지 크기로 추정해 자리를 잡아 두고, 백그라운드에서 배치로 읽어 갱신한다. 1000페이지 문서도 즉시 스크롤할 수 있다.
+3. **Lazy Rendering**: 모든 페이지는 크기만 가진 placeholder `div`다. `IntersectionObserver`(rootMargin ≈ 1.5 화면)가 보이는 페이지 집합을 관리한다.
+4. **RenderScheduler**: 화면 중심과 가까운 순서로 우선순위 큐를 돌리고, 동시 렌더는 2개로 제한한다. 줌이 바뀌거나 페이지가 화면을 벗어나면 `renderTask.cancel()`을 호출한다. 썸네일은 더 낮은 우선순위로 처리한다.
+5. **메모리 해제**: 렌더된 캔버스 총 픽셀 예산은 기본 64M px(약 256MB)이고 LRU로 관리한다. 내보낼 때는 `canvas.width = canvas.height = 0`으로 백킹 스토어를 즉시 해제한 뒤 DOM에서 제거한다. 멀리 벗어난 페이지는 `page.cleanup()`을 호출하고, 탭을 닫으면 `loadingTask.destroy()`를 호출한다.
+6. **텍스트·양식 레이어**: 보이는 페이지에만 pdf.js `TextLayer`(선택·복사·Ctrl+C)와 `AnnotationLayer`(AcroForm, `annotationStorage` 사용)를 붙인다.
+7. **줌(Ctrl+휠)**: 제스처 중에는 CSS `transform: scale()`로 즉시 피드백한다. 150ms 디바운스 후 실제 재렌더한다. 커서 아래의 PDF 점을 `viewportToPdf`로 기억해 두었다가 재배치 후 같은 화면 위치로 스크롤을 보정하는 **커서 기준 줌**이다.
+8. **테마**: UI는 `data-theme` + Tailwind v4 `@custom-variant`로 바꾼다. 페이지 캔버스는 다크 모드에서 `invert(0.9) hue-rotate(180deg)`, 세피아에서 `sepia()` CSS 필터를 적용한다(토글 가능). 원본 픽셀은 바꾸지 않는다.
+
+---
+
+## 10. 기능별 설계 요약
+
+### 10.1 웹 URL 열기 (Ctrl+Shift+O)
+- `normalizePdfUrl()`(순수 함수, 테스트 대상): `arxiv.org/abs/X` → `/pdf/X`, OpenReview `forum?id=` → `pdf?id=`, GitHub `blob` → `raw`, Dropbox `dl=0` → `dl=1`. 변환이 일어나면 UI에 "변환된 주소"를 보여준다.
+- 새 탭을 `loading` 상태로 먼저 띄우고 다운로드 진행률 바를 표시한다. 취소할 수 있다. 최근 URL 20개를 기억한다.
+
+### 10.2 검색 (Ctrl+F)
+- 페이지별 `getTextContent()`로 텍스트 인덱스를 지연 생성한다. 문자열 연결 + 항목 오프셋 맵 구조이고, **NFC 정규화**(한글 자모 분리 PDF 대응)를 거친다.
+- 페이지 단위로 점진 검색하고 취소할 수 있다. 대소문자 구분과 전체 단어 옵션을 둔다. 결과는 `PdfRect[]`이며, 항목 내부 글자 위치는 폭 비례로 추정한다. Enter/Shift+Enter(F3)로 이동하고, 이동 시 해당 페이지로 스크롤하고 강조한다.
+
+### 10.3 클립보드 · 스냅샷
+- **이미지 붙여넣기**: 권한 팝업이 없는 `paste` 이벤트를 사용한다. `clipboardData`에 이미지가 있으면 현재 페이지에서 보이는 영역 중앙에 `fitAspect`로 맞춰 `ImageAnnotation`을 만들고, `clampRectInto`로 페이지 안에 넣는다. WebP 등은 캔버스로 PNG 변환한다.
+- **객체 복사**: Ctrl+C로 선택 객체를 내부 클립보드에 넣고, OS 클립보드 `text/plain`에 고유 마커를 쓴다. Ctrl+V 시 클립보드 텍스트가 마커와 같으면 내부 객체를 붙여넣고, 이미지가 있으면 이미지를 붙여넣는다. 다른 페이지에 붙일 때는 같은 상대 위치에 두되 페이지 안으로 보정한다. Ctrl+D는 (+10pt, −10pt) 오프셋으로 복제한다.
+- **영역 스냅샷**: 드래그한 사각형을 `regionRenderTransform`으로 300DPI 렌더하고, 주석을 캔버스 페인터로 합성한다. 그다음 `[클립보드 복사] [영역 OCR] [AI에게 질문]` 플로팅 메뉴를 띄운다.
+
+### 10.4 스마트 본문 텍스트 수정
+1. 클릭 지점의 텍스트 항목을 찾는다. 항목 `transform`으로 경계 상자를 계산하고(폰트 크기 ≈ `hypot(c, d)`, ascent/descent 반영), 같은 baseline에 가까운 항목을 **줄 단위 런**으로 묶는다(`lib/text/textRuns`).
+2. **Auto-Mask**: 렌더된 캔버스에서 경계 상자 바깥 2~3 device px 링의 픽셀을 모아 채널별 중앙값으로 `maskColor`를 정한다. 상자 안에서 배경과 크게 다른 픽셀의 중앙값으로 원문 색상도 추정한다. 폰트 이름에 Bold가 있으면 굵게로 추정한다.
+3. 같은 위치에 인라인 `contenteditable`을 띄우고(폰트 크기 × 줌), 확정하면 `SmartTextEditAnnotation`을 커밋한다.
+4. 내보내기: `maskColor` 사각형을 그리고 baseline에 새 텍스트를 쓴다(한글 폰트).
+- ⚠ **정직한 한계**: 이 방식은 **가림 + 덧쓰기**다. 원문 글자는 콘텐츠 스트림에 남아 있어서 텍스트 추출이나 검색에 걸릴 수 있다. 그래서 `removeOriginal` 옵션을 두었고, 켜면 해당 영역을 레드액션 경로(§10.8)로 영구 제거한다. 콘텐츠 스트림을 직접 고쳐서 진짜로 글자를 바꾸는 방식은 폰트 인코딩과 서브셋 글리프 부재 문제로 일반 PDF에서 신뢰할 수 없어서 채택하지 않는다.
+
+### 10.5 주석 도구
+- 형광펜/밑줄/취소선: 텍스트 레이어 선택 영역의 `getClientRects()`를 viewport 공간으로 바꾸고, 다시 PDF 공간으로 바꾼 뒤 줄 단위로 병합해 `rects[]`로 만든다.
+- 펜: 포인터 이벤트(`getCoalescedEvents`)로 점을 모으고 RDP 단순화 후 평탄화 배열로 저장한다. 펜 압력을 지원한다.
+- 지우개: 지우개 원과 교차하는 선분 구간을 제거하고 스트로크를 분할한다(`lib/annotations/eraser`, 테스트 대상).
+- 도형: Shift를 누르면 비율 고정(정사각형·정원) 또는 45° 스냅을 적용한다.
+- 선택 시 **플로팅 속성 바**(색·두께·투명도·글꼴·정렬·순서·삭제)가 객체 위에 뜬다.
+
+### 10.6 페이지 구성
+- 썸네일 그리드(@dnd-kit sortable, 가상화)에서 Shift/Ctrl 다중 선택 후 일괄 회전, 삭제, 복제를 한다. 모두 `PageActions`를 거치므로 Undo할 수 있다.
+- 병합: 외부 PDF를 새 `PdfSource`로 등록하고 위치를 지정해 삽입한다. 분할: 범위 표현식(`lib/pages/selector`)으로 페이지를 골라 범위마다 내보내기 파이프라인을 돌리고, 여러 개면 ZIP으로 묶는다.
+- 워터마크와 머리글/바닥글은 선언적 스펙이다. 화면에서는 SVG 오버레이로 미리보고, 내보낼 때 그린다.
+
+### 10.7 전자서명 보관함
+- 캔버스 서명 패드(압력·스무딩, 투명 배경, 자동 트림)와 PNG 업로드를 지원한다. 흰 배경 제거 옵션(밝기 임계값)을 둔다. 보관함은 IndexedDB에 있고, 클릭 한 번으로 배치한다. 문서에는 `assetId` 사본을 쓰므로 보관함에서 지워도 문서의 서명은 유지된다.
+
+### 10.8 영구 마스킹 (Redaction)
+"검은 박스 덮기"가 아니라 **복구 불가능한 제거**다. 내보내기 2차 패스에서 처리한다.
+1. 1차 패스(§10.9) 결과를 pdf.js로 열고, 레드액션이 있는 페이지만 설정 DPI(기본 300)로 렌더한다. 이때 마스킹 영역을 채운다.
+2. **같은 페이지 객체를 제자리에서 재구성**한다. `/Contents`를 래스터 이미지 1장을 그리는 새 스트림으로 바꾸고, `/Resources`를 새 사전으로 교체하고, `/Annots`는 영역과 겹치지 않는 링크와 노트만 다시 만든다. 페이지 참조가 유지되므로 목차(Outline) 링크가 깨지지 않는다.
+3. 마스킹 영역과 **겹치지 않는** 텍스트 항목은 투명 텍스트(Tr 3)로 다시 넣어 검색과 복사를 유지한다(OCR 텍스트 포함). 겹치는 항목은 통째로 버린다.
+4. 영역과 겹치는 AcroForm 필드는 제거한다.
+5. **가비지 컬렉션(`export/gc.ts`) — 가장 중요**: pdf-lib은 참조가 끊긴 객체도 `save()` 때 파일에 그대로 쓴다. 이대로면 원본 콘텐츠 스트림이 파일 안에 남는다. 그래서 trailer(Root/Info)에서 도달 가능한 객체를 BFS로 표시하고, 나머지는 `context.delete(ref)`로 제거한다. 이 GC는 모든 내보내기에서 실행한다(용량 절감 효과도 있다).
+6. **자동 검증 테스트**: 비밀 문자열을 레드액션한 출력 PDF의 모든 스트림을 inflate해서 그 문자열이 바이트 수준에서 0건인지 확인한다(Phase 4 테스트에 포함).
+- 트레이드오프: 레드액션한 **해당 페이지만** 래스터가 된다(벡터 품질이 떨어지고 용량이 늘어난다). 다른 페이지는 영향이 없다.
+
+### 10.9 최종 내보내기 파이프라인 (`export/compile.ts`)
+```
+1. 주 소스를 pdf-lib으로 로드 (제자리 수정 → AcroForm·Outline·메타데이터 보존)
+2. fontkit 등록, 한글이 필요할 때만 Noto Sans KR 지연 로드 + subset 임베드
+3. 페이지 구조 재구성: 최종 순서의 PDFPage 목록 생성
+   (주 소스 = 원래 페이지 객체 재사용, 중복 = copyPages, 타 소스 = copyPages, 빈 페이지 = addPage)
+   → 전체 remove 후 순서대로 insert, 회전 = setRotation(고유 + 사용자)
+4. AcroForm 값 반영 (form.getTextField(name).setText …) + 한글이면 updateFieldAppearances(koreanFont)
+5. 페이지별 zIndex 순으로 그리기
+   - 콘텐츠 계층: smartTextEdit(마스크 + 텍스트) → text/image/signature
+   - 주석 계층: 설정에 따라 네이티브 PDF 주석(외관 스트림 /AP 직접 생성 필수, 원칙 P2) 또는 평탄화
+   - 워터마크 → 머리글/바닥글/페이지 번호({page}/{total}은 최종 순서 기준)
+6. Searchable 텍스트: model.ocr → 투명 텍스트(Tr 3, Tz로 박스 폭 맞춤)
+7. 메타데이터 설정 또는 일괄 삭제 (Info 사전 + XMP /Metadata 스트림)
+8. [레드액션이 있으면] 2차 패스 (§10.8)
+9. GC → save({ useObjectStreams: true })
+10. Leak Guard (레드액션 또는 removeOriginal이 있을 때, 원칙 P3) → 통과해야 저장
+```
+- **암호화 PDF**: pdf-lib은 복호화하거나 암호화 상태로 저장할 수 없다. 비밀번호로 연 문서는 보기, 주석, OCR, AI만 허용하고, 저장은 "래스터 PDF로 내보내기" 하나로 제한한다. 이 사실을 명시적으로 안내한다.
+- **앱 재편집 round-trip**: 앱이 만든 네이티브 주석에 `/NM pdfstudio:<id>`와 JSON 데이터를 같이 기록한다. 다시 열면 pdf-lib 전처리로 이 주석을 모델로 되살리고 렌더용 바이트에서는 제거한다. 저장했다가 다시 열어도 편집할 수 있다. 기록하는 JSON은 반드시 `sanitizeForEmbed()` 정제를 거친다(원칙 P3: 레드액션 객체·`originalText`·영역과 겹치는 객체 제외).
+
+### 10.10 변환 · 압축 · 인쇄
+- **PDF → 이미지**: 최종 PDF를 pdf.js로 렌더한다(150/300 DPI, PNG/JPG). 페이지가 여러 개면 jszip으로 묶는다. 한 장씩 순차 처리하고 매번 해제해서 메모리를 일정하게 유지한다.
+- **이미지 → PDF**: 이미지 목록을 정렬하고, 페이지 크기(이미지 원본 / A4 맞춤)를 고른 뒤 embedJpg/embedPng로 만든다. WebP는 캔버스로 변환한다.
+- **압축 (저/중/고 = 100·150·200 DPI, JPEG 품질 0.5·0.7·0.85)**: ① 구조 최적화(GC, Object Streams, 썸네일 제거) ② DCTDecode 이미지는 `createImageBitmap`으로 디코드하고 표시 크기 대비 목표 DPI로 축소한 뒤 JPEG로 재인코딩한다. 결과가 더 작을 때만 교체한다. CMYK, SMask, 1bit 이미지는 건너뛴다. ③ 페이지 전체가 이미지 1장인 스캔본은 페이지 단위로 래스터 재생성한다(OCR 텍스트는 유지). 처리 전후 용량을 비교해서 보여준다.
+- **인쇄 (Ctrl+P)**: 브라우저 기본 인쇄를 가로챈다. 최종 PDF를 페이지별 이미지(인쇄 품질 선택)로 렌더해 인쇄 전용 컨테이너에 넣고 `window.print()`를 호출한다. iframe으로 PDF를 인쇄하는 방식은 브라우저마다 동작이 달라서 이 방식을 쓴다. WebView2에서도 같은 방식으로 동작한다.
+
+### 10.11 하이브리드 OCR
+- **모드 A (로컬)**: 전용 Web Worker에서 `onnxruntime-web/webgpu`를 실행한다(EP: `['webgpu', 'wasm']`, wasm 파일은 로컬 `/ort/`).
+  - 파이프라인: 페이지를 200~300DPI `ImageBitmap`으로 렌더해서 transfer → **DBNet 검출**(긴 변 ≤ 1600, 32배수 리사이즈, 정규화, 확률맵 임계값, 연결 요소, 박스 확장) → **인식**(높이 48 리사이즈, 배치 8, CTC greedy 디코드, 사전) → 줄 박스(px) → 메인 스레드에서 `regionPixelRectToPdf`로 PDF 좌표 변환.
+  - 진행률은 det/rec 단계별로 보낸다. 취소하면 배치 사이에서 중단하고, 강제 취소는 워커를 terminate한다. 끝나면 `session.release()`를 호출하고, 60초 동안 쉬면 워커를 종료한다.
+  - 모델: PaddleOCR PP-OCRv5 mobile 검출 + 한국어 인식 모델의 ONNX 변환본(Apache-2.0). 정확한 배포처와 체크섬은 Phase 5에서 확인해 `scripts/fetch-assets.mjs`에 고정한다. 한국어 사전에는 영문과 숫자가 포함되어 `kor+eng`을 커버한다.
+- **모드 B (Vision/VLM)**: 엔진 전략 3종을 둔다.
+  - `chat-vision`: OpenAI 호환 `/chat/completions`에 `image_url`(data URL)과 OCR 프롬프트를 보내 Markdown을 받는다(Gemini·OpenAI·Ollama·vLLM의 PaddleOCR-VL, GLM-OCR, LightOnOCR 등).
+  - `mistral-ocr`: 전용 OCR 엔드포인트, 페이지별 Markdown.
+  - `upstage-document-parse`: multipart 업로드, Markdown과 요소 좌표. 좌표가 있으므로 Searchable PDF에도 쓸 수 있다.
+  - 각 API의 정확한 요청 형식은 Phase 5 착수 시 최신 공식 문서로 다시 확인한다.
+- **Searchable PDF**: 위치 정보(`lines[].rect`)가 있는 결과만 투명 텍스트 레이어로 삽입한다. 렌더 모드 Tr 3(invisible)을 쓰고, 명세의 opacity 0보다 표준적이고 뷰어 호환성이 높다. 박스 폭은 Tz(가로 배율)로 맞춘다.
+
+### 10.12 AI 어시스턴트 (BYOK)
+- **Provider 프리셋** (Base URL은 Phase 5에서 다시 확인):
+
+  | 프리셋 | 기본 Base URL |
+  |---|---|
+  | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` |
+  | OpenAI | `https://api.openai.com/v1` |
+  | Mistral | `https://api.mistral.ai/v1` |
+  | Upstage | `https://api.upstage.ai/v1` |
+  | Custom / Ollama / vLLM | `http://localhost:11434/v1` · `http://localhost:8000/v1` |
+
+- 키는 `localStorage`에만 저장한다(옵션으로 sessionStorage). 코드, 로그, 에러 detail에는 절대 넣지 않는다. 연결 테스트는 `GET /models`를 먼저 시도하고, 실패하면 `max_tokens: 1` 채팅 요청으로 확인한다.
+- **스트리밍**: `request()`의 `body` 스트림을 `lib/sse.ts`로 파싱한다(`data:` 줄 버퍼링, `[DONE]`, 오류 이벤트). AbortController로 중지할 수 있다. Markdown은 `react-markdown` + `remark-gfm`으로 렌더하고, 수식 렌더를 위해 `remark-math` + `rehype-katex` 추가를 제안한다.
+- **컨텍스트**: 현재 페이지, 범위, 전체, 드래그 선택, 스냅샷 이미지. 페이지 텍스트가 30자 미만이고 이미지가 있으면 **스캔본으로 판정**하고 "OCR 먼저 실행 / Vision 모드로 질문"을 제안한다.
+- **토큰 한도 대응**: `estimateTokens()`는 보수적으로 추정한다(한글 음절 ≈ 1토큰, 그 외 ≈ 3.5자/토큰). 입력이 `contextWindow × 0.6`을 넘으면 **페이지 경계 청킹 → 청크별 요약(동시 2개) → 최종 통합**의 Map-Reduce로 자동 분기하고, 진행 상황("청크 3/8")을 표시한다. Map 결과 합계도 넘치면 범위 지정을 안내한다.
+- 원클릭 프리셋 5종을 두고, 응답마다 **[현재 페이지에 노트로 삽입]** 버튼으로 `NoteAnnotation(origin: 'ai')`을 만든다.
+
+### 10.13 자동 저장 · 복구 (IndexedDB)
+- DB `pdf-studio` v1의 저장소: `sources`(sha256 → Blob), `sessions`(tabId → { model, view, title, saveTarget(FileSystemFileHandle 포함), version, savedAt }), `assets`(assetId → Blob), `signatures`.
+- 커밋 후 3초 디바운스(설정 가능), 그리고 `visibilitychange: hidden`일 때 저장한다. 원본 바이트는 처음 열 때 한 번만 저장한다.
+- 정상 저장(Ctrl+S)하거나 탭을 닫으면서 "변경 버림"을 고르면 세션을 삭제한다. 앱이 시작될 때 남아 있는 세션이 있으면 **복구 대화상자**를 띄운다(세션별 복구/삭제).
+- 저장 용량 초과(`QuotaExceededError`)는 `storage_quota`로 안내하고, `navigator.storage.persist()`를 요청한다.
+- 참조가 끊긴 asset과 source는 시작할 때 GC한다.
+
+---
+
+## 11. 단축키
+
+| 범주 | 키 |
+|---|---|
+| 파일 | Ctrl+O 열기 · **Ctrl+Shift+O URL 열기** · Ctrl+S 저장 · Ctrl+Shift+S 다른 이름 · Ctrl+P 인쇄 · Ctrl+W 탭 닫기 · Ctrl+Tab 탭 전환 |
+| 편집 | Ctrl+Z 실행취소 · Ctrl+Y / Ctrl+Shift+Z 다시실행 · Ctrl+C/V 복사·붙여넣기 · Ctrl+D 복제 · Delete 삭제 · 방향키 1pt 이동(Shift 10pt) · Esc 취소/선택 해제 |
+| 보기 | Ctrl+F 검색 · Enter/Shift+Enter(F3) 다음/이전 · Ctrl+휠 · Ctrl+= / Ctrl+- 줌 · Ctrl+0 페이지 맞춤 · Ctrl+1 100% · Ctrl+2 너비 맞춤 |
+| 도구 | V 선택 · H 손(Space 누르는 동안 임시 손) · E 본문 수정 · T 텍스트 박스 · P 펜 · Shift+E 지우개 · R 사각형 · O 원 · L 직선 · A 화살표 · N 노트 · S 스냅샷 |
+
+입력 필드나 `contenteditable`에 포커스가 있으면 단일 키 단축키는 무시한다. Ctrl+S, Esc 등은 그대로 동작한다.
+
+---
+
+## 12. 에러 처리 원칙
+
+- 모든 실패는 [`AppError`](../src/types/errors.ts)로 정규화한다. 종류, 한국어 메시지, 해결 힌트, 재시도 가능 여부를 담는다. 토스트에는 원인을 표시하고, 할 수 있는 경우 "다시 시도 / 프록시로 재시도 / 설정 열기" 액션을 단다.
+
+| 상황 | 안내 예 |
+|---|---|
+| CORS | "이 서버는 브라우저 직접 요청을 허용하지 않습니다 → 프록시 경유로 재시도" |
+| 401 | "API 키가 올바르지 않거나 만료되었습니다 → 설정 > AI" |
+| 429 | "요청 한도를 초과했습니다. N초 후 다시 시도하세요" (Retry-After) |
+| 네트워크 | "인터넷 연결 또는 서버 주소를 확인하세요" |
+| not_pdf | "받은 파일이 PDF가 아닙니다 (로그인 페이지일 수 있음)" |
+| 암호 PDF | 비밀번호 입력 대화상자, 이후 저장 제한 안내 |
+| OCR 모델 없음 | "`npm run fetch-assets`로 모델을 받으세요" |
+
+- React Error Boundary는 탭 단위로 둔다. 한 문서의 렌더 오류가 앱 전체를 죽이지 않는다.
+
+---
+
+## 13. 테스트 전략
+
+| 계층 | 도구 | 대상 |
+|---|---|---|
+| 순수 함수 | Vitest | coords ✅, rect ✅, eraser, textRuns, search, pageSelector, normalizePdfUrl, sse, tokens/chunking, classifyHttpStatus, color 샘플링 |
+| 타입 | tsc | `__typetests__` ✅ (판별 유니온 완전성, 좌표/ID 혼용 금지) |
+| 스토어 | Vitest | commit/undo/redo/coalesce, 페이지 삭제 후 Undo 시 주석 복원 |
+| 내보내기 통합 | Vitest (Node, pdf-lib + pdf.js legacy) | 재정렬·회전 결과 검증, **한글 텍스트 추출 일치**, AcroForm 값 유지, Searchable 텍스트 추출 |
+| 주석 호환성 (P2) | Vitest + pdf.js + PDFium WASM | 모든 네이티브 주석의 `/AP /N` 존재·BBox 검사, 두 렌더 엔진에서 주석 픽셀 확인 |
+| 레드액션 보안 (P3) | Vitest | 비밀 문자열 픽스처 → **출력 전체 스트림·메타데이터·앱 JSON·텍스트 추출 기준 0건**, 정책상 남는 항목은 Leak Guard가 보고 |
+| E2E (선택) | Playwright | 열기 → 주석 → 저장 → 다시 열기 |
+
+---
+
+## 14. 리스크와 제약 (솔직한 평가)
+
+| 리스크 | 영향 | 대응 |
+|---|---|---|
+| pdf-lib 유지보수 중단(1.17.1, 2021) | 일부 손상·특수 PDF 로드 실패 | 로드 실패 시 "래스터 PDF로 내보내기" 폴백. 장기적으로 포크(`@cantoo/pdf-lib` 등) 교체 여지를 남기기 위해 pdf-lib 호출을 `services/export/` 안에 격리 |
+| fontkit 서브셋 + CJK 폰트 | 일부 폰트에서 글리프 깨짐 사례 보고 | 정적 TTF(가변 폰트 아님) 사용. Phase 4 테스트에서 출력물 텍스트를 pdf.js로 추출해 원문과 비교하고, 실패하면 전체 임베드로 폴백 |
+| Noto Sans KR 파일 크기(웨이트당 수 MB) | 첫 내보내기 지연 | 한글이 필요할 때만 지연 로드하고 HTTP 캐시와 IndexedDB에 캐시. 출력물은 서브셋으로 작게 유지 |
+| 스마트 본문 수정은 가림 방식 | 원문이 추출될 수 있음 | §10.4 `removeOriginal` 옵션 + UI에 명시 |
+| 레드액션 페이지 래스터화 | 해당 페이지 품질 저하·용량 증가 | DPI 선택, 비영향 텍스트는 투명 텍스트로 유지 |
+| 암호화 PDF | 저장 불가 | 보기·주석·OCR·AI 허용, 래스터 내보내기만 |
+| WebGPU 가용성(브라우저·GPU) | OCR 속도 차이 | WASM SIMD+threads 자동 폴백. threads에는 COOP/COEP 헤더가 필요해서 Vite 설정에 추가하고, 외부 리소스 로딩 영향을 Phase 1에서 확인 |
+| AI/OCR API CORS 정책 | 브라우저 직접 호출 실패 | Provider별 `transport: proxy` 옵션. Tauri에서는 문제 없음 |
+| FSA API 미지원(Firefox/Safari) | Ctrl+S 덮어쓰기 불가 | 다운로드 폴백 + 안내 |
+| 기존 PDF의 타 앱 주석 | 표시·보존은 되지만 앱에서 편집 불가 | 범위 밖으로 명시. 앱이 만든 주석만 round-trip 편집 지원 |
+| 매우 큰 파일(> 500MB) | 메모리 | 전체 바이트 로드가 필요(pdf-lib). 경고를 표시하고 최대 크기를 설정할 수 있게 함 |
+
+---
+
+## 15. 결정 사항 (2026-12-06 확정: 1~4 승인, 5·6은 기본값으로 진행)
+
+1. **주석 저장 방식**: **하이브리드(권장)**. 마크업, 펜, 도형, 노트, 링크는 *네이티브 PDF 주석*(Acrobat/Foxit에서 편집 가능)으로 저장한다. 텍스트 박스, 이미지, 서명, 본문 수정, 워터마크는 *페이지 콘텐츠*로 넣는다. Foxit의 '주석' 탭과 '편집' 탭 구분과 같다. 대안은 전부 평탄화다. 설정에서 바꿀 수 있다.
+2. **앱 재편집 round-trip**(§10.9): 저장 후 다시 열어도 앱이 만든 주석을 편집할 수 있게 한다. **권장: 포함**(Phase 4).
+3. **스마트 본문 수정 기본 동작**: 가림 + 덧쓰기가 기본이고 "원문 완전 제거"는 옵션이다. **권장: 이대로**.
+4. **로컬 자산 조달**: 폰트와 OCR 모델을 `npm run fetch-assets`로 받는다(체크섬 검증, git 제외). **권장: 이대로**. 직접 파일을 넣는 방식도 지원한다.
+5. **프로젝트명**: 가칭 `pdf-studio` / "PDF Studio".
+6. **추가 의존성 승인**: `@dnd-kit/*`(드래그 정렬), `vite-plugin-static-copy`(오프라인 자산), `remark-math` + `rehype-katex`(수식 렌더).
+
+---
+
+## 16. Phase 1 미리보기 (승인 후 착수)
+
+**범위**: 프로젝트 세팅(Vite 8 + React 19 + TS 7 strict + Tailwind v4 + Vitest), 리본 UI 7개 탭 껍데기(Home 도구 동작), 멀티 탭(탭별 줌·스크롤·히스토리 독립), 파일 열기와 드래그 앤 드롭, **URL 열기 + Vite 프록시 + arXiv 변환**, Lazy Rendering 뷰어(HiDPI, 캔버스 해제), 줌(Ctrl+휠, 커서 기준), 맞춤, 연속/단면/양면 보기, 보기 회전, 라이트/다크/세피아 테마, 검색(Ctrl+F), 좌측 사이드바(썸네일·목차·주석 목록 틀), 웹 `StorageAdapter`/`NetworkAdapter` 구현.
+
+**검증 방법(예정)**: `npm install` → `npm run dev` → http://localhost:5173 에서 로컬 PDF 열기, 드래그 앤 드롭, arXiv `abs` 주소 열기, 300페이지 이상 문서로 스크롤·메모리 확인(DevTools Memory), `npm test`, `npm run typecheck`.

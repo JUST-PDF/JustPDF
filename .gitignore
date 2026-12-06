@@ -1,0 +1,26 @@
+# dependencies & build
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# downloaded assets (scripts/fetch-assets.mjs)
+public/fonts/*.ttf
+public/fonts/*.otf
+public/models/
+
+# environment & local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log

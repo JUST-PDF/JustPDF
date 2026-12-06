@@ -16,7 +16,7 @@
 import type { Draft, Patch } from 'immer';
 import type { Annotation, NewAnnotation } from '../types/annotations';
 import type { AnnotationId, AssetId, HexColor, JobId, PageId, SignatureId, SourceId, TabId } from '../types/brand';
-import type { DocModel, ViewState } from '../types/document';
+import type { DocModel, PdfSource, ViewState } from '../types/document';
 import type { AppError } from '../types/errors';
 import type { PageGeometry, PdfRect } from '../types/geometry';
 import type { FileHandleRef } from '../services/platform/StorageAdapter';
@@ -103,6 +103,8 @@ export interface DocumentsStore {
   undo(id: TabId): void;
   redo(id: TabId): void;
   markSaved(id: TabId, saveTarget: FileHandleRef | null): void;
+  /** 아직 어디에도 저장되지 않은 문서(이미지→PDF 등)로 표시 */
+  markUnsaved(id: TabId): void;
 
   /* 히스토리 대상이 아닌 상태 */
   setView(id: TabId, patch: Partial<ViewState>): void;
@@ -129,7 +131,7 @@ export interface PageActions {
   duplicate(tabId: TabId, pageIds: readonly PageId[]): PageId[];
   insertBlank(tabId: TabId, atIndex: number, size: { width: number; height: number }): PageId;
   /** 외부 PDF를 새 소스로 등록하고 페이지를 삽입 */
-  mergeSource(tabId: TabId, sourceId: SourceId, atIndex: number): PageId[];
+  mergeSource(tabId: TabId, source: PdfSource, atIndex: number): PageId[];
 }
 
 /* ════════════════════ 2. UI ════════════════════ */
@@ -177,7 +179,7 @@ export type DialogState =
   | { id: 'merge' }
   | { id: 'split' }
   | { id: 'watermark' }
-  | { id: 'headerFooter' }
+  | { id: 'headerFooter'; preset?: 'pageNumbers' }
   | { id: 'signatureVault' }
   | { id: 'metadata' }
   | { id: 'pdfToImages' }
@@ -224,6 +226,26 @@ export interface Toast {
   action?: { label: string; command: string };
 }
 
+/** 오래 걸리는 작업(내보내기·변환)의 진행 표시 */
+export interface TaskState {
+  title: string;
+  label: string;
+  /** 0~1, null이면 불확정 */
+  progress: number | null;
+  cancel: (() => void) | null;
+}
+
+/** 영역 스냅샷 결과 (플로팅 메뉴로 복사·저장·OCR·AI 전송) */
+export interface SnapshotResult {
+  tabId: TabId;
+  pageId: PageId;
+  rect: PdfRect;
+  blob: Blob;
+  url: string;
+  width: number;
+  height: number;
+}
+
 export interface UiStore {
   theme: ThemeId;
   ribbonTab: RibbonTabId;
@@ -236,6 +258,8 @@ export interface UiStore {
   search: SearchState;
   interaction: Interaction;
   toasts: Toast[];
+  task: TaskState | null;
+  snapshot: SnapshotResult | null;
 
   setTheme(theme: ThemeId): void;
   setRibbonTab(tab: RibbonTabId): void;
@@ -247,6 +271,9 @@ export interface UiStore {
   closeDialog(): void;
   setSearch(patch: Partial<SearchState>): void;
   setInteraction(interaction: Interaction): void;
+  setTask(task: TaskState | null): void;
+  setSnapshot(snapshot: SnapshotResult | null): void;
+  toggleOrganizeGrid(open?: boolean): void;
   pushToast(toast: Omit<Toast, 'id'>): string;
   dismissToast(id: string): void;
 }

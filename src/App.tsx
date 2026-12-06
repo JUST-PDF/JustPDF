@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { handleDrop } from './app/commands';
 import { useBlockBrowserZoom, useUnsavedChangesGuard } from './app/useAppGuards';
+import { useClipboardPaste } from './app/useClipboardPaste';
 import { useGlobalShortcuts } from './app/useGlobalShortcuts';
 import { Toaster } from './components/ui/Toaster';
 import { DialogHost } from './features/dialogs/DialogHost';
@@ -24,6 +25,7 @@ export function App() {
   const dragDepth = useRef(0);
 
   useGlobalShortcuts();
+  useClipboardPaste();
   useBlockBrowserZoom();
   useUnsavedChangesGuard();
 
@@ -71,7 +73,7 @@ export function App() {
         <div className="pointer-events-none fixed inset-0 z-40 grid place-items-center bg-accent/10 backdrop-blur-[1px]">
           <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-accent bg-panel px-10 py-8 text-accent shadow-xl">
             <Upload className="size-8" />
-            <p className="text-sm font-medium">여기에 놓으면 새 탭으로 엽니다 (PDF 파일 또는 웹 링크)</p>
+            <p className="text-sm font-medium">PDF·웹 링크는 새 탭으로, 이미지는 현재 페이지에 넣습니다</p>
           </div>
         </div>
       )}

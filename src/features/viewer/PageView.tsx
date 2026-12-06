@@ -1,5 +1,5 @@
 /**
- * 한 페이지: 캔버스(HiDPI) + 검색 하이라이트 + pdf.js 텍스트 레이어.
+ * 한 페이지: 캔버스(HiDPI) + 검색 하이라이트 + pdf.js 텍스트 레이어 + 주석 레이어 + 워터마크/머리글 미리보기.
  * - 화면 근처에 올 때만 렌더하고, 멀어지면 캔버스를 해제한다.
  * - 줌 변경 시 이전 캔버스를 CSS로 늘려 보여 주다가(즉시 피드백) 150ms 뒤 새 해상도로 교체한다.
  */
@@ -12,12 +12,20 @@ import { documentRegistry } from '../../services/pdf/DocumentRegistry';
 import { releaseCanvas, renderPageCanvas, renderTextLayer } from '../../services/pdf/pageRenderer';
 import type { TextLayerHandle } from '../../services/pdf/pageRenderer';
 import { isCancellation, renderScheduler } from '../../services/pdf/RenderScheduler';
-import type { SearchHit } from '../../store/contracts';
+import type { SearchHit, ToolId } from '../../store/contracts';
+import type { Annotation } from '../../types/annotations';
+import type { AnnotationId, PageId, TabId } from '../../types/brand';
 import type { PageContent } from '../../types/document';
-import type { Rotation } from '../../types/geometry';
+import type { PageGeometry, Rotation } from '../../types/geometry';
+import { AnnotationLayer } from '../annotations/AnnotationLayer';
+import type { PageDecorations } from './DecorationLayer';
+import { DecorationLayer } from './DecorationLayer';
 import type { PageObservers, Visibility } from './pageObservers';
+import { SnapshotOverlay } from './SnapshotOverlay';
 
 export interface PageViewProps {
+  readonly tabId: TabId;
+  readonly pageId: PageId;
   readonly index: number;
   readonly content: PageContent;
   readonly placed: PlacedPage;
@@ -28,11 +36,20 @@ export interface PageViewProps {
   readonly observers: PageObservers;
   readonly hits: readonly SearchHit[];
   readonly activeHit: SearchHit | null;
+  readonly annotations: readonly Annotation[];
+  readonly selectedAnnotationIds: readonly AnnotationId[];
+  readonly tool: ToolId;
+  readonly geometry: PageGeometry;
+  /** 고유 /Rotate + 페이지 회전 (보기 회전 제외) — 워터마크·머리글 방향 기준 */
+  readonly documentRotation: Rotation;
+  readonly decorations: PageDecorations | null;
 }
 
 const ZOOM_RERENDER_DELAY_MS = 150;
 
 export const PageView = memo(function PageView({
+  tabId,
+  pageId,
   index,
   content,
   placed,
@@ -43,6 +60,12 @@ export const PageView = memo(function PageView({
   observers,
   hits,
   activeHit,
+  annotations,
+  selectedAnnotationIds,
+  tool,
+  geometry,
+  documentRotation,
+  decorations,
 }: PageViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -186,6 +209,19 @@ export const PageView = memo(function PageView({
         </div>
       )}
       {content.kind === 'pdf' && <div ref={textRef} className="textLayer" />}
+      {(annotations.length > 0 || selectedAnnotationIds.length > 0) && (
+        <AnnotationLayer
+          tabId={tabId}
+          transform={transform}
+          annotations={annotations}
+          selectedIds={selectedAnnotationIds}
+          interactive={tool === 'select'}
+        />
+      )}
+      {decorations && active && (
+        <DecorationLayer transform={transform} geometry={geometry} documentRotation={documentRotation} decorations={decorations} />
+      )}
+      {tool === 'snapshot' && <SnapshotOverlay tabId={tabId} pageId={pageId} transform={transform} />}
       {content.kind === 'pdf' && renderedKey === null && !failed && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <LoaderCircle className="size-6 animate-spin text-gray-300" />

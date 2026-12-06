@@ -1,18 +1,53 @@
+import { useActiveTab } from '../../store/documents/selectors';
 import { useUiStore } from '../../store/ui';
+import { ImagesToPdfDialog, PdfToImagesDialog } from './ConvertDialogs';
+import { HeaderFooterDialog, WatermarkDialog } from './DecorationDialogs';
 import { OpenUrlDialog } from './OpenUrlDialog';
+import { MergeDialog, SplitDialog } from './OrganizeDialogs';
 import { PasswordDialog } from './PasswordDialog';
+import { TaskProgressDialog } from './TaskProgressDialog';
 
-/** UI 스토어의 dialog 상태에 따라 대화상자를 하나만 띄운다 */
+/** UI 스토어의 dialog 상태에 따라 대화상자를 하나만 띄운다 (+ 작업 진행 대화상자) */
 export function DialogHost() {
   const dialog = useUiStore((s) => s.dialog);
-  if (!dialog) return null;
-  switch (dialog.id) {
+  const tab = useActiveTab();
+  const readyTab = tab?.status.kind === 'ready' ? tab : null;
+
+  let content = null;
+  switch (dialog?.id) {
     case 'openUrl':
-      return <OpenUrlDialog />;
+      content = <OpenUrlDialog />;
+      break;
     case 'password':
-      return <PasswordDialog fileName={dialog.fileName} retry={dialog.retry} />;
+      content = <PasswordDialog fileName={dialog.fileName} retry={dialog.retry} />;
+      break;
+    case 'imagesToPdf':
+      content = <ImagesToPdfDialog />;
+      break;
+    case 'merge':
+      content = readyTab && <MergeDialog tab={readyTab} />;
+      break;
+    case 'split':
+      content = readyTab && <SplitDialog tab={readyTab} />;
+      break;
+    case 'watermark':
+      content = readyTab && <WatermarkDialog tab={readyTab} />;
+      break;
+    case 'headerFooter':
+      content = readyTab && <HeaderFooterDialog key={dialog.preset ?? 'plain'} tab={readyTab} {...(dialog.preset ? { preset: dialog.preset } : {})} />;
+      break;
+    case 'pdfToImages':
+      content = readyTab && <PdfToImagesDialog tab={readyTab} />;
+      break;
     default:
       // 나머지 대화상자는 이후 Phase에서 추가
-      return null;
+      content = null;
   }
+
+  return (
+    <>
+      {content}
+      <TaskProgressDialog />
+    </>
+  );
 }

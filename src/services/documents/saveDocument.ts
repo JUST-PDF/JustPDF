@@ -1,34 +1,18 @@
 /**
  * 저장 (Ctrl+S / 다른 이름으로 저장)
- *
- * Phase 1 범위: 편집이 없는 문서는 원본 바이트를 그대로 저장한다.
- * (URL로 연 PDF를 로컬에 보관하는 용도로 유용) 편집 내용 합성은 Phase 4 내보내기 파이프라인이 담당한다.
+ * 편집이 없으면 원본 바이트 그대로, 있으면 내보내기 파이프라인(compileDocument)으로 합성한다.
+ * 저장 대화상자(사용자 제스처 필요)를 먼저 띄우고 합성은 그 뒤에 진행한다.
  */
 import { ensurePdfExtension } from '../../lib/http/contentDisposition';
-import type { DocTab } from '../../store/contracts';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
-import type { SourceId, TabId } from '../../types/brand';
-import { AppErrorException, makeAppError, toAppError } from '../errors/toAppError';
-import { documentRegistry } from '../pdf/DocumentRegistry';
+import type { TabId } from '../../types/brand';
+import { toAppError } from '../errors/toAppError';
+import { exportTabPdf, isPristine } from '../export/exportDocument';
 import { getPlatform } from '../platform/current';
+import type { SaveResult } from '../platform/StorageAdapter';
 import { PDF_FILTER } from '../platform/StorageAdapter';
-
-function buildOutputBytes(tab: DocTab): Uint8Array {
-  const sourceIds = Object.keys(tab.model.sources) as SourceId[];
-  const [primary] = sourceIds;
-  const pristine = tab.history.past.length === 0 && sourceIds.length === 1;
-  if (!pristine || !primary) {
-    throw new AppErrorException(
-      makeAppError('unknown', {
-        message: '편집한 문서를 PDF로 내보내는 기능은 Phase 4(pdf-lib 내보내기)에서 구현됩니다.',
-      }),
-    );
-  }
-  const bytes = documentRegistry.getBytes(primary);
-  if (!bytes) throw new AppErrorException(makeAppError('unknown', { message: '원본 데이터를 찾을 수 없습니다.' }));
-  return bytes;
-}
+import { runTask } from '../tasks/runTask';
 
 export async function saveTab(tabId: TabId, options: { saveAs?: boolean } = {}): Promise<void> {
   const store = useDocumentsStore.getState();
@@ -36,29 +20,46 @@ export async function saveTab(tabId: TabId, options: { saveAs?: boolean } = {}):
   const tab = store.tabs[tabId];
   if (!tab || tab.status.kind !== 'ready') return;
 
-  try {
-    const bytes = buildOutputBytes(tab);
-    const storage = getPlatform().storage;
-    const request = { bytes, suggestedName: ensurePdfExtension(tab.title), filters: [PDF_FILTER] };
-    const result = options.saveAs
-      ? await storage.saveAs(request)
-      : await storage.save({ ...request, ref: tab.saveTarget });
+  const storage = getPlatform().storage;
+  const suggestedName = ensurePdfExtension(tab.title);
+  const versionAtStart = tab.version;
+  const build = (): Promise<Uint8Array> =>
+    isPristine(tab)
+      ? exportTabPdf(tab)
+      : runTask('PDF 저장', ({ signal, report }) =>
+          exportTabPdf(tab, { signal, onProgress: (done, total) => report(done, total, `페이지 합성 ${done}/${total}`) }),
+        );
 
-    switch (result.status) {
-      case 'saved':
-        store.markSaved(tabId, result.ref);
-        store.setTitle(tabId, result.name);
-        ui.pushToast({ level: 'success', message: `저장했습니다: ${result.name}` });
-        break;
-      case 'downloaded':
-        store.markSaved(tabId, tab.saveTarget);
-        ui.pushToast({ level: 'success', message: `다운로드했습니다: ${result.name}` });
-        break;
-      case 'cancelled':
-        break;
+  try {
+    let result: SaveResult;
+    if (!options.saveAs && tab.saveTarget) {
+      // 덮어쓰기: 대화상자 없이 권한 확인 후 기록
+      result = await storage.save({ bytes: await build(), suggestedName, filters: [PDF_FILTER], ref: tab.saveTarget });
+    } else {
+      result = await storage.saveStreaming({
+        suggestedName,
+        filters: [PDF_FILTER],
+        mime: 'application/pdf',
+        produce: async (write) => write(await build()),
+      });
     }
+    if (result.status === 'cancelled') return;
+
+    const changedDuringSave = useDocumentsStore.getState().tabs[tabId]?.version !== versionAtStart;
+    if (!changedDuringSave) store.markSaved(tabId, result.status === 'saved' ? result.ref : tab.saveTarget);
+    if (result.status === 'saved') store.setTitle(tabId, result.name);
+    ui.pushToast({
+      level: 'success',
+      message: `${result.status === 'saved' ? '저장했습니다' : '다운로드했습니다'}: ${result.name}${
+        changedDuringSave ? ' (저장 중 바뀐 내용은 다시 저장하세요)' : ''
+      }`,
+    });
   } catch (error) {
     const appError = toAppError(error);
+    if (appError.kind === 'aborted') {
+      ui.pushToast({ level: 'info', message: '저장을 취소했습니다.' });
+      return;
+    }
     ui.pushToast({ level: 'error', message: appError.message, error: appError });
   }
 }

@@ -1,16 +1,19 @@
 /**
  * 리본 탭 구성 (홈 탭 외의 도구 세트).
- * phase가 있는 항목은 아직 구현 전이며, 클릭 시 해당 Phase 안내를 띄운다.
+ * run이 있는 항목은 동작하고, phase가 있는 항목은 아직 구현 전이라 클릭 시 해당 Phase 안내를 띄운다.
  */
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowUpRight,
   Circle,
+  CopyPlus,
   Droplets,
   Eraser,
+  EyeOff,
   FileArchive,
   FileCog,
   FileImage,
+  FileOutput,
   FilePlus2,
   FileSearch,
   Hash,
@@ -25,34 +28,55 @@ import {
   PanelRight,
   PanelTop,
   PenLine,
+  RotateCcw,
+  RotateCw,
   ScanSearch,
   ScanText,
   ScrollText,
   Signature,
   Sparkles,
-  Split,
   Square,
   Stamp,
   StickyNote,
   Strikethrough,
   Table,
   TextCursorInput,
+  Trash2,
   Type,
   Underline,
-  EyeOff,
 } from 'lucide-react';
+import {
+  deleteSelectedPages,
+  duplicateSelectedPages,
+  insertBlankPageAfterCurrent,
+  insertImageFromFile,
+  rotateSelectedPages,
+  showHeaderFooterDialog,
+  showImagesToPdfDialog,
+  showMergeDialog,
+  showPdfToImagesDialog,
+  showSplitDialog,
+  showWatermarkDialog,
+  toggleOrganizeGrid,
+} from '../../app/commands';
 import type { RibbonTabId } from '../../store/contracts';
 
-export interface PlannedItem {
+export interface RibbonItem {
   readonly label: string;
   readonly icon: LucideIcon;
-  readonly phase: number;
   readonly shortcut?: string;
+  /** 구현 예정 Phase (있으면 안내만) */
+  readonly phase?: number;
+  readonly run?: () => void;
+  /** 열린 문서가 있어야 동작 (기본 true) */
+  readonly needsDocument?: boolean;
+  /** 눌림 상태 표시 조건 */
+  readonly activeWhen?: 'organizeGrid';
 }
 
-export interface PlannedGroup {
+export interface RibbonGroupSpec {
   readonly label: string;
-  readonly items: readonly PlannedItem[];
+  readonly items: readonly RibbonItem[];
 }
 
 export const RIBBON_TABS: readonly { id: RibbonTabId; label: string }[] = [
@@ -65,7 +89,7 @@ export const RIBBON_TABS: readonly { id: RibbonTabId; label: string }[] = [
   { id: 'ai', label: 'AI 어시스턴트' },
 ];
 
-export const PLANNED_TABS: Record<Exclude<RibbonTabId, 'home'>, readonly PlannedGroup[]> = {
+export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly RibbonGroupSpec[]> = {
   edit: [
     {
       label: '본문',
@@ -77,7 +101,7 @@ export const PLANNED_TABS: Record<Exclude<RibbonTabId, 'home'>, readonly Planned
     {
       label: '삽입',
       items: [
-        { label: '이미지', icon: ImagePlus, phase: 2 },
+        { label: '이미지', icon: ImagePlus, shortcut: 'Ctrl+V로 붙여넣기도 가능', run: () => void insertImageFromFile() },
         { label: '링크', icon: Link, phase: 3 },
       ],
     },
@@ -111,25 +135,32 @@ export const PLANNED_TABS: Record<Exclude<RibbonTabId, 'home'>, readonly Planned
   ],
   organize: [
     {
-      label: '페이지',
+      label: '보기',
+      items: [{ label: '페이지 그리드', icon: LayoutGrid, run: () => toggleOrganizeGrid(), activeWhen: 'organizeGrid' }],
+    },
+    {
+      label: '페이지 (선택 또는 현재)',
       items: [
-        { label: '페이지 그리드', icon: LayoutGrid, phase: 2 },
-        { label: '빈 페이지', icon: FilePlus2, phase: 2 },
+        { label: '왼쪽 회전', icon: RotateCcw, run: () => rotateSelectedPages(-90) },
+        { label: '오른쪽 회전', icon: RotateCw, run: () => rotateSelectedPages(90) },
+        { label: '복제', icon: CopyPlus, run: duplicateSelectedPages },
+        { label: '삭제', icon: Trash2, shortcut: 'Delete (그리드)', run: deleteSelectedPages },
+        { label: '빈 페이지', icon: FilePlus2, run: insertBlankPageAfterCurrent },
       ],
     },
     {
       label: '문서',
       items: [
-        { label: '병합', icon: Merge, phase: 2 },
-        { label: '분할', icon: Split, phase: 2 },
+        { label: '병합', icon: Merge, run: showMergeDialog },
+        { label: '추출·분할', icon: FileOutput, run: showSplitDialog },
       ],
     },
     {
       label: '일괄 가공',
       items: [
-        { label: '워터마크', icon: Droplets, phase: 2 },
-        { label: '머리글/바닥글', icon: PanelTop, phase: 2 },
-        { label: '페이지 번호', icon: Hash, phase: 2 },
+        { label: '워터마크', icon: Droplets, run: showWatermarkDialog },
+        { label: '머리글/바닥글', icon: PanelTop, run: () => showHeaderFooterDialog() },
+        { label: '페이지 번호', icon: Hash, run: () => showHeaderFooterDialog('pageNumbers') },
       ],
     },
   ],
@@ -145,8 +176,8 @@ export const PLANNED_TABS: Record<Exclude<RibbonTabId, 'home'>, readonly Planned
     {
       label: '변환',
       items: [
-        { label: 'PDF → 이미지', icon: FileImage, phase: 2 },
-        { label: '이미지 → PDF', icon: Images, phase: 2 },
+        { label: 'PDF → 이미지', icon: FileImage, run: showPdfToImagesDialog },
+        { label: '이미지 → PDF', icon: Images, run: showImagesToPdfDialog, needsDocument: false },
       ],
     },
     { label: '최적화', items: [{ label: '용량 압축', icon: FileArchive, phase: 4 }] },

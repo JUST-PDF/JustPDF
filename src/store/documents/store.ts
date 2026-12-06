@@ -132,6 +132,10 @@ export const useDocumentsStore = create<DocumentsStore>()((set, get) => {
       updateTab(id, { saveTarget, savedVersion: tab.version });
     },
 
+    markUnsaved(id) {
+      updateTab(id, { savedVersion: -1 });
+    },
+
     setView(id, patch) {
       const tab = get().tabs[id];
       if (!tab) return;

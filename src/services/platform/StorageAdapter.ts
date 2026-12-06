@@ -52,6 +52,18 @@ export interface SaveRequest {
   readonly filters: readonly FileTypeFilter[];
 }
 
+/**
+ * 큰 결과물(ZIP·대용량 PDF)을 메모리에 모으지 않고 조각 단위로 기록하는 저장 요청.
+ * 대화상자(사용자 제스처가 필요)를 먼저 띄운 뒤 produce가 실행된다.
+ * produce가 예외(취소 포함)로 끝나면 부분 파일은 폐기된다.
+ */
+export interface StreamingSaveRequest {
+  readonly suggestedName: string;
+  readonly filters: readonly FileTypeFilter[];
+  readonly mime: string;
+  readonly produce: (write: (chunk: Uint8Array) => Promise<void>) => Promise<void>;
+}
+
 export interface StorageAdapter {
   readonly platform: 'web' | 'tauri';
   readonly capabilities: StorageCapabilities;
@@ -77,6 +89,9 @@ export interface StorageAdapter {
   /** 여러 파일 내보내기 (분할 결과, PDF→이미지 등). 웹은 ZIP 다운로드로 처리 가능 */
   saveMany(files: readonly { readonly name: string; readonly bytes: Uint8Array }[]): Promise<SaveResult>;
 
+  /** 스트리밍 저장 (PDF→이미지 ZIP, 분할 ZIP 등) */
+  saveStreaming(request: StreamingSaveRequest): Promise<SaveResult>;
+
   /** 자동 복구 시 원본 파일 재열기 (권한 재요청 포함). 불가하면 null */
   reopen(ref: FileHandleRef): Promise<OpenedFile | null>;
 }
@@ -86,6 +101,15 @@ export const PDF_FILTER: FileTypeFilter = {
   mime: 'application/pdf',
   extensions: ['.pdf'],
 };
+
+export const ZIP_FILTER: FileTypeFilter = {
+  description: 'ZIP 압축 파일',
+  mime: 'application/zip',
+  extensions: ['.zip'],
+};
+
+export const PNG_FILTER: FileTypeFilter = { description: 'PNG 이미지', mime: 'image/png', extensions: ['.png'] };
+export const JPEG_FILTER: FileTypeFilter = { description: 'JPEG 이미지', mime: 'image/jpeg', extensions: ['.jpg', '.jpeg'] };
 
 export const IMAGE_FILTER: FileTypeFilter = {
   description: '이미지',

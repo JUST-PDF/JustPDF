@@ -5,10 +5,12 @@ import { IconButton } from '../../components/ui/buttons';
 import { runSearch } from '../../services/search/searchController';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
+import type { PageRef } from '../../types/document';
 
 const DEBOUNCE_MS = 250;
 
-export function SearchBar({ tabId, pageCount }: { tabId: TabId; pageCount: number }) {
+export function SearchBar({ tabId, pages }: { tabId: TabId; pages: readonly PageRef[] }) {
+  const pageCount = pages.length;
   const search = useUiStore((s) => s.search);
   const setSearch = useUiStore((s) => s.setSearch);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -25,14 +27,14 @@ export function SearchBar({ tabId, pageCount }: { tabId: TabId; pageCount: numbe
     return () => searchFocusSignal.removeEventListener('focus', focus);
   }, [visible]);
 
-  // 입력이 멈추면 검색 (옵션이 바뀌어도 다시 검색)
+  // 입력이 멈추면 검색 (옵션이나 페이지 구성이 바뀌어도 다시 검색)
   useEffect(() => {
     if (!visible) return;
     const timer = window.setTimeout(() => {
       void runSearch(tabId, search.query, { caseSensitive: search.caseSensitive, wholeWord: search.wholeWord });
     }, DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [visible, tabId, search.query, search.caseSensitive, search.wholeWord]);
+  }, [visible, tabId, search.query, search.caseSensitive, search.wholeWord, pages]);
 
   if (!visible) return null;
 

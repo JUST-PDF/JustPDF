@@ -22,6 +22,7 @@ import {
   fitWidth,
   notImplemented,
   openSearch,
+  pasteImageFromClipboard,
   rotateView,
   setLayout,
   setTool,
@@ -32,7 +33,7 @@ import { IconButton, RibbonButton, RibbonGroup } from '../../components/ui/butto
 import { cn } from '../../lib/cn';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
-import { PLANNED_TABS, RIBBON_TABS } from './ribbonSpec';
+import { RIBBON_GROUPS, RIBBON_TABS } from './ribbonSpec';
 import { ZoomSelect } from './ZoomSelect';
 
 function HomeTab() {
@@ -102,8 +103,21 @@ function HomeTab() {
       </RibbonGroup>
 
       <RibbonGroup label="캡처·클립보드">
-        <RibbonButton icon={Crop} label="스냅샷" phase={2} onClick={() => notImplemented('영역 스냅샷', 2)} />
-        <RibbonButton icon={ClipboardPaste} label="붙여넣기" shortcut="Ctrl+V" phase={2} onClick={() => notImplemented('이미지 붙여넣기', 2)} />
+        <RibbonButton
+          icon={Crop}
+          label="스냅샷"
+          shortcut="드래그로 영역 선택"
+          active={tool === 'snapshot'}
+          disabled={disabled}
+          onClick={() => setTool(tool === 'snapshot' ? 'select' : 'snapshot')}
+        />
+        <RibbonButton
+          icon={ClipboardPaste}
+          label="이미지 붙여넣기"
+          shortcut="Ctrl+V"
+          disabled={disabled}
+          onClick={() => void pasteImageFromClipboard()}
+        />
       </RibbonGroup>
     </>
   );
@@ -112,6 +126,8 @@ function HomeTab() {
 export function Ribbon() {
   const ribbonTab = useUiStore((s) => s.ribbonTab);
   const setRibbonTab = useUiStore((s) => s.setRibbonTab);
+  const organizeGridOpen = useUiStore((s) => s.organizeGridOpen);
+  const documentReady = useDocumentsStore((s) => (s.activeTabId ? s.tabs[s.activeTabId]?.status.kind === 'ready' : false));
 
   return (
     <div className="shrink-0 border-b border-line bg-panel">
@@ -136,16 +152,18 @@ export function Ribbon() {
         {ribbonTab === 'home' ? (
           <HomeTab />
         ) : (
-          PLANNED_TABS[ribbonTab].map((group) => (
+          RIBBON_GROUPS[ribbonTab].map((group) => (
             <RibbonGroup key={group.label} label={group.label}>
               {group.items.map((item) => (
                 <RibbonButton
                   key={item.label}
                   icon={item.icon}
                   label={item.label}
-                  phase={item.phase}
+                  {...(item.phase !== undefined ? { phase: item.phase } : {})}
                   {...(item.shortcut ? { shortcut: item.shortcut } : {})}
-                  onClick={() => notImplemented(item.label, item.phase)}
+                  active={item.activeWhen === 'organizeGrid' && organizeGridOpen}
+                  disabled={item.phase === undefined && item.needsDocument !== false && !documentReady}
+                  onClick={() => (item.phase !== undefined ? notImplemented(item.label, item.phase) : item.run?.())}
                 />
               ))}
             </RibbonGroup>

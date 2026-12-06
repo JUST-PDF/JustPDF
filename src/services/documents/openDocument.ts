@@ -1,5 +1,6 @@
 /**
  * 문서 열기 파이프라인: 파일/URL → (다운로드) → sha256 → pdf.js 로드 → 페이지 기하 → 문서 모델 → 탭 준비 완료
+ * 병합(Phase 2)도 같은 loadSourceForTab()으로 소스를 불러온다.
  */
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes, hasPdfSignature, sha256Hex } from '../../lib/bytes';
@@ -28,6 +29,8 @@ const GEOMETRY_BATCH = 50;
 
 const cancelers = new Map<TabId, () => void>();
 const retriers = new Map<TabId, () => void>();
+/** 탭이 지금까지 불러온 모든 소스 (병합 후 Undo로 모델에서 빠져도 탭을 닫을 때 해제하기 위함) */
+const tabSources = new Map<TabId, Set<SourceId>>();
 
 export function cancelTabLoading(tabId: TabId): void {
   cancelers.get(tabId)?.();
@@ -42,9 +45,12 @@ export function canRetry(tabId: TabId): boolean {
   return retriers.has(tabId);
 }
 
-export function forgetTab(tabId: TabId): void {
+export function forgetTab(tabId: TabId): SourceId[] {
   cancelers.delete(tabId);
   retriers.delete(tabId);
+  const sources = [...(tabSources.get(tabId) ?? [])];
+  tabSources.delete(tabId);
+  return sources;
 }
 
 function tabExists(tabId: TabId): boolean {
@@ -107,48 +113,54 @@ async function fillGeometries(
   }
 }
 
-interface LoadInput {
+export interface LoadInput {
   readonly name: string;
   readonly bytes: Uint8Array;
   readonly origin: SourceOrigin;
 }
 
-async function loadIntoTab(tabId: TabId, input: LoadInput): Promise<void> {
-  const store = useDocumentsStore.getState();
-  store.setTabStatus(tabId, { kind: 'loading', progress: null, label: '문서를 여는 중…' });
-  let sourceId: SourceId | null = null;
-  try {
-    if (!hasPdfSignature(input.bytes)) {
-      throw new AppErrorException(makeAppError('not_pdf', { detail: `${input.name} (${formatBytes(input.bytes.length)})` }));
-    }
-    const [sha256, loaded] = await Promise.all([
-      sha256Hex(input.bytes),
-      loadPdf(input.bytes, { onPassword: (retry) => requestPassword(input.name, retry) }),
-    ]);
-    if (!tabExists(tabId)) {
-      await loaded.task.destroy();
-      return;
-    }
-    const id = newId.source();
-    sourceId = id;
-    documentRegistry.register(id, loaded.task, loaded.doc, input.bytes);
+export interface LoadedSource {
+  readonly source: PdfSource;
+  readonly metadata: DocumentMetadata;
+}
 
-    const doc = loaded.doc;
-    const pageCount = doc.numPages;
-    const metadata = await readMetadata(doc);
-    const firstBatch: PageGeometry[] = [];
-    for (let i = 0; i < Math.min(INITIAL_GEOMETRY_PAGES, pageCount); i++) {
-      firstBatch.push(await readGeometry(doc, i).catch(() => FALLBACK_GEOMETRY));
-    }
-    const estimate = firstBatch[firstBatch.length - 1] ?? FALLBACK_GEOMETRY;
-    const geometries = [...firstBatch, ...Array.from({ length: pageCount - firstBatch.length }, () => estimate)];
+/**
+ * PDF 바이트를 pdf.js로 열어 레지스트리에 등록하고, 탭의 페이지 기하를 채운다.
+ * (모델에는 넣지 않음 — 호출자가 initializeModel 또는 병합 커밋으로 반영)
+ */
+export async function loadSourceForTab(tabId: TabId, input: LoadInput): Promise<LoadedSource | null> {
+  if (!hasPdfSignature(input.bytes)) {
+    throw new AppErrorException(makeAppError('not_pdf', { detail: `${input.name} (${formatBytes(input.bytes.length)})` }));
+  }
+  const [sha256, loaded] = await Promise.all([
+    sha256Hex(input.bytes),
+    loadPdf(input.bytes, { onPassword: (retry) => requestPassword(input.name, retry) }),
+  ]);
+  if (!tabExists(tabId)) {
+    await loaded.task.destroy();
+    return null;
+  }
+  const id = newId.source();
+  documentRegistry.register(id, loaded.task, loaded.doc, input.bytes);
+  const owned = tabSources.get(tabId) ?? new Set<SourceId>();
+  owned.add(id);
+  tabSources.set(tabId, owned);
 
-    if (!tabExists(tabId)) {
-      await documentRegistry.release(id);
-      return;
-    }
+  const doc = loaded.doc;
+  const pageCount = doc.numPages;
+  const metadata = await readMetadata(doc);
+  const firstBatch: PageGeometry[] = [];
+  for (let i = 0; i < Math.min(INITIAL_GEOMETRY_PAGES, pageCount); i++) {
+    firstBatch.push(await readGeometry(doc, i).catch(() => FALLBACK_GEOMETRY));
+  }
+  const estimate = firstBatch[firstBatch.length - 1] ?? FALLBACK_GEOMETRY;
+  const geometries = [...firstBatch, ...Array.from({ length: pageCount - firstBatch.length }, () => estimate)];
+  if (!tabExists(tabId)) return null;
+  useDocumentsStore.getState().setSourceGeometry(tabId, id, geometries);
+  if (firstBatch.length < pageCount) void fillGeometries(tabId, id, doc, geometries, firstBatch.length);
 
-    const source: PdfSource = {
+  return {
+    source: {
       id,
       name: input.name,
       byteLength: input.bytes.byteLength,
@@ -156,17 +168,23 @@ async function loadIntoTab(tabId: TabId, input: LoadInput): Promise<void> {
       pageCount,
       origin: input.origin,
       encrypted: loaded.usedPassword,
-    };
-    const model = createModelFromSource(source, metadata);
+    },
+    metadata,
+  };
+}
+
+async function loadIntoTab(tabId: TabId, input: LoadInput): Promise<void> {
+  const store = useDocumentsStore.getState();
+  store.setTabStatus(tabId, { kind: 'loading', progress: null, label: '문서를 여는 중…' });
+  try {
+    const loaded = await loadSourceForTab(tabId, input);
+    if (!loaded || !tabExists(tabId)) return;
+    const model = createModelFromSource(loaded.source, loaded.metadata);
     store.initializeModel(tabId, model);
-    store.setSourceGeometry(tabId, id, geometries);
     store.setView(tabId, { currentPageId: model.pages[0]?.id ?? null });
     store.setTabStatus(tabId, { kind: 'ready' });
     retriers.delete(tabId);
-
-    if (firstBatch.length < pageCount) void fillGeometries(tabId, id, doc, geometries, firstBatch.length);
   } catch (error) {
-    if (sourceId) await documentRegistry.release(sourceId);
     if (tabExists(tabId)) store.setTabStatus(tabId, { kind: 'error', error: toAppError(error) });
   }
 }
@@ -177,6 +195,18 @@ export function openPdfFile(file: OpenedFile): TabId {
   const run = () => void loadIntoTab(tabId, { name: file.name, bytes: file.bytes, origin: { kind: 'file', ref: file.ref } });
   retriers.set(tabId, run);
   run();
+  return tabId;
+}
+
+/** 앱이 만든 PDF(이미지→PDF 등)를 새 탭으로 연다. 저장 시 "다른 이름으로 저장" */
+export function openGeneratedPdf(bytes: Uint8Array, name: string): TabId {
+  const title = ensurePdfExtension(name);
+  const tabId = useDocumentsStore.getState().openTab({ title, saveTarget: null, model: createEmptyModel() });
+  void loadIntoTab(tabId, { name: title, bytes, origin: { kind: 'generated' } }).then(() => {
+    // 새로 만든 문서는 아직 저장되지 않았음을 표시 (version ≠ savedVersion)
+    const tab = useDocumentsStore.getState().tabs[tabId];
+    if (tab?.status.kind === 'ready') useDocumentsStore.getState().markUnsaved(tabId);
+  });
   return tabId;
 }
 

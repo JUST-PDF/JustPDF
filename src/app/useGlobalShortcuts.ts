@@ -9,7 +9,8 @@ import {
   activateTabByOrder,
   actualSize,
   closeActiveTab,
-  closeSearch,
+  deleteSelection,
+  escapeAction,
   findNext,
   findPrevious,
   fitPage,
@@ -19,6 +20,7 @@ import {
   printDocument,
   redo,
   saveActive,
+  selectAllPages,
   setTool,
   showOpenUrlDialog,
   undo,
@@ -52,17 +54,16 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   'mod+1': { run: actualSize },
   'mod+2': { run: fitWidth },
   'alt+w': { run: closeActiveTab },
+  'mod+a': { run: selectAllPages },
   ...Object.fromEntries(
     Array.from({ length: 9 }, (_, i) => [`alt+${i + 1}`, { run: () => activateTabByOrder(i === 8 ? -1 : i) }]),
   ),
   v: { run: () => setTool('select') },
   h: { run: () => setTool('hand') },
-  escape: {
-    run: () => {
-      if (useUiStore.getState().search.open) closeSearch();
-    },
-    inInput: true,
-  },
+  delete: { run: deleteSelection },
+  backspace: { run: deleteSelection },
+  // 입력란의 Esc는 각 입력란(검색창·대화상자)이 직접 처리
+  escape: { run: () => void escapeAction() },
 };
 
 export function comboOf(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): string {
@@ -90,10 +91,13 @@ export function useGlobalShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return; // 한글 IME 조합 중에는 무시
-      const binding = BINDINGS[comboOf(event)];
+      const combo = comboOf(event);
+      const binding = BINDINGS[combo];
       if (!binding) return;
       if (useUiStore.getState().dialog !== null && !binding.inDialog) return;
       if (isEditableTarget(event.target) && !binding.inInput) return;
+      // Ctrl+A는 페이지 구성 화면에서만 "모든 페이지 선택", 그 외에는 브라우저 기본(텍스트 전체 선택)
+      if (combo === 'mod+a' && !useUiStore.getState().organizeGridOpen) return;
       event.preventDefault();
       binding.run();
     };

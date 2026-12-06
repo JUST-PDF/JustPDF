@@ -12,6 +12,7 @@ import type {
   SaveResult,
   StorageAdapter,
   StorageCapabilities,
+  StreamingSaveRequest,
 } from '../StorageAdapter';
 
 function isAbortError(error: unknown): boolean {
@@ -210,6 +211,49 @@ export class WebStorageAdapter implements StorageAdapter {
       await new Promise((r) => setTimeout(r, 250));
     }
     return { status: 'downloaded', name: `${files.length}개 파일` };
+  }
+
+  async saveStreaming(request: StreamingSaveRequest): Promise<SaveResult> {
+    if (typeof window.showSaveFilePicker === 'function') {
+      let handle: FileSystemFileHandle;
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName: request.suggestedName,
+          types: toPickerTypes(request.filters),
+          id: 'pdf-studio-export',
+        });
+      } catch (error) {
+        if (isAbortError(error)) return { status: 'cancelled' };
+        throw error;
+      }
+      // 조각을 받는 즉시 디스크에 기록 → 결과 전체를 메모리에 올리지 않는다
+      const writable = await handle.createWritable();
+      try {
+        await request.produce((chunk) => writable.write(toArrayBufferView(chunk)));
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => undefined); // 부분 파일 폐기
+        throw error;
+      }
+      return { status: 'saved', ref: { kind: 'web-fsa', handle }, name: handle.name };
+    }
+    // 폴백: 조각마다 Blob으로 감싸 두면 브라우저가 큰 데이터를 디스크로 내릴 수 있다
+    const parts: Blob[] = [];
+    await request.produce(async (chunk) => {
+      parts.push(new Blob([toArrayBufferView(chunk)]));
+    });
+    const blob = new Blob(parts, { type: request.mime });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = request.suggestedName;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return { status: 'downloaded', name: request.suggestedName };
   }
 
   async reopen(ref: FileHandleRef): Promise<OpenedFile | null> {

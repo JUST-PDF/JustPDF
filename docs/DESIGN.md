@@ -71,6 +71,29 @@
   - 영역과 관련된 항목은 **출력 전체(전 스트림·메타데이터·앱 JSON) 기준 0건**이어야 한다.
   - 영역 밖에서 사용자가 직접 쓴 메모처럼 정책상 남는 항목은 Leak Guard가 **반드시 보고**해야 한다.
 
+### P4. Phase 단위 Git 브랜치 (Phase 2부터)
+- 각 Phase는 `phase-N/<주제>` 브랜치에서 작업한다. 앞 Phase는 `main`에 `--no-ff`로 병합하고 `vN-phaseN` 태그로 안정 체크포인트를 남긴 뒤 다음 브랜치를 만든다.
+- 예: `phase-1/core-viewer` → `main` 병합 + `v0.1.0-phase1` → `phase-2/organize-clipboard`
+
+### P5. Ctrl+V 이미지 붙여넣기 포커스 분기
+- `<input>`, `<textarea>`, `contenteditable`에 포커스가 있으면(이벤트 대상 또는 `document.activeElement`) **아무것도 하지 않고** 브라우저 기본 붙여넣기를 둔다. 그 외에만 현재 보이는 페이지에 이미지 주석으로 넣는다.
+- 판별은 순수 함수 `lib/dom/editable.ts`(구조적 타입, 단위 테스트)로 하고, 권한 팝업이 없는 `paste` 이벤트를 쓴다.
+
+### P6. PDF→이미지 등 대용량 내보내기의 메모리 안전성
+- **저장 위치를 먼저** 받는다(`StorageAdapter.saveStreaming`). File System Access API면 파일 스트림에 조각을 바로 쓰고, 아니면 조각마다 Blob으로 감싸 브라우저가 디스크로 내릴 수 있게 한다.
+- **한 페이지씩 순차 처리**한다. 렌더 → 인코딩 → ZIP 스트림 기록 → 캔버스 즉시 해제(`width = height = 0`) → `page.cleanup()` 순서이고, 동시에 살아 있는 내보내기 캔버스는 최대 1개다.
+- ZIP은 직접 구현한 **스트리밍 STORE 작성기**(`lib/zip/storeZipWriter.ts`)를 쓴다. jszip은 생성 전에 모든 파일이 메모리에 있어야 해서 수백 쪽 변환 시 메모리가 누적되기 때문이다. 호환성은 테스트에서 jszip으로 읽어 검증한다.
+- **진행률 + 취소**를 제공한다. 취소하면 `AbortSignal` → pdf.js 렌더 취소 → 쓰기 스트림 `abort()`로 부분 파일을 폐기한다.
+- 내보내기 렌더는 `intent: 'print'`로 한다. `requestAnimationFrame`을 쓰지 않아 창이 백그라운드여도 멈추지 않는다(측정: 숨김 상태 10쪽 14.8초 → 3.3초).
+- 쪽 수 상한 대신 **페이지당 픽셀 상한**(40MP)을 둔다. 넘으면 해상도를 낮추고 그 사실을 알린다.
+
+### 구현 중 확정한 변경 (Phase 2)
+- **내보내기 파이프라인 일부를 앞당김**: 저장(Ctrl+S)·분할·스냅샷·PDF→이미지가 모두 "화면과 같은 결과"를 내려면 합성기가 필요하다. 그래서 `services/export/compile.ts`의 페이지 구조(재정렬·회전·삭제·복제·빈 페이지·병합), 이미지 주석, 워터마크, 머리글/바닥글을 Phase 2에서 구현했다. 네이티브 주석(/AP), 양식, 레드액션, GC, Leak Guard는 계획대로 Phase 4에서 한다.
+- **한글 폰트를 나눔고딕으로**: Noto Sans KR은 가변 TTF 또는 CFF 기반 OTF로만 배포되어 fontkit 서브셋 위험이 있다. 정적 TrueType인 나눔고딕(OFL, google/fonts)을 `npm run fetch-assets`로 SHA-256을 검증해 받는다. 서브셋 임베딩 후 pdf.js로 텍스트를 추출해 일치하는지 테스트로 확인한다.
+- **미리보기 = 내보내기 배치**: 워터마크·머리글 배치는 순수 함수(`lib/decorations/placements.ts`) 하나로 계산한다. 화면(SVG, 같은 폰트로 측정)과 PDF(pdf-lib)가 같은 결과를 쓴다.
+- **원본 페이지 좌표계 격리**: pdf-lib은 그리기 전에 기존 콘텐츠를 `q/Q`로 감싸지만, 상속 속성(MediaBox·CropBox·Rotate·Resources)은 페이지에 복사하지 않는다. 재정렬로 부모가 바뀌어도 유지되도록 내보내기 전에 페이지에 직접 기록한다. "닫히지 않은 `cm`" 테스트로 검증했다.
+- **페이지 삭제 확인창 제거**: 삭제는 Undo로 완전히 복원되므로 확인창 대신 "Ctrl+Z로 되돌리기" 안내를 띄운다.
+
 ---
 
 ## 1. 기술 스택 (2026-12 기준 최신 안정 버전 확인)
@@ -84,7 +107,8 @@
 | 아이콘·MD | lucide-react / react-markdown / remark-gfm | 1.88 / 10.1 / 4.0 | 수식 렌더링용 remark-math + rehype-katex 추가 제안 |
 | PDF 렌더 | pdfjs-dist | **6.5** | ⚠ v6 변경점은 아래 참고 |
 | PDF 편집 | pdf-lib / @pdf-lib/fontkit | 1.17.1 / 1.1.1 | 2021년 이후 릴리스 없음(안정적이지만 유지보수 중단) → 리스크 항목 참고 |
-| ZIP | jszip | 3.10 | |
+| ZIP | 자체 스트리밍 STORE 작성기 (+ jszip 3.10은 테스트 검증용 devDependency) | — | 원칙 P6 참고 |
+| 한글 폰트 | 나눔고딕 Regular/Bold (OFL, 정적 TTF) | — | `npm run fetch-assets`, SHA-256 검증, 서브셋 임베딩 |
 | OCR | onnxruntime-web | 1.31 | `onnxruntime-web/webgpu` 진입점, WASM 자동 폴백 |
 | 상태 | zustand / immer | 5.1 / 11.2 | Immer 패치로 Undo/Redo |
 | 저장 | idb | 8.0 | |
@@ -152,7 +176,7 @@ pdf-studio/
 │  ├─ proxyApi.ts              # POST /api/proxy  (AI/OCR API CORS 우회, SSE 패스스루)
 │  └─ requestGuards.ts         # 동일 출처·Host 검사, URL 검증, 크기/시간 제한
 ├─ scripts/
-│  └─ fetch-assets.mjs         # Noto Sans KR · PaddleOCR ONNX 모델 다운로드 + SHA-256 검증
+│  └─ fetch-assets.mjs         # 나눔고딕 · (Phase 5) PaddleOCR ONNX 모델 다운로드 + SHA-256 검증
 ├─ public/
 │  ├─ fonts/                   # NotoSansKR-Regular.ttf / -Bold.ttf   (스크립트로 받음, git 제외)
 │  └─ models/ocr/              # det.onnx · rec_korean.onnx · dict.txt (스크립트로 받음, git 제외)
@@ -442,7 +466,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 ### 10.9 최종 내보내기 파이프라인 (`export/compile.ts`)
 ```
 1. 주 소스를 pdf-lib으로 로드 (제자리 수정 → AcroForm·Outline·메타데이터 보존)
-2. fontkit 등록, 한글이 필요할 때만 Noto Sans KR 지연 로드 + subset 임베드
+2. fontkit 등록, 한글이 필요할 때만 나눔고딕 지연 로드 + subset 임베드 (라틴 전용 텍스트는 Helvetica)
 3. 페이지 구조 재구성: 최종 순서의 PDFPage 목록 생성
    (주 소스 = 원래 페이지 객체 재사용, 중복 = copyPages, 타 소스 = copyPages, 빈 페이지 = addPage)
    → 전체 remove 후 순서대로 insert, 회전 = setRotation(고유 + 사용자)
@@ -555,7 +579,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 |---|---|---|
 | pdf-lib 유지보수 중단(1.17.1, 2021) | 일부 손상·특수 PDF 로드 실패 | 로드 실패 시 "래스터 PDF로 내보내기" 폴백. 장기적으로 포크(`@cantoo/pdf-lib` 등) 교체 여지를 남기기 위해 pdf-lib 호출을 `services/export/` 안에 격리 |
 | fontkit 서브셋 + CJK 폰트 | 일부 폰트에서 글리프 깨짐 사례 보고 | 정적 TTF(가변 폰트 아님) 사용. Phase 4 테스트에서 출력물 텍스트를 pdf.js로 추출해 원문과 비교하고, 실패하면 전체 임베드로 폴백 |
-| Noto Sans KR 파일 크기(웨이트당 수 MB) | 첫 내보내기 지연 | 한글이 필요할 때만 지연 로드하고 HTTP 캐시와 IndexedDB에 캐시. 출력물은 서브셋으로 작게 유지 |
+| 한글 폰트 파일 크기(웨이트당 약 2MB) | 첫 내보내기 지연 | 한글이 필요할 때만 지연 로드하고 HTTP 캐시와 IndexedDB에 캐시. 출력물은 서브셋으로 작게 유지 |
 | 스마트 본문 수정은 가림 방식 | 원문이 추출될 수 있음 | §10.4 `removeOriginal` 옵션 + UI에 명시 |
 | 레드액션 페이지 래스터화 | 해당 페이지 품질 저하·용량 증가 | DPI 선택, 비영향 텍스트는 투명 텍스트로 유지 |
 | 암호화 PDF | 저장 불가 | 보기·주석·OCR·AI 허용, 래스터 내보내기만 |

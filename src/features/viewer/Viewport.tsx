@@ -24,6 +24,10 @@ import {
 import type { ViewTransform } from '../../lib/coords/viewport';
 import type { LayoutResult } from '../../lib/layout/pageLayout';
 import { computeFitZoom, computeLayout, findPlaced, pageAtOffset, pageAtPoint } from '../../lib/layout/pageLayout';
+import { resolvePageSelector } from '../../lib/pages/selector';
+import { annotationActions } from '../../store/documents/annotationActions';
+import type { Annotation } from '../../types/annotations';
+import type { AnnotationId } from '../../types/brand';
 import type { DocTab, SearchHit } from '../../store/contracts';
 import { pageGeometryFrom } from '../../store/documents/selectors';
 import { useDocumentsStore } from '../../store/documents/store';
@@ -31,6 +35,7 @@ import { useUiStore } from '../../store/ui';
 import type { PageId } from '../../types/brand';
 import type { PdfPoint, PdfRect } from '../../types/geometry';
 import { viewportPoint } from '../../types/geometry';
+import type { PageDecorations } from './DecorationLayer';
 import type { PageObservers } from './pageObservers';
 import { createPageObservers } from './pageObservers';
 import { PageView } from './PageView';
@@ -38,6 +43,14 @@ import { PageView } from './PageView';
 const PADDING = 16;
 const GAP = 12;
 const EMPTY_HITS: readonly SearchHit[] = [];
+const EMPTY_ANNOTATIONS: readonly Annotation[] = [];
+const EMPTY_IDS: readonly AnnotationId[] = [];
+
+/** 화면 방향의 이동량(pt) → PDF 사용자 공간 이동량 (회전된 페이지에서도 화살표 방향대로) */
+function visualToPdfDelta(vt: ViewTransform, vx: number, vy: number): [number, number] {
+  const [a, b, c, d] = vt.inverse;
+  return [(a * vx + c * vy) * vt.scale, (b * vx + d * vy) * vt.scale];
+}
 
 interface ZoomAnchor {
   readonly index: number;
@@ -103,7 +116,12 @@ export function Viewport({ tab }: { tab: DocTab }) {
     () =>
       model.pages.map((page) => {
         const geom = pageGeometryFrom(geometry, page);
-        return { page, geom, rotation: sumRotation(geom.intrinsicRotation, page.rotation, view.viewRotation) };
+        return {
+          page,
+          geom,
+          rotation: sumRotation(geom.intrinsicRotation, page.rotation, view.viewRotation),
+          documentRotation: sumRotation(geom.intrinsicRotation, page.rotation),
+        };
       }),
     [model.pages, geometry, view.viewRotation],
   );
@@ -222,10 +240,16 @@ export function Viewport({ tab }: { tab: DocTab }) {
     const prev = prevRef.current;
 
     if (prev === null) {
-      // 탭 전환으로 다시 마운트됨 → 저장해 둔 스크롤 복원
+      // 탭 전환·페이지 그리드에서 돌아와 다시 마운트됨 → 저장해 둔 스크롤 복원
       el.scrollTop = view.scrollTop;
       el.scrollLeft = view.scrollLeft;
       scrollRef.current = { top: el.scrollTop, left: el.scrollLeft };
+      // 그 사이 페이지 삭제·재정렬로 현재 페이지가 바뀌었을 수 있으므로 실제로 보이는 페이지로 맞춘다
+      if (view.layout !== 'single') {
+        const visible = pageAtOffset(layout, el.scrollTop + el.clientHeight * 0.3);
+        const id = visible ? pageInfos[visible.index]?.page.id : undefined;
+        if (id && id !== view.currentPageId) setView(tabId, { currentPageId: id });
+      }
     } else if (prev.zoom !== view.zoom || prev.viewRotation !== view.viewRotation || prev.mode !== view.layout) {
       // 브라우저가 스크롤 값을 이미 잘랐을 수 있으므로 DOM이 아닌 scrollRef(직전 값)로 앵커 계산
       const anchor =
@@ -318,6 +342,13 @@ export function Viewport({ tab }: { tab: DocTab }) {
           }
           revealNow(index, rect);
         },
+        visibleCenter: () => {
+          const el = containerRef.current;
+          if (!el) return null;
+          const { layout: l, transforms: t } = latest.current;
+          const anchor = anchorAt(l, t, scrollRef.current, el.clientWidth / 2, el.clientHeight / 2);
+          return anchor ? { index: anchor.index, point: anchor.pdf } : null;
+        },
       }),
     [goToIndex, revealNow, setView, tabId],
   );
@@ -367,6 +398,12 @@ export function Viewport({ tab }: { tab: DocTab }) {
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const el = containerRef.current;
+    if (!handActive && tool === 'select' && event.button === 0) {
+      const target = event.target as Element;
+      const onAnnotation = target.closest('[data-annotation-id], [data-handle]');
+      const selection = useDocumentsStore.getState().tabs[tabId]?.selection.annotationIds ?? [];
+      if (!onAnnotation && selection.length > 0) useDocumentsStore.getState().setSelection(tabId, { annotationIds: [] });
+    }
     if (!el || event.button !== 0 || !handActive) return;
     event.preventDefault();
     el.setPointerCapture(event.pointerId);
@@ -395,6 +432,21 @@ export function Viewport({ tab }: { tab: DocTab }) {
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const arrow = arrows[event.key];
+    const selected = useDocumentsStore.getState().tabs[tabId]?.selection.annotationIds ?? [];
+    if (arrow && selected.length > 0 && tool === 'select') {
+      // 선택한 객체 미세 이동: 1pt (Shift: 10pt), 연속 입력은 하나의 Undo로 병합
+      event.preventDefault();
+      const first = model.annotations[selected[0]!];
+      const index = first ? pageInfos.findIndex((info) => info.page.id === first.pageId) : -1;
+      const vt = transforms[index];
+      if (!vt) return;
+      const step = event.shiftKey ? 10 : 1;
+      const [dx, dy] = visualToPdfDelta(vt, arrow[0] * step, arrow[1] * step);
+      annotationActions.translate(tabId, selected, dx, dy);
+      return;
+    }
     switch (event.key) {
       case 'Home':
         event.preventDefault();
@@ -423,6 +475,58 @@ export function Viewport({ tab }: { tab: DocTab }) {
   const onKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.code === 'Space') setSpaceHeld(false);
   };
+
+  /* ── 주석 · 선택 · 워터마크/머리글 (페이지별, 참조 안정) ─────────── */
+
+  const annotationsByPage = useMemo(() => {
+    const map = new Map<PageId, Annotation[]>();
+    for (const annotation of Object.values(model.annotations)) {
+      const list = map.get(annotation.pageId);
+      if (list) list.push(annotation);
+      else map.set(annotation.pageId, [annotation]);
+    }
+    for (const list of map.values()) list.sort((a, b) => a.zIndex - b.zIndex);
+    return map;
+  }, [model.annotations]);
+
+  const selectedByPage = useMemo(() => {
+    const map = new Map<PageId, AnnotationId[]>();
+    for (const id of tab.selection.annotationIds) {
+      const annotation = model.annotations[id];
+      if (!annotation) continue;
+      const list = map.get(annotation.pageId);
+      if (list) list.push(id);
+      else map.set(annotation.pageId, [id]);
+    }
+    return map;
+  }, [tab.selection.annotationIds, model.annotations]);
+
+  const decorationsByPage = useMemo(() => {
+    const map = new Map<PageId, PageDecorations>();
+    const { watermarks, headerFooter } = model;
+    if (watermarks.length === 0 && !headerFooter) return map;
+    const ids = model.pages.map((p) => p.id);
+    const watermarkTargets = watermarks.map((spec) => ({ spec, pages: resolvePageSelector(spec.pages, ids) }));
+    const headerTargets = headerFooter ? resolvePageSelector(headerFooter.pages, ids) : new Set<PageId>();
+    const now = new Date();
+    ids.forEach((id, pageIndex) => {
+      const pageWatermarks = watermarkTargets.filter((t) => t.pages.has(id)).map((t) => t.spec);
+      const pageHeader = headerFooter && headerTargets.has(id) ? headerFooter : null;
+      if (pageWatermarks.length === 0 && !pageHeader) return;
+      map.set(id, {
+        watermarks: pageWatermarks,
+        headerFooter: pageHeader,
+        context: {
+          pageIndex,
+          pageCount: ids.length,
+          title: model.metadata.title || tab.title.replace(/\.pdf$/i, ''),
+          fileName: tab.title,
+          date: now,
+        },
+      });
+    });
+    return map;
+  }, [model, tab.title]);
 
   /* ── 검색 하이라이트 ─────────────────────────────────────────── */
 
@@ -483,6 +587,8 @@ export function Viewport({ tab }: { tab: DocTab }) {
             return (
               <PageView
                 key={info.page.id}
+                tabId={tabId}
+                pageId={info.page.id}
                 index={placed.index}
                 content={info.page.content}
                 placed={placed}
@@ -493,6 +599,12 @@ export function Viewport({ tab }: { tab: DocTab }) {
                 observers={observers}
                 hits={hits}
                 activeHit={activeHit && activeHit.pageId === info.page.id ? activeHit : null}
+                annotations={annotationsByPage.get(info.page.id) ?? EMPTY_ANNOTATIONS}
+                selectedAnnotationIds={selectedByPage.get(info.page.id) ?? EMPTY_IDS}
+                tool={tool}
+                geometry={info.geom}
+                documentRotation={info.documentRotation}
+                decorations={decorationsByPage.get(info.page.id) ?? null}
               />
             );
           })}

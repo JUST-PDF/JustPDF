@@ -7,7 +7,10 @@ import { canRetry, retryTab } from '../../services/documents/openDocument';
 import type { DocTab } from '../../store/contracts';
 import { useActiveTab } from '../../store/documents/selectors';
 import { useSettingsStore } from '../../store/settings';
+import { useUiStore } from '../../store/ui';
+import { PageGrid } from '../organize/PageGrid';
 import { SearchBar } from './SearchBar';
+import { SnapshotMenu } from './SnapshotMenu';
 import { Viewport } from './Viewport';
 
 function EmptyState() {
@@ -109,6 +112,7 @@ function ErrorView({ tab }: { tab: DocTab }) {
 
 export function DocumentArea() {
   const tab = useActiveTab();
+  const organizeGridOpen = useUiStore((s) => s.organizeGridOpen);
   if (!tab) return <EmptyState />;
   switch (tab.status.kind) {
     case 'loading':
@@ -116,10 +120,12 @@ export function DocumentArea() {
     case 'error':
       return <ErrorView tab={tab} />;
     case 'ready':
+      if (organizeGridOpen) return <PageGrid key={tab.id} tab={tab} />;
       return (
         <>
           <Viewport key={tab.id} tab={tab} />
-          <SearchBar tabId={tab.id} pageCount={tab.model.pages.length} />
+          <SearchBar tabId={tab.id} pages={tab.model.pages} />
+          <SnapshotMenu tabId={tab.id} />
         </>
       );
   }

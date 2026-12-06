@@ -30,3 +30,4 @@ Thumbs.db
 
 # generated test fixtures (npm run fixtures)
 public/fixtures/
+public/fonts/*.txt

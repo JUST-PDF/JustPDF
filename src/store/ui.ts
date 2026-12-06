@@ -70,6 +70,8 @@ export const useUiStore = create<UiStore>()(
       search: INITIAL_SEARCH,
       interaction: { kind: 'idle' },
       toasts: [],
+      task: null,
+      snapshot: null,
 
       setTheme: (theme) => set({ theme }),
       setRibbonTab: (ribbonTab) => set({ ribbonTab }),
@@ -92,6 +94,13 @@ export const useUiStore = create<UiStore>()(
       closeDialog: () => set({ dialog: null }),
       setSearch: (patch) => set((s) => ({ search: { ...s.search, ...patch } })),
       setInteraction: (interaction) => set({ interaction }),
+      setTask: (task) => set({ task }),
+      setSnapshot: (snapshot) =>
+        set((s) => {
+          if (s.snapshot && s.snapshot.url !== snapshot?.url) URL.revokeObjectURL(s.snapshot.url);
+          return { snapshot };
+        }),
+      toggleOrganizeGrid: (open) => set((s) => ({ organizeGridOpen: open ?? !s.organizeGridOpen })),
       pushToast: (toast) => {
         const id = `toast_${++toastSeq}`;
         set((s) => ({ toasts: [...s.toasts.slice(-4), { ...toast, id }] }));

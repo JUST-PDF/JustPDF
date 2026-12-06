@@ -1,6 +1,20 @@
 @import 'tailwindcss';
 @import './styles/pdfjs-layers.css';
 
+/* 워터마크·머리글 미리보기용 한글 폰트 (내보내기와 같은 나눔고딕, npm run fetch-assets) */
+@font-face {
+  font-family: 'PDFStudio KR';
+  src: url('/fonts/NanumGothic-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'PDFStudio KR';
+  src: url('/fonts/NanumGothic-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
 /* ── 테마 토큰 (data-theme: light | dark | sepia) ─────────────────── */
 :root {
   color-scheme: light;

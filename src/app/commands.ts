@@ -1,21 +1,27 @@
 /**
  * 앱 명령 모음. 리본 버튼·단축키·상태 표시줄이 모두 같은 함수를 호출한다.
  */
-import { hasPdfSignature } from '../lib/bytes';
-import { normalizeRotation } from '../lib/coords/viewport';
+import { hasPdfSignature, toArrayBufferView } from '../lib/bytes';
+import { normalizeRotation, sumRotation } from '../lib/coords/viewport';
 import { stepZoom } from '../lib/layout/pageLayout';
 import { closeTab } from '../services/documents/closeDocument';
 import { openPdfFile, openPdfUrl } from '../services/documents/openDocument';
 import { saveTab } from '../services/documents/saveDocument';
 import { toAppError } from '../services/errors/toAppError';
 import { getPlatform } from '../services/platform/current';
-import { PDF_FILTER } from '../services/platform/StorageAdapter';
+import { IMAGE_FILTER, PDF_FILTER, PNG_FILTER } from '../services/platform/StorageAdapter';
+import { insertImageIntoActivePage } from '../services/images/insertImage';
+import { captureRegion } from '../services/snapshot/captureSnapshot';
+import { annotationActions } from '../store/documents/annotationActions';
+import { pageActions, targetPageIds } from '../store/documents/pageActions';
 import { cancelSearch, stepSearch } from '../services/search/searchController';
 import type { DocTab, ThemeId, ToolId } from '../store/contracts';
-import { currentPageIndex, getActiveTab } from '../store/documents/selectors';
+import { currentPageIndex, getActiveTab, pageGeometryFrom } from '../store/documents/selectors';
 import { useDocumentsStore } from '../store/documents/store';
 import { useUiStore } from '../store/ui';
+import type { PageId } from '../types/brand';
 import type { PageLayout } from '../types/document';
+import type { PdfRect } from '../types/geometry';
 import { getViewer } from './viewerRegistry';
 
 /* ── 알림 ─────────────────────────────────────────────────────── */
@@ -57,10 +63,13 @@ export function handleDrop(dataTransfer: DataTransfer): void {
       .storage.readDropped(dataTransfer)
       .then((files) => {
         const pdfs = files.filter((f) => f.mime === 'application/pdf' || /\.pdf$/i.test(f.name) || hasPdfSignature(f.bytes));
-        if (pdfs.length < files.length) {
-          useUiStore.getState().pushToast({ level: 'warning', message: 'PDF가 아닌 파일은 건너뛰었습니다. (이미지→PDF는 Phase 2)' });
-        }
+        const images = files.filter((f) => !pdfs.includes(f) && f.mime.startsWith('image/'));
         for (const file of pdfs) openPdfFile(file);
+        // 열린 문서 위에 이미지를 끌어다 놓으면 현재 페이지에 삽입
+        for (const image of images) void insertImageIntoActivePage(new Blob([toArrayBufferView(image.bytes)], { type: image.mime }), 'file');
+        if (pdfs.length + images.length < files.length) {
+          useUiStore.getState().pushToast({ level: 'warning', message: 'PDF·이미지가 아닌 파일은 건너뛰었습니다.' });
+        }
       })
       .catch(notifyError);
     return;
@@ -184,3 +193,187 @@ export function closeSearch(): void {
 
 export const findNext = () => stepSearch(1);
 export const findPrevious = () => stepSearch(-1);
+
+/* ════════════════════ Phase 2: 페이지 구성 · 이미지 · 스냅샷 ════════════════════ */
+
+function withReadyTabId(run: (tab: DocTab) => void): void {
+  const tab = getActiveTab();
+  if (!tab || tab.status.kind !== 'ready') {
+    useUiStore.getState().pushToast({ level: 'info', message: '먼저 PDF 문서를 여세요.' });
+    return;
+  }
+  run(tab);
+}
+
+export function toggleOrganizeGrid(open?: boolean): void {
+  withReadyTabId(() => useUiStore.getState().toggleOrganizeGrid(open));
+}
+
+export function rotateSelectedPages(delta: 90 | -90): void {
+  withReadyTabId((tab) => pageActions.rotate(tab.id, targetPageIds(tab), delta));
+}
+
+export function deleteSelectedPages(): void {
+  withReadyTabId((tab) => {
+    const ids = targetPageIds(tab);
+    const before = tab.model.pages.length;
+    pageActions.remove(tab.id, ids);
+    // 확인 창 대신 되돌리기 안내 (삭제는 Undo로 완전히 복원됨)
+    const after = useDocumentsStore.getState().tabs[tab.id]?.model.pages.length ?? before;
+    if (after < before) {
+      useUiStore.getState().pushToast({ level: 'info', message: `${before - after}쪽을 삭제했습니다. Ctrl+Z로 되돌릴 수 있습니다.` });
+    }
+  });
+}
+
+export function duplicateSelectedPages(): void {
+  withReadyTabId((tab) => {
+    const created = pageActions.duplicate(tab.id, targetPageIds(tab));
+    useDocumentsStore.getState().setSelection(tab.id, { pageIds: created });
+  });
+}
+
+/** 현재(또는 선택한 마지막) 페이지 뒤에 같은 크기의 빈 페이지 */
+export function insertBlankPageAfterCurrent(): void {
+  withReadyTabId((tab) => {
+    const ids = targetPageIds(tab);
+    const lastId = ids[ids.length - 1];
+    const index = Math.max(0, tab.model.pages.findIndex((p) => p.id === lastId));
+    const reference = tab.model.pages[index];
+    const geom = reference ? pageGeometryFrom(tab.geometry, reference) : null;
+    const [x0, y0, x1, y1] = geom?.viewBox ?? [0, 0, 595.28, 841.89];
+    const quarter = reference ? sumRotation(geom?.intrinsicRotation ?? 0, reference.rotation) % 180 !== 0 : false;
+    const size = quarter ? { width: y1 - y0, height: x1 - x0 } : { width: x1 - x0, height: y1 - y0 };
+    const id = pageActions.insertBlank(tab.id, index + 1, size);
+    useDocumentsStore.getState().setView(tab.id, { currentPageId: id });
+    getViewer(tab.id)?.goToPage(index + 1);
+  });
+}
+
+export function selectAllPages(): void {
+  withReadyTabId((tab) => useDocumentsStore.getState().setSelection(tab.id, { pageIds: tab.model.pages.map((p) => p.id) }));
+}
+
+/** Delete 키: 페이지 그리드에서는 선택 페이지, 뷰어에서는 선택한 객체 */
+export function deleteSelection(): void {
+  const tab = getActiveTab();
+  if (!tab || tab.status.kind !== 'ready') return;
+  if (useUiStore.getState().organizeGridOpen) {
+    if (tab.selection.pageIds.length > 0) deleteSelectedPages();
+    return;
+  }
+  if (tab.selection.annotationIds.length > 0) annotationActions.remove(tab.id, tab.selection.annotationIds);
+}
+
+/** Esc: 스냅샷 도구 종료 → 선택 해제 */
+export function escapeAction(): boolean {
+  const ui = useUiStore.getState();
+  if (ui.search.open) {
+    closeSearch();
+    return true;
+  }
+  if (ui.snapshot) {
+    ui.setSnapshot(null);
+    return true;
+  }
+  if (ui.activeTool !== 'select') {
+    ui.setTool('select');
+    return true;
+  }
+  const tab = getActiveTab();
+  if (tab && (tab.selection.annotationIds.length > 0 || tab.selection.pageIds.length > 0)) {
+    useDocumentsStore.getState().setSelection(tab.id, { annotationIds: [], pageIds: [] });
+    return true;
+  }
+  return false;
+}
+
+export const showMergeDialog = () => withReadyTabId(() => useUiStore.getState().openDialog({ id: 'merge' }));
+export const showSplitDialog = () => withReadyTabId(() => useUiStore.getState().openDialog({ id: 'split' }));
+export const showWatermarkDialog = () => withReadyTabId(() => useUiStore.getState().openDialog({ id: 'watermark' }));
+export const showHeaderFooterDialog = (preset?: 'pageNumbers') =>
+  withReadyTabId(() => useUiStore.getState().openDialog(preset ? { id: 'headerFooter', preset } : { id: 'headerFooter' }));
+export const showPdfToImagesDialog = () => withReadyTabId(() => useUiStore.getState().openDialog({ id: 'pdfToImages' }));
+export const showImagesToPdfDialog = () => useUiStore.getState().openDialog({ id: 'imagesToPdf' });
+
+/** 편집 > 이미지: 파일에서 이미지 삽입 */
+export async function insertImageFromFile(): Promise<void> {
+  const tab = getActiveTab();
+  if (!tab || tab.status.kind !== 'ready') {
+    useUiStore.getState().pushToast({ level: 'info', message: '먼저 PDF 문서를 여세요.' });
+    return;
+  }
+  try {
+    const [file] = await getPlatform().storage.pickFiles({ multiple: false, filters: [IMAGE_FILTER] });
+    if (!file) return;
+    await insertImageIntoActivePage(new Blob([toArrayBufferView(file.bytes)], { type: file.mime }), 'file');
+  } catch (error) {
+    notifyError(error);
+  }
+}
+
+/** 홈 > 붙여넣기 버튼: 비동기 클립보드 API (Ctrl+V는 paste 이벤트로 처리) */
+export async function pasteImageFromClipboard(): Promise<void> {
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const type = item.types.find((t) => t.startsWith('image/'));
+      if (type) {
+        await insertImageIntoActivePage(await item.getType(type), 'clipboard');
+        return;
+      }
+    }
+    useUiStore.getState().pushToast({ level: 'info', message: '클립보드에 이미지가 없습니다.' });
+  } catch {
+    useUiStore.getState().pushToast({
+      level: 'warning',
+      message: '브라우저가 클립보드 읽기를 허용하지 않았습니다. 페이지를 클릭한 뒤 Ctrl+V로 붙여넣으세요.',
+    });
+  }
+}
+
+/* ── 영역 스냅샷 ─────────────────────────────────────────────── */
+
+export async function takeSnapshot(tabId: DocTab['id'], pageId: PageId, rect: PdfRect): Promise<void> {
+  const tab = useDocumentsStore.getState().tabs[tabId];
+  if (!tab) return;
+  try {
+    const result = await captureRegion(tab, pageId, rect);
+    useUiStore.getState().setSnapshot({ tabId, pageId, rect, ...result, url: URL.createObjectURL(result.blob) });
+  } catch (error) {
+    notifyError(error);
+  }
+}
+
+export async function copySnapshotToClipboard(): Promise<void> {
+  const snapshot = useUiStore.getState().snapshot;
+  if (!snapshot) return;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': snapshot.blob })]);
+    useUiStore.getState().pushToast({ level: 'success', message: `스냅샷(${snapshot.width}×${snapshot.height})을 클립보드에 복사했습니다.` });
+  } catch {
+    useUiStore.getState().pushToast({ level: 'warning', message: '클립보드에 쓰지 못했습니다. "PNG로 저장"을 사용하세요.' });
+  }
+}
+
+export async function saveSnapshotAsPng(): Promise<void> {
+  const snapshot = useUiStore.getState().snapshot;
+  const tab = snapshot ? useDocumentsStore.getState().tabs[snapshot.tabId] : undefined;
+  if (!snapshot) return;
+  try {
+    const index = tab ? tab.model.pages.findIndex((p) => p.id === snapshot.pageId) + 1 : 0;
+    const base = (tab?.title ?? 'snapshot').replace(/\.pdf$/i, '');
+    const bytes = new Uint8Array(await snapshot.blob.arrayBuffer());
+    const result = await getPlatform().storage.saveAs({ bytes, suggestedName: `${base}-p${index}-snapshot.png`, filters: [PNG_FILTER] });
+    if (result.status !== 'cancelled') useUiStore.getState().pushToast({ level: 'success', message: `저장했습니다: ${result.name}` });
+  } catch (error) {
+    notifyError(error);
+  }
+}
+
+export async function insertSnapshotAsImage(): Promise<void> {
+  const snapshot = useUiStore.getState().snapshot;
+  if (!snapshot) return;
+  useUiStore.getState().setSnapshot(null);
+  await insertImageIntoActivePage(snapshot.blob, 'snapshot');
+}

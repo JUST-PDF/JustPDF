@@ -6,6 +6,9 @@ coverage/
 *.tsbuildinfo
 .vite/
 
+# copied from node_modules (scripts/copy-vendor-assets.mjs)
+public/vendor/
+
 # downloaded assets (scripts/fetch-assets.mjs)
 public/fonts/*.ttf
 public/fonts/*.otf
@@ -24,3 +27,6 @@ public/models/
 .DS_Store
 Thumbs.db
 *.log
+
+# generated test fixtures (npm run fixtures)
+public/fixtures/

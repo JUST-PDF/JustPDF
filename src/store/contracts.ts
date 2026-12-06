@@ -91,6 +91,9 @@ export interface DocumentsStore {
   moveTab(id: TabId, toIndex: number): void;
   setTabStatus(id: TabId, status: TabStatus): void;
   setSourceGeometry(id: TabId, sourceId: SourceId, pages: PageGeometry[]): void;
+  /** 로딩 완료 시 모델을 채운다 (히스토리 초기화, Undo 대상 아님) */
+  initializeModel(id: TabId, model: DocModel): void;
+  setTitle(id: TabId, title: string): void;
 
   /**
    * 문서 모델 변경의 유일한 진입점.
@@ -181,7 +184,8 @@ export type DialogState =
   | { id: 'imagesToPdf' }
   | { id: 'compress' }
   | { id: 'link'; annotationId: AnnotationId | null }
-  | { id: 'recovery'; sessionIds: TabId[] };
+  | { id: 'recovery'; sessionIds: TabId[] }
+  | { id: 'password'; fileName: string; retry: boolean };
 
 export interface SearchHit {
   pageId: PageId;
@@ -192,6 +196,8 @@ export interface SearchHit {
 
 export interface SearchState {
   open: boolean;
+  /** 결과가 속한 탭 (탭을 바꾸면 결과를 버린다) */
+  tabId: TabId | null;
   query: string;
   caseSensitive: boolean;
   wholeWord: boolean;

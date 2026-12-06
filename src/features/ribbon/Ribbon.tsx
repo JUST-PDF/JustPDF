@@ -1,0 +1,157 @@
+import {
+  BookOpen,
+  ClipboardPaste,
+  Crop,
+  File,
+  Hand,
+  Maximize2,
+  MousePointer2,
+  MoveHorizontal,
+  RotateCcw,
+  RotateCw,
+  Scaling,
+  ScrollText,
+  Search,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import {
+  actualSize,
+  fitPage,
+  fitWidth,
+  notImplemented,
+  openSearch,
+  rotateView,
+  setLayout,
+  setTool,
+  zoomIn,
+  zoomOut,
+} from '../../app/commands';
+import { IconButton, RibbonButton, RibbonGroup } from '../../components/ui/buttons';
+import { cn } from '../../lib/cn';
+import { useDocumentsStore } from '../../store/documents/store';
+import { useUiStore } from '../../store/ui';
+import { PLANNED_TABS, RIBBON_TABS } from './ribbonSpec';
+import { ZoomSelect } from './ZoomSelect';
+
+function HomeTab() {
+  const tool = useUiStore((s) => s.activeTool);
+  const view = useDocumentsStore(
+    useShallow((s) => {
+      const tab = s.activeTabId ? s.tabs[s.activeTabId] : undefined;
+      return {
+        ready: tab?.status.kind === 'ready',
+        layout: tab?.view.layout ?? 'continuous',
+        fitMode: tab?.view.fitMode ?? 'none',
+      };
+    }),
+  );
+  const disabled = !view.ready;
+
+  return (
+    <>
+      <RibbonGroup label="도구">
+        <RibbonButton icon={MousePointer2} label="선택" shortcut="V" active={tool === 'select'} onClick={() => setTool('select')} />
+        <RibbonButton icon={Hand} label="손" shortcut="H · Space" active={tool === 'hand'} onClick={() => setTool('hand')} />
+      </RibbonGroup>
+
+      <RibbonGroup label="확대/축소">
+        <div className="flex flex-col justify-center gap-1 px-1">
+          <div className="flex items-center gap-0.5">
+            <IconButton icon={ZoomOut} label="축소" shortcut="Ctrl+-" disabled={disabled} onClick={zoomOut} />
+            <ZoomSelect disabled={disabled} />
+            <IconButton icon={ZoomIn} label="확대" shortcut="Ctrl+=" disabled={disabled} onClick={zoomIn} />
+          </div>
+          <div className="flex items-center gap-0.5">
+            <IconButton
+              icon={MoveHorizontal}
+              label="너비 맞춤"
+              shortcut="Ctrl+2"
+              showLabel
+              active={view.fitMode === 'width'}
+              disabled={disabled}
+              onClick={fitWidth}
+            />
+            <IconButton
+              icon={Maximize2}
+              label="페이지 맞춤"
+              shortcut="Ctrl+0"
+              showLabel
+              active={view.fitMode === 'page'}
+              disabled={disabled}
+              onClick={fitPage}
+            />
+            <IconButton icon={Scaling} label="100%" shortcut="Ctrl+1" showLabel disabled={disabled} onClick={actualSize} />
+          </div>
+        </div>
+      </RibbonGroup>
+
+      <RibbonGroup label="보기">
+        <RibbonButton icon={ScrollText} label="연속" active={view.layout === 'continuous'} disabled={disabled} onClick={() => setLayout('continuous')} />
+        <RibbonButton icon={File} label="단면" active={view.layout === 'single'} disabled={disabled} onClick={() => setLayout('single')} />
+        <RibbonButton icon={BookOpen} label="양면" active={view.layout === 'spread'} disabled={disabled} onClick={() => setLayout('spread')} />
+        <div className="flex flex-col justify-center gap-1 px-0.5">
+          <IconButton icon={RotateCcw} label="왼쪽으로 회전 (보기)" disabled={disabled} onClick={() => rotateView(-90)} />
+          <IconButton icon={RotateCw} label="오른쪽으로 회전 (보기)" disabled={disabled} onClick={() => rotateView(90)} />
+        </div>
+      </RibbonGroup>
+
+      <RibbonGroup label="찾기">
+        <RibbonButton icon={Search} label="검색" shortcut="Ctrl+F" disabled={disabled} onClick={openSearch} />
+      </RibbonGroup>
+
+      <RibbonGroup label="캡처·클립보드">
+        <RibbonButton icon={Crop} label="스냅샷" phase={2} onClick={() => notImplemented('영역 스냅샷', 2)} />
+        <RibbonButton icon={ClipboardPaste} label="붙여넣기" shortcut="Ctrl+V" phase={2} onClick={() => notImplemented('이미지 붙여넣기', 2)} />
+      </RibbonGroup>
+    </>
+  );
+}
+
+export function Ribbon() {
+  const ribbonTab = useUiStore((s) => s.ribbonTab);
+  const setRibbonTab = useUiStore((s) => s.setRibbonTab);
+
+  return (
+    <div className="shrink-0 border-b border-line bg-panel">
+      <div role="tablist" aria-label="리본 메뉴" className="flex gap-0.5 border-b border-line bg-app px-2">
+        {RIBBON_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={ribbonTab === tab.id}
+            onClick={() => setRibbonTab(tab.id)}
+            className={cn(
+              '-mb-px border-b-2 px-3 py-1.5 text-xs font-medium transition-colors',
+              ribbonTab === tab.id ? 'border-accent text-accent' : 'border-transparent text-fg-muted hover:text-fg',
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex h-[84px] items-stretch overflow-x-auto px-1 py-1 thin-scroll">
+        {ribbonTab === 'home' ? (
+          <HomeTab />
+        ) : (
+          PLANNED_TABS[ribbonTab].map((group) => (
+            <RibbonGroup key={group.label} label={group.label}>
+              {group.items.map((item) => (
+                <RibbonButton
+                  key={item.label}
+                  icon={item.icon}
+                  label={item.label}
+                  phase={item.phase}
+                  {...(item.shortcut ? { shortcut: item.shortcut } : {})}
+                  onClick={() => notImplemented(item.label, item.phase)}
+                />
+              ))}
+            </RibbonGroup>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,21 @@
+import { isDirty } from '../../store/documents/selectors';
+import { useDocumentsStore } from '../../store/documents/store';
+import { useUiStore } from '../../store/ui';
+import type { SourceId, TabId } from '../../types/brand';
+import { documentRegistry } from '../pdf/DocumentRegistry';
+import { cancelSearch } from '../search/searchController';
+import { cancelTabLoading, forgetTab } from './openDocument';
+
+export async function closeTab(tabId: TabId): Promise<void> {
+  const tab = useDocumentsStore.getState().tabs[tabId];
+  if (!tab) return;
+  if (isDirty(tab) && !window.confirm(`"${tab.title}"에 저장하지 않은 변경 사항이 있습니다. 닫을까요?`)) return;
+
+  cancelTabLoading(tabId);
+  forgetTab(tabId);
+  const sourceIds = Object.keys(tab.model.sources) as SourceId[];
+  useDocumentsStore.getState().closeTab(tabId);
+  if (useUiStore.getState().search.tabId === tabId) cancelSearch();
+  // 로딩 중이던 소스는 openDocument가 탭 소멸을 감지해 스스로 해제한다
+  await Promise.all(sourceIds.map((id) => documentRegistry.release(id)));
+}

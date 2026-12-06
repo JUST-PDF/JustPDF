@@ -89,7 +89,7 @@
 | 상태 | zustand / immer | 5.1 / 11.2 | Immer 패치로 Undo/Redo |
 | 저장 | idb | 8.0 | |
 | 정렬 DnD | @dnd-kit/core · sortable | 6.3 / 10.0 | 썸네일·탭·이미지 목록 재정렬 (직접 구현 대비 접근성·터치 지원) |
-| 자산 복사 | vite-plugin-static-copy | 4.1 | pdf.js cmaps/폰트/wasm, ORT wasm을 로컬로 복사 (오프라인 동작) |
+| 자산 복사 | `scripts/copy-vendor-assets.mjs` (postinstall) | — | pdf.js cmaps/폰트/wasm/icc를 `public/vendor`로 복사 (오프라인 동작). Phase 1에서 플러그인 대신 스크립트로 변경해 Vite 8 호환성 위험을 없앰 |
 | 테스트 | vitest | 5.1 | |
 
 **pdf.js v6에서 확인한 변경점** (설치 후 타입 정의로 직접 확인):
@@ -508,7 +508,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 
 | 범주 | 키 |
 |---|---|
-| 파일 | Ctrl+O 열기 · **Ctrl+Shift+O URL 열기** · Ctrl+S 저장 · Ctrl+Shift+S 다른 이름 · Ctrl+P 인쇄 · Ctrl+W 탭 닫기 · Ctrl+Tab 탭 전환 |
+| 파일 | Ctrl+O 열기 · **Ctrl+Shift+O URL 열기** · Ctrl+S 저장 · Ctrl+Shift+S 다른 이름 · Ctrl+P 인쇄 · Alt+W 탭 닫기 · Alt+1~9 탭 전환 (웹에서는 Ctrl+W/Ctrl+Tab을 브라우저가 가로채므로 대체. Tauri에서 Ctrl 조합으로 재매핑) |
 | 편집 | Ctrl+Z 실행취소 · Ctrl+Y / Ctrl+Shift+Z 다시실행 · Ctrl+C/V 복사·붙여넣기 · Ctrl+D 복제 · Delete 삭제 · 방향키 1pt 이동(Shift 10pt) · Esc 취소/선택 해제 |
 | 보기 | Ctrl+F 검색 · Enter/Shift+Enter(F3) 다음/이전 · Ctrl+휠 · Ctrl+= / Ctrl+- 줌 · Ctrl+0 페이지 맞춤 · Ctrl+1 100% · Ctrl+2 너비 맞춤 |
 | 도구 | V 선택 · H 손(Space 누르는 동안 임시 손) · E 본문 수정 · T 텍스트 박스 · P 펜 · Shift+E 지우개 · R 사각형 · O 원 · L 직선 · A 화살표 · N 노트 · S 스냅샷 |

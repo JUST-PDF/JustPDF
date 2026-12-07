@@ -8,7 +8,8 @@ import type { AnnotationId, TabId } from '../../types/brand';
 import type { AnnotationActions } from '../contracts';
 import { useDocumentsStore } from './store';
 
-function maxZIndex(annotations: Record<string, Annotation>, pageId: string): number {
+/** 페이지에서 가장 위에 있는 객체의 zIndex (없으면 -1) */
+export function maxZIndex(annotations: Record<string, Annotation>, pageId: string): number {
   let max = -1;
   for (const a of Object.values(annotations)) if (a.pageId === pageId) max = Math.max(max, a.zIndex);
   return max;

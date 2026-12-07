@@ -132,6 +132,12 @@ body {
   cursor: grabbing;
 }
 
+/* 본문 드래그 선택 중에는 주석이 포인터를 가로채지 않게 (features/viewer/textSelectionGuard.ts) */
+.text-selecting .annotation-layer,
+.text-selecting .annotation-layer * {
+  pointer-events: none !important;
+}
+
 .search-hit {
   background: var(--search-hit);
   border-radius: 2px;
@@ -144,4 +150,55 @@ body {
 /* 얇은 스크롤바 */
 .thin-scroll {
   scrollbar-width: thin;
+}
+
+/* ── 인쇄 (services/print/printDocument.ts) ─────────────────────── */
+#pdfstudio-print {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  /* 앱 화면은 인쇄하지 않는다 — 인쇄 버튼(Ctrl+P)이 만든 컨테이너만 */
+  body > *:not(#pdfstudio-print) {
+    display: none !important;
+  }
+
+  body[data-printing] > #pdfstudio-print {
+    display: block;
+  }
+
+  #pdfstudio-print > .ps-sheet {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  #pdfstudio-print > .ps-sheet:last-child {
+    break-after: auto;
+  }
+
+  #pdfstudio-print img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  /* 브라우저 메뉴로 인쇄했을 때: 빈 앱 화면 대신 안내 */
+  body:not([data-printing])::before {
+    content: '문서를 인쇄하려면 PDF Studio의 인쇄 버튼(Ctrl+P)을 사용하세요.';
+    display: block;
+    padding: 24px;
+    font: 14px var(--font-sans);
+    color: #000;
+  }
 }

@@ -1,24 +1,23 @@
 /**
- * 주석 → PDF (Phase 3)
- *  - 평탄화(페이지 콘텐츠로 그리기): 텍스트 상자, 본문 수정(덮개+새 글자), 이미지·서명, 도형, 펜, 형광펜/밑줄/취소선
+ * 주석 → PDF
+ *  - 평탄화(페이지 콘텐츠로 그리기): 텍스트 상자, 본문 수정(덮개+새 글자), 이미지·서명
  *    → 화면 렌더러(features/annotations/renderers.tsx)와 같은 배치 계산을 써서 결과가 일치한다
- *  - 네이티브 PDF 주석: 스티키 노트(/Text + /AP 아이콘), 링크(/Link)
- * Phase 4에서 형광펜·펜·도형을 /AP를 가진 네이티브 주석으로 바꾸는 옵션과 영구 마스킹을 추가한다.
+ *  - 네이티브 PDF 주석(/AP, 다시 열면 앱 객체로 복원): 형광펜·밑줄·취소선, 펜, 도형, 스티키 노트, 링크 (nativeAnnotations.ts)
+ *    annotationMode 'flatten'이면 형광펜·펜·도형도 페이지 콘텐츠로 그린다 (노트·링크는 항상 네이티브)
+ *  - 영구 마스킹은 compile의 레드액션 2차 패스가 처리한다
  */
-import type { PDFFont, PDFImage, PDFPage, PDFRef } from 'pdf-lib';
+import type { PDFFont, PDFImage, PDFPage } from 'pdf-lib';
 import {
   BlendMode,
   closePath,
+  concatTransformationMatrix,
   degrees,
   fill,
-  fillAndStroke,
   LineCapStyle,
   LineJoinStyle,
   lineTo,
   moveTo,
-  PDFHexString,
   PDFName,
-  PDFString,
   popGraphicsState,
   pushGraphicsState,
   rgb,
@@ -30,17 +29,17 @@ import {
   setStrokingRgbColor,
   stroke,
 } from 'pdf-lib';
-import { layoutLines } from '../../lib/annotations/pure';
+import { ITALIC_SKEW_DEG, layoutLines, smartEditScaleX } from '../../lib/annotations/pure';
 import { arrowHead, dashPattern, shortenTo } from '../../lib/annotations/shapes';
 import type { MeasureText } from '../../lib/decorations/placements';
 import { hexToRgb01 } from '../../lib/decorations/placements';
 import { localToPdf, rectCenter, rotatedOrigin } from '../../lib/geometry/box';
-import type { Annotation, DrawingAnnotation, HighlightAnnotation, LinkAnnotation, NoteAnnotation, ShapeAnnotation, SmartTextEditAnnotation, TextBoxAnnotation } from '../../types/annotations';
-import type { HexColor, PageId } from '../../types/brand';
+import type { Annotation, DrawingAnnotation, HighlightAnnotation, ShapeAnnotation, SmartTextEditAnnotation, TextBoxAnnotation } from '../../types/annotations';
+import type { HexColor } from '../../types/brand';
 import type { PdfPoint } from '../../types/geometry';
-
-/** 스티키 노트 아이콘 크기 (화면 렌더러와 같음) */
-export const NOTE_ICON_PT = 18;
+import type { NativeContext } from './nativeAnnotations';
+import { addNativeAnnotation, markupBar } from './nativeAnnotations';
+import { isRoundTripAnnotation } from './roundtrip';
 
 export interface WriterFonts {
   font(text: string, bold: boolean): PDFFont;
@@ -50,9 +49,10 @@ export interface WriterFonts {
 export interface WriterContext {
   readonly fonts: WriterFonts;
   readonly image: (annotation: Extract<Annotation, { type: 'image' | 'signature' }>) => Promise<PDFImage>;
-  /** 링크 대상 페이지 (내보내는 문서에 없으면 null → 링크 생략) */
-  readonly pageRef: (pageId: PageId) => PDFRef | null;
-  readonly now: Date;
+  /** 네이티브 주석 설정 (링크 대상 페이지, 앱 데이터 포함 여부) */
+  readonly native: NativeContext;
+  /** 'flatten'이면 형광펜·펜·도형을 페이지 콘텐츠로 그린다 */
+  readonly annotationMode: 'native' | 'flatten';
 }
 
 const color = (hex: HexColor) => {
@@ -67,6 +67,41 @@ function graphicsState(page: PDFPage, opacity: number, blend: 'Normal' | 'Multip
 }
 
 /* ── 텍스트 ───────────────────────────────────────────────────── */
+
+interface StyledTextOptions {
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+  readonly font: PDFFont;
+  readonly color: ReturnType<typeof rgb>;
+  readonly opacity?: number;
+  /** 기준선 방향 (deg, 반시계) */
+  readonly rotate: number;
+  /** 합성 이탤릭 (ITALIC_SKEW_DEG만큼 오른쪽으로 기울임) */
+  readonly italic: boolean;
+  /** 가로 배율 (원문 폭 맞춤) */
+  readonly scaleX: number;
+}
+
+/**
+ * 기울임·가로 배율을 지원하는 글자 그리기.
+ * 글자 공간에서 [배율·기울임] → [회전·이동] 순서로 좌표계를 바꾼 뒤 원점에 그린다 (화면 SVG와 같은 순서).
+ * pdf-lib의 xSkew/ySkew는 회전과 더해지는 근사식이라 회전된 글자에서 모양이 달라지므로 쓰지 않는다.
+ */
+function drawStyledText(page: PDFPage, text: string, o: StyledTextOptions): void {
+  const opacity = o.opacity === undefined ? {} : { opacity: o.opacity };
+  if (!o.italic && o.scaleX === 1) {
+    page.drawText(text, { x: o.x, y: o.y, size: o.size, font: o.font, color: o.color, rotate: degrees(o.rotate), ...opacity });
+    return;
+  }
+  const rad = (o.rotate * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const skew = o.italic ? Math.tan((ITALIC_SKEW_DEG * Math.PI) / 180) : 0;
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(cos, sin, -sin, cos, o.x, o.y), concatTransformationMatrix(o.scaleX, 0, skew, 1, 0, 0));
+  page.drawText(text, { x: 0, y: 0, size: o.size, font: o.font, color: o.color, ...opacity });
+  page.pushOperators(popGraphicsState());
+}
 
 /** 텍스트 상자에서 쓸 글자 (폰트 준비용, 줄 단위) */
 export function textNeedsOf(a: Annotation): { text: string; bold: boolean }[] {
@@ -113,14 +148,16 @@ function drawTextBox(page: PDFPage, a: TextBoxAnnotation, fonts: WriterFonts): v
     const lx = style.align === 'left' ? -hw + padding : style.align === 'center' ? -width / 2 : hw - padding - width;
     const ly = hh - padding - style.fontSize * 0.82 - i * lineHeight;
     const p = localToPdf(rect, rotation, lx, ly);
-    page.drawText(line, {
+    drawStyledText(page, line, {
       x: p.x,
       y: p.y,
       size: style.fontSize,
       font: fonts.font(line, style.bold),
       color: color(style.color),
       opacity: a.opacity,
-      rotate: degrees(rotation),
+      rotate: rotation,
+      italic: style.italic,
+      scaleX: 1,
     });
   });
 }
@@ -131,13 +168,15 @@ function drawSmartEdit(page: PDFPage, a: SmartTextEditAnnotation, fonts: WriterF
   // 덮개 (원문을 가림). 원문 영구 제거(removeOriginal)는 Phase 4 레드액션 경로
   page.drawRectangle({ x: m.x - pad, y: m.y - pad, width: m.width + pad * 2, height: m.height + pad * 2, color: color(a.maskColor), borderWidth: 0 });
   if (!a.newText.trim()) return;
-  page.drawText(a.newText, {
+  drawStyledText(page, a.newText, {
     x: a.baseline.x,
     y: a.baseline.y,
     size: a.style.fontSize,
     font: fonts.font(a.newText, a.style.bold),
     color: color(a.style.color),
-    rotate: degrees(a.textAngle),
+    rotate: a.textAngle,
+    italic: a.style.italic,
+    scaleX: smartEditScaleX(a, fonts.measure),
   });
 }
 
@@ -148,9 +187,8 @@ function drawMarkup(page: PDFPage, a: HighlightAnnotation): void {
     if (a.markup === 'highlight') {
       page.drawRectangle({ x: r.x, y: r.y, width: r.width, height: r.height, color: color(a.color), opacity: a.opacity, borderWidth: 0, blendMode: BlendMode.Multiply });
     } else {
-      const thickness = Math.max(0.8, r.height * 0.07);
-      const y = a.markup === 'underline' ? r.y + r.height * 0.06 : r.y + r.height * 0.42;
-      page.drawRectangle({ x: r.x, y, width: r.width, height: thickness, color: color(a.color), opacity: a.opacity, borderWidth: 0 });
+      const bar = markupBar(r, a.markup);
+      page.drawRectangle({ x: bar.x, y: bar.y, width: bar.width, height: bar.height, color: color(a.color), opacity: a.opacity, borderWidth: 0 });
     }
   }
 }
@@ -226,92 +264,14 @@ function drawShape(page: PDFPage, a: ShapeAnnotation): void {
   }
 }
 
-/* ── 네이티브 주석: 스티키 노트 · 링크 ──────────────────────────── */
-
-function pdfDate(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `D:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
-}
-
-/** 노트 아이콘 외관 스트림 (/AP /N) — 화면 렌더러와 같은 모양 */
-function noteAppearance(page: PDFPage, hex: HexColor): PDFRef {
-  const s = NOTE_ICON_PT;
-  const { r, g, b } = hexToRgb01(hex);
-  const ink = [0x5c / 255, 0x4a / 255, 0];
-  // 위쪽이 y=s (PDF 좌표). 화면에서는 위가 anchor.y
-  const ops = [
-    pushGraphicsState(),
-    setFillingRgbColor(r, g, b),
-    setStrokingRgbColor(ink[0]!, ink[1]!, ink[2]!),
-    setLineWidth(0.8),
-    moveTo(0, s),
-    lineTo(s, s),
-    lineTo(s, s * 0.28),
-    lineTo(s * 0.72, 0),
-    lineTo(0, 0),
-    closePath(),
-    fillAndStroke(),
-    moveTo(s, s * 0.28),
-    lineTo(s * 0.72, s * 0.28),
-    lineTo(s * 0.72, 0),
-    stroke(),
-    setLineWidth(0.9),
-    ...[0.3, 0.5, 0.7].flatMap((k) => [moveTo(s * 0.2, s - s * k), lineTo(s * 0.68, s - s * k)]),
-    stroke(),
-    popGraphicsState(),
-  ];
-  const stream = page.doc.context.formXObject(ops, { BBox: [0, 0, s, s] });
-  return page.doc.context.register(stream);
-}
-
-function addAnnotation(page: PDFPage, dict: Record<string, unknown>): void {
-  const ref = page.doc.context.register(page.doc.context.obj(dict as never));
-  page.node.addAnnot(ref);
-}
-
-function addNote(page: PDFPage, a: NoteAnnotation, now: Date): void {
-  const s = NOTE_ICON_PT;
-  const { r, g, b } = hexToRgb01(a.color);
-  addAnnotation(page, {
-    Type: 'Annot',
-    Subtype: 'Text',
-    Rect: [a.anchor.x, a.anchor.y - s, a.anchor.x + s, a.anchor.y],
-    Contents: PDFHexString.fromText(a.content),
-    T: PDFHexString.fromText(a.author ?? (a.origin === 'ai' ? 'AI' : 'PDF Studio')),
-    NM: PDFString.of(a.id),
-    M: PDFString.of(pdfDate(now)),
-    Name: 'Comment',
-    C: [r, g, b],
-    Open: !a.collapsed,
-    // Print | NoZoom | NoRotate
-    F: 4 | 8 | 16,
-    AP: { N: noteAppearance(page, a.color) },
-  });
-}
-
-function addLink(page: PDFPage, a: LinkAnnotation, ctx: WriterContext): void {
-  const { rect } = a;
-  const base = {
-    Type: 'Annot',
-    Subtype: 'Link',
-    Rect: [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height],
-    NM: PDFString.of(a.id),
-    Border: [0, 0, a.showBorder ? 1 : 0],
-    C: [0.11, 0.49, 0.84],
-    F: 4,
-  };
-  if (a.target.kind === 'url') {
-    if (!/^(https?:|mailto:)/i.test(a.target.url)) return;
-    addAnnotation(page, { ...base, A: { Type: 'Action', S: 'URI', URI: PDFString.of(a.target.url) } });
-    return;
-  }
-  const target = ctx.pageRef(a.target.pageId);
-  if (!target) return; // 대상 페이지가 내보내는 문서에 없음 (분할 등)
-  addAnnotation(page, { ...base, Dest: [target, 'Fit'] });
-}
-
 /** 주석 하나를 페이지에 기록 (zIndex 순서로 호출) */
 export async function writeAnnotation(page: PDFPage, a: Annotation, ctx: WriterContext): Promise<void> {
+  // 네이티브로 쓰는 주석은 숨긴 것도 /F 숨김으로 남겨 다시 열면 복원된다
+  const native = isRoundTripAnnotation(a) && (ctx.annotationMode === 'native' || a.type === 'note' || a.type === 'link');
+  if (native) {
+    addNativeAnnotation(page, a, ctx.native);
+    return;
+  }
   if (a.hidden) return;
   switch (a.type) {
     case 'image':
@@ -336,15 +296,9 @@ export async function writeAnnotation(page: PDFPage, a: Annotation, ctx: WriterC
     case 'shape':
       drawShape(page, a);
       return;
-    case 'note':
-      addNote(page, a, ctx.now);
-      return;
-    case 'link':
-      addLink(page, a, ctx);
-      return;
     case 'redaction':
-      // compileDocument가 미리 차단한다 (Phase 4 영구 마스킹 전에는 저장하지 않음)
-      throw new Error('마스킹 표시는 Phase 4 영구 마스킹으로만 내보낼 수 있습니다.');
+      // compileDocument의 레드액션 2차 패스가 처리한다 (주석 그리기 단계에는 오지 않음)
+      throw new Error('영구 마스킹은 레드액션 2차 패스로만 내보낼 수 있습니다.');
   }
 }
 

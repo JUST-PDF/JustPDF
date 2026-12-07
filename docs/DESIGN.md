@@ -53,7 +53,7 @@
 - 외관 생성 함수는 타입별 순수 함수(`export/appearance/*.ts`)로 두고, 주석 객체에서 콘텐츠 스트림 문자열을 만든다. 단위 테스트 대상이다.
 - **검증**:
   - ① 구조 테스트: 출력의 모든 주석이 비어 있지 않은 `/AP /N` 스트림을 갖고 `BBox`가 `Rect`를 포함하는지 확인한다.
-  - ② 교차 엔진 렌더 테스트: pdf.js(Firefox 내장 뷰어 엔진)와 PDFium WASM 바인딩(Chrome·Edge 내장 뷰어 엔진)으로 렌더해서 주석 영역 픽셀이 빈 페이지와 다른지 확인한다. PDFium 바인딩 패키지는 Phase 4 착수 시 확정한다.
+  - ② 교차 엔진 렌더 테스트: pdf.js(Firefox 내장 뷰어 엔진)와 PDFium WASM 바인딩(Chrome·Edge 내장 뷰어 엔진)으로 렌더해서 주석마다 칠해진 픽셀의 위치와 색이 두 엔진에서 같은지 비교한다. PDFium 바인딩은 `@embedpdf/pdfium` 2.15.1(MIT)로 확정했다(Phase 4 구현 메모 참고).
 
 ### P3. 재편집 메타데이터 × 레드액션 보안 (Phase 4)
 앱 재편집용 데이터(`/NM pdfstudio:*` 주석 + 앱 JSON)는 **원본 모델을 그대로 직렬화하지 않는다.** 반드시 `sanitizeForEmbed(model, redactions)` 정제 투영을 거친다.
@@ -118,6 +118,22 @@
 - 객체 복사·붙여넣기: 객체는 앱 내부 저장소에 두고, OS 클립보드에는 `pdf-studio-objects:<uuid>` 표식 문자열만 쓴다. 다른 탭·페이지로 붙여넣을 수 있고, 다른 프로그램에 그대로 붙여도 무해하다. 입력란에 포커스가 있으면 가로채지 않는다(P5).
 - 생성 도구 중 사각형·원·선·화살표·텍스트 박스·메모·링크·서명은 한 번 쓰면 선택 도구로 돌아간다. 펜·지우개·형광펜·마스킹·본문 수정은 유지된다. 같은 도구 버튼을 다시 누르거나 Esc를 누르면 선택 도구로 돌아간다. 상태 표시줄은 도구별 안내를 보여 준다.
 
+### 구현 중 확정한 변경 (Phase 4)
+**승인 조건 4가지의 구현**
+- **조건 1 — 재편집 round-trip**: 형광펜(밑줄·취소선 포함)·펜·도형(사각형·타원·선·화살표)·메모·링크를 `/AP`가 있는 네이티브 주석으로 쓴다(`export/nativeAnnotations.ts`). 주석 사전에 `/NM pdfstudio:<id>`와 앱 데이터 `/PDFStudio`(UTF-16BE JSON `{v, fp, a}`)를 넣고, 문서 Info에 `/PDFStudioAnnotations`(개수)를 둔다. 다시 열면 `documents/roundtripImport.extractAppAnnotations`가 이 주석을 모델로 복원하고 렌더용 바이트에서는 떼어 낸다. 그래서 화면에는 앱 레이어 하나만 그려지고(**이중 렌더링 없음**), 지운 주석은 다음 저장에 쓰이지 않는다(**고스트 없음**). 지문 `fp`(Subtype·Rect·M·C·IC·Contents·QuadPoints·InkList·L·F)가 저장 당시와 다르면(다른 프로그램에서 수정) 복원하지 않고 일반 PDF 주석으로 둔 채 앱 데이터만 지운다. JSON이 깨졌거나 버전이 다를 때도 같은 폴백이다. 텍스트 박스·이미지·서명·본문 수정은 계속 페이지 콘텐츠로 평탄화한다.
+- **조건 2 — 영구 마스킹**: 마스킹이나 '원문 제거'(본문 수정 속성 바의 토글)가 있는 페이지는 **250 DPI 비트맵**(페이지당 40MP 상한, 아주 큰 페이지는 최저 150 DPI)으로 다시 만든다. 가릴 영역은 픽셀 단계에서 칠하므로 아래 글자·벡터·이미지가 비트맵에 남지 않는다. 페이지 콘텐츠·리소스를 그 비트맵 하나로 바꾸고, 가린 영역과 겹치지 않는 글자만 보이지 않는 텍스트(Tr 3)로 다시 넣어 검색·복사를 유지한다. 겹치는 주석·양식·링크는 지우고, Info·XMP·북마크·워터마크·머리글의 비밀 문구는 `***`로 바꾼다. GC 뒤 **Leak Guard**가 남은 모든 객체(스트림은 Flate·LZW·ASCIIHex·ASCII85·RunLength 해제, UTF-16BE·16진·Latin-1 변형 포함)와 pdf.js 텍스트 추출을 검사한다. 비밀 문구가 본문의 다른 위치에 남아 있으면 **쓰지 않고** Leak Guard 대화상자(남은 쪽 목록 → [모두 마스킹하고 저장/인쇄/압축], Undo 한 단계)를 띄운다. 라틴 낱말 가운데가 잘린 마스킹은 잘린 낱말을 문구에서 뺀다(픽셀은 지움. "Quarterly R" → "Quarterly"). 한글은 낱말 경계가 없으므로 자르지 않는다. 저장 알림에 적용한 쪽 수와 정리한 항목 수를 보여 준다.
+- **조건 3 — 호환성**: `export/crossEngine.test.ts`가 7종(형광펜·밑줄·취소선·펜·사각형·타원·선/화살표)과 테두리 링크·메모를 페이지 회전 0/90/180/270에서 pdf.js와 **PDFium**(`@embedpdf/pdfium` 2.15.1, MIT — Chrome PDF 엔진의 WASM 빌드, 테스트 전용 devDependency)으로 그린다. 주석마다 칠해진 픽셀의 위치(±2px 안에서 양방향 95% 이상 겹침)와 **핵심 색**(가장 진한 30% 픽셀의 평균, 차이 ≤ 24)을 비교한다. 평균 색 대신 핵심 색을 쓰는 이유는 가는 선 가장자리의 안티앨리어싱이 엔진마다 달라 평균이 흔들리기 때문이다(위치는 100% 일치). `PDFSTUDIO_DUMP_DIR`를 주면 두 엔진 결과를 나란히 붙인 PNG를 남긴다.
+  - **AcroForm 한글 값**: 뷰어의 양식 레이어(`viewer/FormLayer.tsx`)에서 입력한 값은 `model.formValues`(키 `원본ID|필드 전체 이름`, 바뀐 필드만)에 들어가고 Undo(2초 병합)·자동 복구된다. 저장할 때 `export/formFill.applyFormValues`가 출력 페이지의 위젯에서 pdf.js와 같은 규칙으로 전체 이름을 만들어 값을 넣는다(복제한 페이지의 복사된 필드 포함). 한글 값은 **나눔고딕 서브셋으로 외관(`/AP`)**을 만들고, DA를 `/PDFStudioKRn` 글꼴로 바꿔 AcroForm `/DR`에 등록한다. 다른 뷰어가 외관을 다시 만들어도 한글 글꼴을 쓰게 하기 위해서다. 라틴만 있는 값은 Helvetica 그대로 둔다. pdf.js와 PDFium(양식 환경 `FPDF_FFLDraw` — Chrome 뷰어와 같은 경로) 모두에서 한글 글리프가 그려지는지 테스트한다.
+  - 양식 레이어의 화면 표시: 캔버스는 `AnnotationMode.ENABLE`로 원래 외관을 그린다(ENABLE_FORMS는 `annotationCanvasMap` 없이 쓰면 체크박스의 두 상태를 모두 그린다). 그 위의 HTML 입력란은 포커스를 받거나 값이 바뀌기 전까지 투명하다. 값이 바뀐 필드는 원래 외관의 테두리를 남긴 채 안쪽만 덮는다.
+- **조건 4 — 인쇄·압축**
+  - **인쇄** (`services/print/printDocument.ts`): `exportTabPdf`로 저장과 똑같이 합성(영구 마스킹·Leak Guard·양식 값·주석 `/AP`·워터마크)한 뒤 페이지마다 200 DPI PNG를 `intent: 'print'`로 그린다(인쇄 플래그가 있는 주석만, 숨긴 주석 제외). 편집이 없는 문서는 열려 있는 원본을 그대로 쓴다(암호 걸린 원본도 인쇄 가능). 크기가 같은 쪽끼리 **이름 붙은 `@page`**로 묶어 가로·세로가 섞인 문서도 쪽마다 용지 방향이 맞다. 인쇄 중에는 문서 제목을 탭 이름으로 바꿔 "PDF로 저장" 기본 파일 이름이 맞게 하고, `afterprint`에서 컨테이너·Object URL을 정리한다. 브라우저 메뉴로 인쇄하면 빈 앱 화면 대신 인쇄 버튼 안내가 나온다. 보기 회전(저장하지 않는 회전)은 인쇄에 들어가지 않는다.
+  - **압축** (`services/export/compress.ts`, 대화상자 `dialogs/CompressDialog.tsx`): 저장과 같은 최종 PDF를 합성한 뒤 압축하고, **압축 전·후 크기와 감소율(%)**과 수행한 일(재압축 이미지 수, 합친 중복, 제거한 미리보기·객체)을 보여 준다. 이미지 목표 크기는 이미지가 놓인 **페이지의 긴 변 × 목표 DPI**로 정한다. 페이지를 가득 채워도 목표 DPI 이상이므로 작게 놓인 이미지가 지나치게 뭉개지지 않는다(보수적). 결과가 원본보다 크면 원본을 그대로 돌려준다. 결과는 [새 탭에서 열기](화질 확인)나 [저장…](`이름 (압축).pdf`)으로 내보내고, 열려 있는 문서와 원본 파일은 바꾸지 않는다. 합성 결과는 대화상자가 열려 있는 동안 재사용해 단계를 바꿔 다시 눌러도 합성을 반복하지 않는다. 텍스트·벡터·주석·양식·북마크·재편집 데이터는 그대로이며, 압축한 파일도 앱 주석이 복원되는지 테스트한다. 측정: 스캔 흉내 픽스처 10.2 MB → 균형 276 KB(−97.4%), 최소 용량 94 KB(−99.1%), 무손실 0%(원본 유지).
+
+**검증 중 발견해 고친 결함**
+- **메모 아이콘의 엔진 차이**: `NoRotate` 플래그를 PDFium·Acrobat은 지키지만 pdf.js 캔버스 렌더(인쇄·썸네일·앱 뷰어)는 무시해 회전한 페이지에서 아이콘 방향이 엔진마다 달랐다(교차 엔진 테스트로 발견). 플래그를 쓰지 않고 다른 주석처럼 페이지와 함께 돌게 했다.
+- **PDFium의 양식 위젯**: `FPDF_RenderPageBitmap`은 `FPDF_ANNOT`을 줘도 양식 위젯을 그리지 않는다. 테스트 렌더러를 Chrome 뷰어와 같은 순서(일반 렌더 → `FPDF_FFLDraw`)로 바꿔 실제로 한글 값이 그려지는지 확인한다.
+- **잘린 라틴 낱말 때문에 Leak Guard가 놓치던 경우**: "Quarterly R"처럼 낱말 가운데가 잘리면 다른 쪽의 "Quarterly Report"와 낱말 경계 정규식이 맞지 않았다. 잘린 끝 낱말을 비밀 문구에서 빼서 해결했다.
+
 ---
 
 ## 1. 기술 스택 (2026-12 기준 최신 안정 버전 확인)
@@ -139,6 +155,7 @@
 | 정렬 DnD | @dnd-kit/core · sortable | 6.3 / 10.0 | 썸네일·탭·이미지 목록 재정렬 (직접 구현 대비 접근성·터치 지원) |
 | 자산 복사 | `scripts/copy-vendor-assets.mjs` (postinstall) | — | pdf.js cmaps/폰트/wasm/icc를 `public/vendor`로 복사 (오프라인 동작). Phase 1에서 플러그인 대신 스크립트로 변경해 Vite 8 호환성 위험을 없앰 |
 | 테스트 | vitest | 5.1 | |
+| 테스트 (교차 엔진) | @embedpdf/pdfium | 2.15.1 | MIT. Chrome PDF 엔진(PDFium) WASM — devDependency, 앱 번들에는 들어가지 않음 |
 
 **pdf.js v6에서 확인한 변경점** (설치 후 타입 정의로 직접 확인):
 - 문서 해제는 `PDFDocumentProxy.destroy()`가 아니라 **`loadingTask.destroy()`** 로 한다. `PDFDocumentProxy`에는 `destroy()`가 없다.
@@ -511,8 +528,8 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 ### 10.10 변환 · 압축 · 인쇄
 - **PDF → 이미지**: 최종 PDF를 pdf.js로 렌더한다(150/300 DPI, PNG/JPG). 페이지가 여러 개면 jszip으로 묶는다. 한 장씩 순차 처리하고 매번 해제해서 메모리를 일정하게 유지한다.
 - **이미지 → PDF**: 이미지 목록을 정렬하고, 페이지 크기(이미지 원본 / A4 맞춤)를 고른 뒤 embedJpg/embedPng로 만든다. WebP는 캔버스로 변환한다.
-- **압축 (저/중/고 = 100·150·200 DPI, JPEG 품질 0.5·0.7·0.85)**: ① 구조 최적화(GC, Object Streams, 썸네일 제거) ② DCTDecode 이미지는 `createImageBitmap`으로 디코드하고 표시 크기 대비 목표 DPI로 축소한 뒤 JPEG로 재인코딩한다. 결과가 더 작을 때만 교체한다. CMYK, SMask, 1bit 이미지는 건너뛴다. ③ 페이지 전체가 이미지 1장인 스캔본은 페이지 단위로 래스터 재생성한다(OCR 텍스트는 유지). 처리 전후 용량을 비교해서 보여준다.
-- **인쇄 (Ctrl+P)**: 브라우저 기본 인쇄를 가로챈다. 최종 PDF를 페이지별 이미지(인쇄 품질 선택)로 렌더해 인쇄 전용 컨테이너에 넣고 `window.print()`를 호출한다. iframe으로 PDF를 인쇄하는 방식은 브라우저마다 동작이 달라서 이 방식을 쓴다. WebView2에서도 같은 방식으로 동작한다.
+- **압축 (무손실 / 고화질 200 DPI·JPEG 85% / 균형 150 DPI·70% / 최소 용량 100 DPI·50%)** — `services/export/compress.ts`, 구현은 Phase 4 메모 참고. ① 구조 최적화(중복 글꼴·이미지·ICC·ToUnicode 스트림 합치기, 썸네일 제거, GC, 비압축 스트림 Flate, Object Streams) ② 8비트 RGB·회색 이미지(DCT·Flate, PNG 예측자 포함)를 목표 DPI로 줄여 JPEG로 재인코딩한다. 새 JPEG가 원본보다 10% 이상 작을 때만 교체한다. CMYK·Indexed·16비트·마스크·색 키 마스크·`/Decode`·JPX·JBIG2·CCITT는 건너뛴다. 처리 전후 용량과 감소율(%)을 보여 준다. (계획의 ③ 스캔본 페이지 단위 래스터 재생성은 하지 않는다 — ②가 같은 효과를 내면서 글자·벡터를 그대로 둔다.)
+- **인쇄 (Ctrl+P)**: 브라우저 기본 인쇄를 가로챈다. 저장과 같은 경로로 합성한 최종 PDF를 페이지별 200 DPI PNG로 렌더해 인쇄 전용 컨테이너에 넣고 `window.print()`를 호출한다. iframe으로 PDF를 인쇄하는 방식은 브라우저마다 동작이 달라서 이 방식을 쓴다. WebView2에서도 같은 방식으로 동작한다.
 
 ### 10.11 하이브리드 OCR
 - **모드 A (로컬)**: 전용 Web Worker에서 `onnxruntime-web/webgpu`를 실행한다(EP: `['webgpu', 'wasm']`, wasm 파일은 로컬 `/ort/`).
@@ -592,8 +609,9 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 | 타입 | tsc | `__typetests__` ✅ (판별 유니온 완전성, 좌표/ID 혼용 금지) |
 | 스토어 | Vitest | commit/undo/redo/coalesce, 페이지 삭제 후 Undo 시 주석 복원 |
 | 내보내기 통합 | Vitest (Node, pdf-lib + pdf.js legacy) | 재정렬·회전 결과 검증, **한글 텍스트 추출 일치**, AcroForm 값 유지, Searchable 텍스트 추출 |
-| 주석 호환성 (P2) | Vitest + pdf.js + PDFium WASM | 모든 네이티브 주석의 `/AP /N` 존재·BBox 검사, 두 렌더 엔진에서 주석 픽셀 확인 |
-| 레드액션 보안 (P3) | Vitest | 비밀 문자열 픽스처 → **출력 전체 스트림·메타데이터·앱 JSON·텍스트 추출 기준 0건**, 정책상 남는 항목은 Leak Guard가 보고 |
+| 주석 호환성 (P2) | Vitest + pdf.js + PDFium WASM | 모든 네이티브 주석의 `/AP /N` 존재·BBox 검사 ✅, 회전 0/90/180/270에서 두 엔진의 주석 픽셀 위치·색 비교 ✅ (`crossEngine.test.ts`), 한글 양식 값 외관 ✅ (`formFill.test.ts`) |
+| 레드액션 보안 (P3) | Vitest | 비밀 문자열 픽스처 → **출력 전체 스트림·메타데이터·앱 JSON·텍스트 추출 기준 0건** ✅, 정책상 남는 항목은 Leak Guard가 보고 ✅ |
+| 압축 | Vitest + @napi-rs/canvas | 단계별 크기 순서, 다운샘플 DPI 상한, 마스크·글자·양식·앱 주석 보존, 중복 스트림 합치기, PNG 예측자 ✅ (`compress.test.ts`) |
 | E2E (선택) | Playwright | 열기 → 주석 → 저장 → 다시 열기 |
 
 ---

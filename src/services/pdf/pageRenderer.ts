@@ -72,5 +72,11 @@ export function renderTextLayer(
     container,
     viewport,
   });
-  return { done: layer.render(), cancel: () => layer.cancel() };
+  const done = layer.render().then(() => {
+    // 선택 드래그 보호용 끝 표시 (pdf.js 뷰어와 같음, CSS .textLayer.selecting .endOfContent)
+    const endOfContent = document.createElement('div');
+    endOfContent.className = 'endOfContent';
+    container.append(endOfContent);
+  });
+  return { done, cancel: () => layer.cancel() };
 }

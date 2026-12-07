@@ -14,7 +14,7 @@ import { getPlatform } from '../platform/current';
 import type { OpenedFile } from '../platform/StorageAdapter';
 import { PDF_FILTER, ZIP_FILTER } from '../platform/StorageAdapter';
 import { runTask, throwIfAborted } from '../tasks/runTask';
-import { loadSourceForTab } from './openDocument';
+import { loadSourceForTab, reportRoundTrip } from './openDocument';
 
 export type MergePosition = 'end' | 'start' | 'afterCurrent';
 
@@ -39,7 +39,8 @@ export async function mergeFilesIntoTab(tabId: TabId, files: readonly OpenedFile
         report(i, files.length, `${file.name} 여는 중 (${i + 1}/${files.length})`);
         const loaded = await loadSourceForTab(tabId, { name: file.name, bytes: file.bytes, origin: { kind: 'file', ref: file.ref } });
         if (!loaded) return;
-        const created = pageActions.mergeSource(tabId, loaded.source, insertAt);
+        const created = pageActions.mergeSource(tabId, loaded.source, insertAt, loaded.roundTrip?.restored);
+        reportRoundTrip(loaded.roundTrip, loaded.roundTrip?.restored.length ?? 0);
         insertAt += created.length;
         added += created.length;
       }

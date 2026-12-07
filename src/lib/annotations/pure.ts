@@ -3,7 +3,8 @@
  *  - 지우개, 펜 획 단순화, 선택 영역 줄 병합, 텍스트 줄바꿈, 배경/글자색 추정, 편집기 키 처리(IME)
  */
 import type { MeasureText } from '../decorations/placements';
-import type { InkStroke } from '../../types/annotations';
+import type { Annotation, InkStroke, SmartTextEditAnnotation } from '../../types/annotations';
+import type { AnnotationId, PageId } from '../../types/brand';
 import type { PdfRect } from '../../types/geometry';
 import { pdfRect } from '../../types/geometry';
 
@@ -147,34 +148,126 @@ export function eraseStrokes(strokes: readonly InkStroke[], cx: number, cy: numb
  * 같은 줄의 x 순서가 섞이므로, 줄 묶기를 먼저 한다. 표처럼 멀리 떨어진 열은 따로 남는다.
  */
 export function mergeLineRects(rects: readonly PdfRect[]): PdfRect[] {
-  const valid = rects.filter((r) => r.width > 0.3 && r.height > 0.3);
-  const byCenter = [...valid].sort((a, b) => b.y + b.height / 2 - (a.y + a.height / 2));
+  return groupLinePieces(rects.map((rect) => ({ rect, text: '' }))).map((piece) => piece.rect);
+}
+
+/** 선택 영역 조각: 텍스트 레이어에서 선택된 글자(또는 글자 묶음)와 그 PDF 사각형 */
+export interface TextPiece {
+  readonly rect: PdfRect;
+  readonly text: string;
+  /** 같은 값끼리만 한 줄 조각으로 합친다 (예: 이미 본문 수정이 덮은 글자는 그 수정 id) */
+  readonly group?: string;
+}
+
+/**
+ * mergeLineRects와 같은 규칙으로 줄을 묶되, 각 줄에서 실제로 선택된 글자도 함께 이어 붙인다.
+ * (선택 → 굵게·기울임·글자색 변환은 줄마다 '선택한 부분의 글자'가 필요하다)
+ *  - 공백 글자 조각은 글자에는 넣되 사각형에는 넣지 않는다 (줄 앞뒤 공백 때문에 위치가 밀리지 않도록)
+ *  - 공백 문자가 없는 PDF 대응: 조각 사이 간격이 높이의 0.22배를 넘으면 공백 하나를 넣는다
+ *  - group이 다르면 바로 옆이어도 나눈다
+ */
+export function groupLinePieces(pieces: readonly TextPiece[]): TextPiece[] {
+  const valid = pieces.filter((p) => p.rect.width > 0.3 && p.rect.height > 0.3);
+  const centerY = (r: PdfRect) => r.y + r.height / 2;
+  const byCenter = [...valid].sort((a, b) => centerY(b.rect) - centerY(a.rect));
   // 줄 기준은 처음 들어온 조각의 세로 범위 (합집합으로 넓히면 촘촘한 줄끼리 이어 붙을 수 있다)
-  const lines: { seed: PdfRect; members: PdfRect[] }[] = [];
-  for (const rect of byCenter) {
+  const lines: { seed: PdfRect; members: TextPiece[] }[] = [];
+  for (const piece of byCenter) {
+    const rect = piece.rect;
     const line = lines.find(({ seed }) => {
       const overlap = Math.min(seed.y + seed.height, rect.y + rect.height) - Math.max(seed.y, rect.y);
       return overlap > Math.min(seed.height, rect.height) * 0.5;
     });
-    if (line) line.members.push(rect);
-    else lines.push({ seed: rect, members: [rect] });
+    if (line) line.members.push(piece);
+    else lines.push({ seed: rect, members: [piece] });
   }
-  const out: PdfRect[] = [];
+  const out: { rect: PdfRect; text: string; group: string }[] = [];
   for (const { members } of lines) {
-    let current: PdfRect | null = null;
-    for (const rect of [...members].sort((a, b) => a.x - b.x)) {
-      if (current && rect.x - (current.x + current.width) < Math.max(current.height, rect.height) * 1.2) {
-        const x = Math.min(current.x, rect.x);
-        const y = Math.min(current.y, rect.y);
-        current = pdfRect(x, y, Math.max(current.x + current.width, rect.x + rect.width) - x, Math.max(current.y + current.height, rect.y + rect.height) - y);
-      } else {
-        if (current) out.push(current);
-        current = rect;
+    let current: { rect: PdfRect; text: string; group: string } | null = null;
+    let pendingSpace = false;
+    for (const piece of [...members].sort((a, b) => a.rect.x - b.rect.x)) {
+      const rect = piece.rect;
+      const group = piece.group ?? '';
+      const isSpace = piece.text !== '' && piece.text.trim() === '';
+      if (!current) {
+        if (!isSpace) current = { rect, text: piece.text, group };
+        continue;
       }
+      const prev: PdfRect = current.rect;
+      const gap = rect.x - (prev.x + prev.width);
+      const height = Math.max(prev.height, rect.height);
+      const joinable = gap < height * 1.2 && group === current.group;
+      if (isSpace) {
+        if (joinable) pendingSpace = true;
+        else {
+          out.push(current);
+          current = null;
+          pendingSpace = false;
+        }
+        continue;
+      }
+      if (joinable) {
+        const x = Math.min(prev.x, rect.x);
+        const y = Math.min(prev.y, rect.y);
+        const merged = pdfRect(x, y, Math.max(prev.x + prev.width, rect.x + rect.width) - x, Math.max(prev.y + prev.height, rect.y + rect.height) - y);
+        const needsSpace: boolean =
+          pendingSpace || (gap > height * 0.22 && current.text !== '' && piece.text !== '' && !/\s$/.test(current.text) && !/^\s/.test(piece.text));
+        current = { rect: merged, text: current.text + (needsSpace ? ' ' : '') + piece.text, group };
+        pendingSpace = false;
+        continue;
+      }
+      out.push(current);
+      current = { rect, text: piece.text, group };
+      pendingSpace = false;
     }
     if (current) out.push(current);
   }
-  return out;
+  return out.map((piece) => ({ rect: piece.rect, text: piece.text.normalize('NFC').replace(/\s+/g, ' ').trim(), group: piece.group }));
+}
+
+/**
+ * 선택 글자 조각 → 줄 목록. 이미 본문 수정이 덮은 글자(중심이 그 덮개 안)는 그 수정 id로 묶여 따로 나뉜다.
+ * 예: "by 12 percent compared"에서 "12 percent"가 이미 수정본이면 → "by" / [수정본] / "compared"
+ */
+export function selectionLinesWithEdits(
+  pages: readonly { pageId: PageId; pieces: readonly TextPiece[] }[],
+  annotations: readonly Annotation[],
+): { pageId: PageId; rect: PdfRect; text: string; editId: AnnotationId | null }[] {
+  return pages.flatMap(({ pageId, pieces }) => {
+    const edits = annotations.filter((a): a is SmartTextEditAnnotation => a.type === 'smartTextEdit' && a.pageId === pageId && !a.hidden);
+    const tagged = pieces.map((piece) => {
+      const cx = piece.rect.x + piece.rect.width / 2;
+      const cy = piece.rect.y + piece.rect.height / 2;
+      const edit = edits.find(({ originalRect: r }) => cx >= r.x && cx <= r.x + r.width && cy >= r.y && cy <= r.y + r.height);
+      return edit ? { ...piece, group: edit.id } : piece;
+    });
+    return groupLinePieces(tagged)
+      .filter((line) => line.text)
+      .map((line) => ({ pageId, rect: line.rect, text: line.text, editId: line.group ? (line.group as AnnotationId) : null }));
+  });
+}
+
+/* ── 합성 이탤릭 · 원문 폭 맞춤 (화면·내보내기 공용) ───────────────── */
+
+/** 이탤릭 글꼴이 없는 한글 폰트를 위해 글자를 오른쪽으로 기울이는 각도 (deg) */
+export const ITALIC_SKEW_DEG = 12;
+
+/** 원문 폭 맞춤 가로 배율의 한계 (이보다 크게 늘이거나 줄이면 글자 모양이 무너진다) */
+export const FIT_SCALE_RANGE = { min: 0.6, max: 1.4 } as const;
+
+/**
+ * 본문 수정 글자의 가로 배율.
+ * 글자 내용이 원문과 같을 때만(서식만 바꾼 경우) 원문 폭에 맞춘다. 글자를 바꿨다면 1 (사용자가 쓴 그대로).
+ */
+export function smartEditScaleX(
+  a: { readonly fit?: { readonly width: number; readonly fontSize: number }; readonly newText: string; readonly originalText: string; readonly style: { readonly fontSize: number; readonly bold: boolean } },
+  measure: MeasureText,
+): number {
+  if (!a.fit || a.fit.width <= 0 || a.fit.fontSize <= 0 || a.newText !== a.originalText) return 1;
+  const natural = measure(a.newText, a.style.fontSize, a.style.bold);
+  if (!(natural > 0)) return 1;
+  const target = a.fit.width * (a.style.fontSize / a.fit.fontSize);
+  return Math.min(FIT_SCALE_RANGE.max, Math.max(FIT_SCALE_RANGE.min, target / natural));
 }
 
 /* ── 텍스트 줄바꿈 (화면·내보내기 공용) ──────────────────────────── */
@@ -235,7 +328,14 @@ export function medianColor(rgba: Uint8ClampedArray | readonly number[]): Rgb {
   return [median(r), median(g), median(b)];
 }
 
-/** 상자 안 픽셀 중 배경과 가장 다른 쪽(글자)의 대표색 */
+/**
+ * 상자 안 픽셀 중 배경과 가장 다른 쪽(글자)의 대표색.
+ * 안티앨리어싱된 픽셀은 채널마다 '배경 + 덮인 비율 × (글자색 − 배경)'이라, 각 채널 값은 배경과 글자색 사이에만 있고
+ * 글자색보다 배경에서 더 멀어지지 않는다. pdf.js 캔버스는 불투명이라 LCD 서브픽셀 렌더링으로 채널마다 덮인 비율이 달라
+ * (가장자리 주황·청록 번짐) 픽셀 단위 중앙값은 색이 섞인다. 그래서
+ *  1) 배경과 거리가 최댓값의 60% 이상인 픽셀(획 안쪽 후보)만 모으고
+ *  2) 채널별로 배경에서 먼 순서의 상위 10% 지점 값을 고른다 (완전히 덮인 픽셀의 값, 잡음 몇 개는 무시)
+ */
 export function estimateTextColor(rgba: Uint8ClampedArray | readonly number[], background: Rgb): Rgb {
   const scored: { d: number; c: Rgb }[] = [];
   for (let i = 0; i + 3 < rgba.length; i += 4) {
@@ -243,11 +343,14 @@ export function estimateTextColor(rgba: Uint8ClampedArray | readonly number[], b
     scored.push({ d: Math.abs(c[0] - background[0]) + Math.abs(c[1] - background[1]) + Math.abs(c[2] - background[2]), c });
   }
   if (scored.length === 0) return [0, 0, 0];
-  scored.sort((a, b) => b.d - a.d);
-  const top = scored.slice(0, Math.max(1, Math.floor(scored.length * 0.15)));
-  if ((top[0]?.d ?? 0) < 60) return [0, 0, 0]; // 대비가 거의 없으면 검정
-  const flat = top.flatMap((s) => [...s.c, 255]);
-  return medianColor(flat);
+  const maxD = Math.max(...scored.map((s) => s.d));
+  if (maxD < 60) return [0, 0, 0]; // 대비가 거의 없으면 검정
+  const core = scored.filter((s) => s.d >= maxD * 0.6);
+  const channel = (ch: 0 | 1 | 2) => {
+    const values = core.map((s) => s.c[ch]).sort((a, b) => Math.abs(b - background[ch]) - Math.abs(a - background[ch]));
+    return values[Math.floor(values.length * 0.1)] ?? background[ch];
+  };
+  return [channel(0), channel(1), channel(2)];
 }
 
 export function rgbToHex([r, g, b]: Rgb): `#${string}` {

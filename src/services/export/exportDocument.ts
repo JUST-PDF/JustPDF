@@ -6,6 +6,7 @@ import { isPristine } from '../../store/documents/selectors';
 import type { SourceId } from '../../types/brand';
 import { assetStore } from '../assets/AssetStore';
 import { documentRegistry } from '../pdf/DocumentRegistry';
+import { browserRedactionDeps } from './browserRedaction';
 import type { CompileDeps, CompileOptions } from './compile';
 import { compileDocument } from './compile';
 import { loadBundledFont } from './fontLoader';
@@ -14,6 +15,7 @@ export const browserCompileDeps: CompileDeps = {
   sourceBytes: (id) => documentRegistry.getBytes(id),
   assetBytes: (id) => assetStore.bytes(id),
   loadFont: loadBundledFont,
+  redaction: browserRedactionDeps,
 };
 
 export { isPristine };

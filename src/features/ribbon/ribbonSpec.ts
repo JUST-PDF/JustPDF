@@ -53,6 +53,7 @@ import {
   insertImageFromFile,
   rotateSelectedPages,
   setTool,
+  showCompressDialog,
   showHeaderFooterDialog,
   showImagesToPdfDialog,
   showMergeDialog,
@@ -173,7 +174,7 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
         { label: '이미지 → PDF', icon: Images, run: showImagesToPdfDialog, needsDocument: false },
       ],
     },
-    { label: '최적화', items: [{ label: '용량 압축', icon: FileArchive, phase: 4 }] },
+    { label: '최적화', items: [{ label: '용량 압축', icon: FileArchive, run: showCompressDialog }] },
   ],
   protect: [
     {

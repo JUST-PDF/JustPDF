@@ -22,7 +22,7 @@ Node 22.13 이상이 필요합니다.
 | `npm run preview` | 빌드 결과 실행 (프록시 포함, http://localhost:4173) |
 | `npm run typecheck` | 앱·서버 TypeScript strict 검사 |
 | `npm test` | 단위 테스트 (Vitest) |
-| `npm run fixtures` | 검증용 PDF 생성 → `public/fixtures/` (300쪽 대용량, 글자 단위 텍스트 `char-split.pdf`) |
+| `npm run fixtures` | 검증용 PDF 생성 → `public/fixtures/` (300쪽 대용량, 글자 단위 텍스트 `char-split.pdf`, 한글 양식 `form-ko.pdf`, 스캔 흉내 `scan-photo.pdf`) |
 | `npm run fetch-assets` | 한글 폰트 등 외부 자산 다운로드 (SHA-256 검증) → `public/fonts/` |
 
 ## 수동 검증 (Phase 1)
@@ -54,7 +54,18 @@ Node 22.13 이상이 필요합니다.
 7. **서명** — 보호·서명 → 전자서명 → 그리기 → 페이지에 배치 → 페이지 클릭. 다시 열면 보관함에 남아 있음. 도장(이름 2~4자)도 확인
 8. **링크·메타데이터** — 편집 → 링크로 영역 드래그 → `example.com` 입력(https:// 자동). 보호·서명 → 메타데이터에서 작성자 변경
 9. **저장** — Ctrl+S → 저장한 PDF를 다른 뷰어(브라우저·Acrobat)로 열어 한글 텍스트 박스·본문 수정 글자가 빠짐없이 보이는지, 메모·링크가 네이티브 주석으로 동작하는지 확인
-10. **마스킹 차단** — 검색(Ctrl+F) → 마스킹 버튼 또는 보호·서명 → 영구 마스킹으로 영역 표시 → Ctrl+S는 "영구 마스킹 … Phase 4" 안내와 함께 막혀야 함(표시를 지우면 저장됨)
+10. **마스킹 차단** — (Phase 3 당시 동작. Phase 4부터는 막지 않고 실제로 제거해 저장한다 → 아래 Phase 4 2번)
+
+## 수동 검증 (Phase 4)
+
+`npm run fetch-assets`와 `npm run fixtures` 후 Ctrl+Shift+O로 픽스처를 연다.
+
+1. **재편집 round-trip** — `char-split.pdf`에 형광펜·밑줄·펜·사각형·화살표·메모·링크를 만들고 Ctrl+S → 저장한 파일을 다시 연다(끌어다 놓기). 주석을 선택·이동·삭제할 수 있어야 하고 겹쳐 두 번 그려지지 않아야 함. 하나를 지우고 저장 → 다시 열면 그 주석이 없어야 함(고스트 없음). 같은 파일을 Chrome·Acrobat에서 열면 일반 PDF 주석으로 보여야 함
+2. **영구 마스킹** — Ctrl+F로 "Quarterly" 검색 → **1쪽 결과만** 마스킹 → Ctrl+S → Leak Guard 창에 2쪽이 나와야 함 → [모두 마스킹하고 저장] → 알림에 "영구 마스킹 N쪽 적용". 저장본을 열어 Ctrl+F "Quarterly"가 0건, 다른 글자는 선택·검색됨, 작은 글자도 또렷함(250 DPI). 본문 수정(E) 후 속성 바 **원문 제거**를 켜고 저장하면 그 쪽의 원래 글자가 검색되지 않아야 함
+3. **한글 양식** — `form-ko.pdf`: 이름·주소(여러 줄)에 한글, 약관 체크, 요금제 Pro, 지역 Busan, 2쪽(회전된 페이지) 메모 입력 → Ctrl+Z/Ctrl+Y → 저장 → Chrome 내장 뷰어와 Firefox(pdf.js)에서 한글 값이 보이는지 확인
+4. **교차 엔진 /AP** — `npx vitest run src/services/export/crossEngine.test.ts` (PowerShell에서 `$env:PDFSTUDIO_DUMP_DIR="C:\temp\xengine"`을 먼저 설정하면 회전별 pdf.js | PDFium 비교 PNG가 생김)
+5. **인쇄** — 위 2·3번 문서에서 Ctrl+P → 인쇄 미리보기에 마스킹·양식 값이 들어간 **최종 결과**가 나오고, 숨긴 주석은 빠지며, `form-ko.pdf` 2쪽은 가로 용지. "PDF로 저장" 기본 이름이 문서 이름. 브라우저 메뉴로 인쇄하면 안내 문구만 나옴
+6. **압축** — `scan-photo.pdf`(10 MB) → 변환·OCR → **용량 압축** → 균형 → 압축 전·후 크기와 % 확인 → [새 탭에서 열기]로 화질 확인 → [저장…]. 무손실은 0%(원본 유지)와 안내, 최소 용량이 가장 작아야 함
 
 ## 진행 상황
 
@@ -62,6 +73,6 @@ Node 22.13 이상이 필요합니다.
 - [x] Phase 1 — 코어 뷰어, 리본 UI, 멀티 탭, URL 열기(프록시), Lazy Rendering, 줌/테마/검색, 사이드바
 - [x] Phase 2 — 페이지 구성(그리드·재정렬·회전·삭제·복제·병합·분할), 워터마크·머리글·쪽 번호, Ctrl+V 이미지·스냅샷, PDF↔이미지, 저장 시 합성(한글 폰트)
 - [x] Phase 3 — 스마트 본문 수정(문구 단위·덮개 크기 조정), 주석(텍스트 박스·메모·펜·도형·형광펜), 속성 바, 객체 복사·복제, 서명·도장 보관함, 링크, 메타데이터, 마스킹 표시, 한글 IME 안전, IndexedDB 자동 복구, 히스토리 기준 미저장 표시
-- [ ] Phase 4 — pdf-lib 내보내기(한글 폰트, /AP, 레드액션 보안), 압축, 저장·인쇄
+- [x] Phase 4 — 네이티브 주석 /AP + 재편집 round-trip, 영구 마스킹(250 DPI 재구성·Leak Guard), 한글 AcroForm 입력·저장, pdf.js·PDFium 교차 엔진 테스트, 최종본 인쇄(Ctrl+P), 용량 줄이기(전·후 크기·%)
 - [ ] Phase 5 — 로컬 OCR(onnxruntime-web) + Vision OCR, AI 어시스턴트
 - [ ] Phase 6 — Tauri v2 데스크톱 앱 (선택)

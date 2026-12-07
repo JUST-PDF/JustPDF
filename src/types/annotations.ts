@@ -72,6 +72,13 @@ export interface SmartTextEditAnnotation extends AnnotationBase<'smartTextEdit'>
   /** 마스크 여백 (pt) */
   maskPadding: number;
   /**
+   * 원문 폭 맞춤 기준: 원문이 차지하던 폭(pt)과 그때의 글자 크기.
+   * 글자 내용을 바꾸지 않고 서식(굵게·기울임·색·크기)만 바꾼 경우, 대체 폰트로 그린 글자의 가로 배율을
+   * width × (현재 크기 / fontSize)에 맞춰 뒤따르는 원문과 겹치거나 벌어지지 않게 한다 (lib/annotations/pure.smartEditScaleX).
+   * 없으면(Phase 3 이전 데이터) 배율 1.
+   */
+  fit?: { width: number; fontSize: number };
+  /**
    * false(기본): 가림 + 덧쓰기. 원문은 콘텐츠 스트림에 남는다(텍스트 추출 시 보일 수 있음).
    * true       : 내보내기 시 원문 영역을 레드액션 경로로 영구 제거(해당 페이지 래스터화).
    */
@@ -257,6 +264,17 @@ export type AnnotationOf<T extends AnnotationType> = Extract<Annotation, { type:
 
 /** 생성 요청 (id·타임스탬프·zIndex는 스토어가 채움) */
 export type NewAnnotation = DistributiveOmit<Annotation, 'id' | 'createdAt' | 'updatedAt' | 'zIndex'>;
+
+/**
+ * 앱이 저장한 PDF를 다시 열 때 네이티브 주석에서 복원한 앱 객체 (services/documents/roundtripImport).
+ * 페이지는 소스 PDF 안의 위치(pageIndex)로 가리키고, 모델에 넣을 때 그 페이지의 PageId로 바꾼다.
+ */
+export interface RestoredAnnotation {
+  readonly pageIndex: number;
+  readonly annotation: DistributiveOmit<Annotation, 'pageId' | 'zIndex'>;
+  /** 페이지 이동 링크의 대상 (소스 안의 페이지 번호). 다른 타입은 null */
+  readonly linkTargetIndex: number | null;
+}
 
 export const ANNOTATION_TYPES = [
   'smartTextEdit',

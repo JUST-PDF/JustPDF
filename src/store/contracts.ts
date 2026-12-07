@@ -14,7 +14,7 @@
  *  → services/pdf/DocumentRegistry (sourceId → PDFDocumentProxy), services/persistence/AssetStore (assetId → Blob)
  */
 import type { Draft, Patch } from 'immer';
-import type { Annotation, NewAnnotation, NoteAnnotation, SmartTextEditAnnotation, TextBoxAnnotation } from '../types/annotations';
+import type { Annotation, NewAnnotation, NoteAnnotation, RestoredAnnotation, SmartTextEditAnnotation, TextBoxAnnotation } from '../types/annotations';
 import type { AnnotationId, AssetId, HexColor, JobId, PageId, SignatureId, SourceId, TabId } from '../types/brand';
 import type { DocModel, PdfSource, ViewState } from '../types/document';
 import type { AppError } from '../types/errors';
@@ -143,8 +143,8 @@ export interface PageActions {
   remove(tabId: TabId, pageIds: readonly PageId[]): void;
   duplicate(tabId: TabId, pageIds: readonly PageId[]): PageId[];
   insertBlank(tabId: TabId, atIndex: number, size: { width: number; height: number }): PageId;
-  /** 외부 PDF를 새 소스로 등록하고 페이지를 삽입 */
-  mergeSource(tabId: TabId, source: PdfSource, atIndex: number): PageId[];
+  /** 외부 PDF를 새 소스로 등록하고 페이지를 삽입 (앱이 저장한 PDF면 복원한 앱 주석도 같은 커밋으로) */
+  mergeSource(tabId: TabId, source: PdfSource, atIndex: number, restored?: readonly RestoredAnnotation[]): PageId[];
 }
 
 /* ════════════════════ 2. UI ════════════════════ */
@@ -200,7 +200,20 @@ export type DialogState =
   | { id: 'compress' }
   | { id: 'link'; annotationId: AnnotationId | null }
   | { id: 'recovery'; sessionIds: TabId[] }
-  | { id: 'password'; fileName: string; retry: boolean };
+  | { id: 'password'; fileName: string; retry: boolean }
+  /** 저장·인쇄·압축 전 검사: 마스킹한 문구가 다른 곳에 남아 있음 → 모두 마스킹하고 하던 작업을 다시 할지 묻는다 */
+  | { id: 'leakGuard'; tabId: TabId; then: LeakGuardFollowUp; occurrences: readonly LeakGuardOccurrence[] };
+
+/** Leak Guard에 걸린 작업 (모두 마스킹한 뒤 이어서 할 일) */
+export type LeakGuardFollowUp = { readonly kind: 'save'; readonly saveAs: boolean } | { readonly kind: 'print' } | { readonly kind: 'compress' };
+
+/** 마스킹한 문구가 본문 다른 위치에 남은 곳 (Leak Guard) */
+export interface LeakGuardOccurrence {
+  readonly pageId: PageId;
+  readonly pageNumber: number;
+  readonly secret: string;
+  readonly rects: readonly PdfRect[];
+}
 
 export interface SearchHit {
   pageId: PageId;

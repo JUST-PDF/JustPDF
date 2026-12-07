@@ -1,11 +1,12 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { desktopBundle, isDesktopBuild } from './server/desktopBundlePlugin.ts';
 import { crossOriginIsolation } from './server/isolationPlugin.ts';
 import { pdfStudioProxy } from './server/proxyPlugin.ts';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), crossOriginIsolation(), pdfStudioProxy()],
+  plugins: [react(), tailwindcss(), crossOriginIsolation(), pdfStudioProxy(), desktopBundle()],
   server: {
     port: 5173,
     // DNS 리바인딩 방지: 로컬호스트 이름만 허용 (프록시 가드와 이중 방어)
@@ -24,7 +25,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2023',
-    sourcemap: true,
+    // 데스크톱 설치본에는 소스맵을 넣지 않는다 (용량·소스 노출)
+    sourcemap: !isDesktopBuild(),
   },
   test: {
     include: ['src/**/*.test.ts', 'server/**/*.test.ts'],

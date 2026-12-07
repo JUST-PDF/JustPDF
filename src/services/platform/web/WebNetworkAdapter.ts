@@ -5,7 +5,6 @@
  */
 import { concatChunks, hasPdfSignature } from '../../../lib/bytes';
 import { filenameFromContentDisposition, filenameFromUrl } from '../../../lib/http/contentDisposition';
-import { extractApiErrorMessage } from '../../../lib/http/errorBody';
 import { redactSecrets, secretsFromHeaders } from '../../../lib/security/redactSecrets';
 import type { NetworkErrorKind } from '../../../types/errors';
 import type {
@@ -15,13 +14,19 @@ import type {
   HttpResponse,
   NetworkAdapter,
 } from '../NetworkAdapter';
-import { classifyHttpStatus, NetworkError, parseRetryAfter } from '../NetworkAdapter';
+import { NetworkError } from '../NetworkAdapter';
+import {
+  apiHttpError,
+  DEFAULT_IDLE_TIMEOUT_MS,
+  DEFAULT_MAX_BYTES,
+  DEFAULT_TIMEOUT_MS,
+  downloadHttpError,
+  makeHttpResponse,
+  tooLargeError,
+} from '../httpCommon';
 
 export const PROXY_PDF_PATH = '/api/proxy-pdf';
 export const PROXY_API_PATH = '/api/proxy';
-const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
-const DEFAULT_TIMEOUT_MS = 120_000;
-const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 
 const NETWORK_ERROR_KINDS: readonly NetworkErrorKind[] = [
   'cors',
@@ -63,7 +68,7 @@ async function readWithProgress(
     loaded += value.byteLength;
     if (loaded > options.maxBytes) {
       await reader.cancel();
-      throw new NetworkError('too_large', `파일이 최대 크기(${Math.round(options.maxBytes / 1024 / 1024)}MB)를 넘습니다.`);
+      throw tooLargeError(options.maxBytes);
     }
     chunks.push(value);
     options.onProgress?.({ loaded, total: options.total });
@@ -121,17 +126,14 @@ function watchBody(
   );
 }
 
-function toHttpResponse(response: Response, body: ReadableStream<Uint8Array> | null): HttpResponse {
+function headerMap(response: Response): Map<string, string> {
   const headers = new Map<string, string>();
   response.headers.forEach((value, key) => headers.set(key.toLowerCase(), value));
-  const whole = () => new Response(body);
-  return {
-    status: response.status,
-    headers,
-    body,
-    text: () => whole().text(),
-    json: <T>() => whole().json() as Promise<T>,
-  };
+  return headers;
+}
+
+function toHttpResponse(response: Response, body: ReadableStream<Uint8Array> | null): HttpResponse {
+  return makeHttpResponse(response.status, headerMap(response), body);
 }
 
 export class WebNetworkAdapter implements NetworkAdapter {
@@ -180,18 +182,12 @@ export class WebNetworkAdapter implements NetworkAdapter {
       if (!direct && response.status === 404) {
         throw new NetworkError('proxy_unavailable', '로컬 PDF 프록시(/api/proxy-pdf)를 찾을 수 없습니다.');
       }
-      const retryAfterSec = parseRetryAfter(response.headers.get('retry-after'));
-      throw new NetworkError(classifyHttpStatus(response.status) ?? 'http', `HTTP ${response.status}`, {
-        status: response.status,
-        ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
-      });
+      throw downloadHttpError(response.status, headerMap(response));
     }
 
     const lengthHeader = response.headers.get('content-length');
     const total = lengthHeader !== null && Number.isFinite(Number(lengthHeader)) ? Number(lengthHeader) : null;
-    if (total !== null && total > maxBytes) {
-      throw new NetworkError('too_large', `파일이 최대 크기(${Math.round(maxBytes / 1024 / 1024)}MB)를 넘습니다.`);
-    }
+    if (total !== null && total > maxBytes) throw tooLargeError(maxBytes);
 
     let bytes: Uint8Array;
     try {
@@ -292,17 +288,14 @@ export class WebNetworkAdapter implements NetworkAdapter {
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       detach();
-      const retryAfterSec = parseRetryAfter(response.headers.get('retry-after'));
       const proxyError = transport === 'proxy' ? (extractProxyError(text) ?? null) : null;
-      throw new NetworkError(
-        proxyError?.kind ?? classifyHttpStatus(response.status) ?? 'http',
-        scrub(proxyError?.message ?? extractApiErrorMessage(text) ?? `HTTP ${response.status}`),
-        {
-          status: response.status,
-          ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
-          detail: scrub(text.slice(0, 2000)),
-        },
-      );
+      const apiError = apiHttpError(response.status, headerMap(response), text, scrub);
+      if (!proxyError) throw apiError;
+      throw new NetworkError(proxyError.kind, scrub(proxyError.message), {
+        status: response.status,
+        ...(apiError.retryAfterSec !== undefined ? { retryAfterSec: apiError.retryAfterSec } : {}),
+        ...(apiError.detail !== undefined ? { detail: apiError.detail } : {}),
+      });
     }
 
     if (!response.body) {

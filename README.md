@@ -31,6 +31,31 @@ Cross-Origin-Embedder-Policy: credentialless
 AI 기능은 사용자의 API 키(BYOK)를 씁니다. 키는 앱 안의 **API 설정**(제목 표시줄)에서 입력합니다. 키는 브라우저 localStorage의 키 보관소(옵션: 탭을 닫으면 지워지는 sessionStorage)에만 저장됩니다.
 코드·`.env`·문서 자동 저장(IndexedDB)·설정·대화 기록·콘솔·프록시 로그에는 남지 않습니다.
 
+## 데스크톱 앱 (Windows, Tauri v2)
+
+같은 코드로 설치형 데스크톱 앱을 만듭니다. 웹 빌드(`npm run build`)는 그대로 유지됩니다.
+
+**준비물**
+- Rust: `src-tauri/rust-toolchain.toml`이 1.100.1을 고정합니다. rustup이 있으면 처음 빌드할 때 자동으로 받습니다. 전역 기본 툴체인은 바뀌지 않습니다.
+- Visual Studio Build Tools의 "C++를 사용한 데스크톱 개발"(MSVC·Windows SDK)
+- WebView2 런타임: Windows 11에는 기본으로 있습니다. 없으면 설치 파일이 받아서 설치합니다.
+- `npm run fetch-assets`: 한글 폰트와 OCR 모델이 없으면 데스크톱 빌드가 실패합니다(오프라인 번들 검사).
+
+```bash
+npm run desktop:dev    # 개발 실행 (Vite 개발 서버 + 네이티브 창, 코드 변경 즉시 반영)
+npm run desktop:build  # 설치 파일 빌드 (처음엔 Rust 의존성 컴파일로 수 분)
+npm run test:desktop   # 빌드한 실행 파일로 자동 검증 (27개 항목)
+```
+
+설치 파일: `src-tauri/target/release/bundle/nsis/PDF Studio_0.6.0_x64-setup.exe` (현재 사용자 설치, 관리자 권한 불필요).
+설치하면 `.pdf` 파일의 "연결 프로그램"에 PDF Studio가 추가됩니다.
+
+데스크톱 앱이 웹과 다른 점:
+- 웹 URL PDF와 AI·Vision API 요청은 앱 내부(Rust)에서 직접 보냅니다. 그래서 프록시·CORS 설정이 필요 없고, API 설정의 "로컬 프록시 경유"는 무시됩니다.
+- 연 파일의 경로를 기억합니다. Ctrl+S는 대화상자 없이 원본에 덮어씁니다.
+- 앱이 켜져 있을 때 다른 PDF를 열면 새 창이 아니라 기존 창의 새 탭으로 열립니다.
+- 폰트·CMap·OCR 모델·WASM이 모두 설치본에 들어 있어 인터넷 없이 동작합니다.
+
 ## 스크립트
 
 | 명령 | 설명 |
@@ -44,6 +69,9 @@ AI 기능은 사용자의 API 키(BYOK)를 씁니다. 키는 앱 안의 **API �
 | `npm run fetch-assets` | 외부 자산 다운로드 (SHA-256 검증): 한글 폰트 → `public/fonts/`, OCR 모델 → `public/models/ocr/`. 다시 받기: `npm run fetch-assets -- --force` |
 | `npm run test:ocr` | 로컬 OCR 통합 검증 — 실제 모델로 한글·영문·회전 스캔 픽스처를 읽어 글자 오류율·줄 상자 정렬 측정표 출력 (모델·픽스처가 없으면 건너뜀) |
 | `npm run mock:ai` | OpenAI 호환 모의 AI 서버 (http://localhost:8787/v1, 키는 `mock-key-`로 시작) — 스트리밍·취소·비용 확인을 실제 API 비용 없이 확인 |
+| `npm run desktop:dev` | 데스크톱 앱 개발 실행 (`tauri dev`) |
+| `npm run desktop:build` | 데스크톱 설치 파일 빌드 (`tauri build` → NSIS `*-setup.exe`) |
+| `npm run test:desktop` | 빌드한 `pdf-studio.exe`를 실제로 띄워 자동 검증 — 오프라인 자산·CSP·로컬 OCR·SSE 무버퍼링·즉시 취소·키 비노출·URL PDF·Ctrl+S 덮어쓰기·단일 인스턴스·인쇄 머리글·닫기 확인. `--keep`이면 결과 폴더(인쇄 PDF 등)를 남김. 먼저 `npm run fixtures` 필요 |
 
 ## 수동 검증 (Phase 1)
 
@@ -122,6 +150,35 @@ AI 기능은 사용자의 API 키(BYOK)를 씁니다. 키는 앱 안의 **API �
 
 실제 공급자(Gemini·OpenAI 등)로 확인할 때도 같은 순서다. 키 발급 링크는 API 설정의 각 공급자 항목에 있다.
 
+## 수동 검증 (Phase 6)
+
+`npm run fixtures` 후 `npm run desktop:build`. 자동 검증은 `npm run test:desktop`(27개 항목). 아래는 사람이 직접 확인할 부분이다.
+
+1. **설치·파일 연결** — `src-tauri/target/release/bundle/nsis/PDF Studio_0.6.0_x64-setup.exe` 실행
+   - 설치 후 탐색기에서 PDF를 오른쪽 클릭 → 연결 프로그램 → PDF Studio로 열면 탭으로 열려야 한다.
+   - 기본 앱으로 지정하면 더블클릭으로도 열린다.
+2. **단일 인스턴스** — 앱이 켜진 채로 탐색기에서 다른 PDF를 PDF Studio로 연다.
+   - 새 창이 생기지 않고, 기존 창이 앞으로 나오며 새 탭이 추가돼야 한다.
+   - 이미 열린 파일을 다시 열면 탭이 늘지 않고 그 탭으로 이동해야 한다.
+3. **탐색기 드래그 앤 드롭·덮어쓰기** — 탐색기에서 PDF를 창에 끌어다 놓는다(끄는 동안 안내 덮개가 보여야 함).
+   - 쪽을 회전하고 Ctrl+S → 대화상자 없이 "저장했습니다"가 나와야 한다.
+   - 탐색기에서 파일 수정 시각이 바뀌어야 한다.
+   - 파일을 잠그는 프로그램(Acrobat 등)이 같은 파일을 열어 둔 채 저장하면 "다른 프로그램이 파일을 사용 중" 안내가 나와야 한다(원본은 그대로).
+4. **드롭 영역** — 페이지 구성 → 페이지 그리드에 다른 PDF를 끌어다 놓으면 병합돼야 한다. 변환·OCR → 이미지 → PDF 창에 PNG를 끌어다 놓으면 목록에 추가돼야 한다.
+5. **완전 오프라인** — 네트워크를 끊는다(Wi-Fi 끄기).
+   - `scan-ko-en.pdf`를 열어 로컬 OCR → 한글 결과가 나와야 한다.
+   - 한글 텍스트 박스를 넣고 저장 → 다시 열어 글자가 보여야 한다(나눔고딕 내장).
+   - CJK 문서가 깨지지 않아야 한다(CMap 내장).
+6. **AI·URL (네이티브 HTTP)** — 네트워크를 다시 켜고, 다른 터미널에서 `npm run mock:ai`
+   - API 설정 → 공급자 추가 → Custom: Base URL `http://localhost:8787/v1`, 모델 `mock-1`, 키 `mock-key-demo`로 연결 테스트를 한다. 전송 방식은 무엇이든 동작해야 한다.
+   - 페이지 요약이 한 조각씩 나타나고, 멈추기를 누르면 즉시 멈춰야 한다.
+   - Ctrl+Shift+O로 `arxiv.org/abs/1706.03762`를 열어 본다.
+7. **인쇄** — Ctrl+P → 인쇄 미리보기에서 "머리글 및 바닥글"을 켜 두어도 날짜·`tauri.localhost` 주소가 찍히지 않아야 한다. "PDF로 저장"한 결과도 같다.
+8. **닫기 확인** — 편집 후 저장하지 않고 창의 X를 누른다.
+   - [저장하지 않고 닫기]/[취소] 확인창이 떠야 한다.
+   - [취소]하면 그대로 남는다.
+   - [저장하지 않고 닫기] 후 다시 실행하면 "저장하지 않은 작업 복구"가 떠야 한다.
+
 ## 진행 상황
 
 - [x] 1단계 설계
@@ -130,4 +187,4 @@ AI 기능은 사용자의 API 키(BYOK)를 씁니다. 키는 앱 안의 **API �
 - [x] Phase 3 — 스마트 본문 수정(문구 단위·덮개 크기 조정), 주석(텍스트 박스·메모·펜·도형·형광펜), 속성 바, 객체 복사·복제, 서명·도장 보관함, 링크, 메타데이터, 마스킹 표시, 한글 IME 안전, IndexedDB 자동 복구, 히스토리 기준 미저장 표시
 - [x] Phase 4 — 네이티브 주석 /AP + 재편집 round-trip, 영구 마스킹(250 DPI 재구성·Leak Guard), 한글 AcroForm 입력·저장, pdf.js·PDFium 교차 엔진 테스트, 최종본 인쇄(Ctrl+P), 용량 줄이기(전·후 크기·%)
 - [x] Phase 5 — 로컬 OCR(PP-OCRv5 · onnxruntime-web, WebGPU→WASM 자동 폴백) + Vision OCR, Searchable PDF(레드액션 이후 기준), AI 어시스턴트(BYOK · 실시간 SSE · 실행 전 비용 안내 · 즉시 취소 · 마스킹 반영 문맥)
-- [ ] Phase 6 — Tauri v2 데스크톱 앱 (선택)
+- [x] Phase 6 — Tauri v2 설치형 데스크톱 앱(NSIS): 네이티브 HTTP(SSE 무버퍼링·즉시 취소·키 비노출), 경로 기억 Ctrl+S 덮어쓰기, 파일 연결 + 단일 인스턴스 새 탭, 완전 오프라인 번들(CSP·WASM·COOP/COEP 검증), 인쇄 머리글·바닥글 제거, 닫기 확인, 실행 파일 E2E 27개

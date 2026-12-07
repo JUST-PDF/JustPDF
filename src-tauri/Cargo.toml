@@ -1,0 +1,51 @@
+[package]
+name = "pdf-studio"
+version = "0.6.0"
+description = "PDF Studio — 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기 (데스크톱)"
+authors = ["PDF Studio"]
+license = "UNLICENSED"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[lib]
+# main.rs는 얇은 진입점이고 실제 앱은 라이브러리에 둔다 (통합 테스트·향후 모바일 진입점 공용)
+name = "pdf_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-dialog = "2.9.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2"
+base64 = "0.22"
+percent-encoding = "2"
+# 네이티브 HTTP: 응답 본문을 조각 단위(chunk())로 읽어 즉시 웹뷰로 넘긴다 (버퍼링 없음)
+# 압축 해제 기능은 켜지 않는다 → Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "charset", "system-proxy"] }
+tokio = { version = "1.54", features = ["sync", "time", "macros", "rt", "fs", "io-util"] }
+url = "2"
+dunce = "1"
+
+[target.'cfg(windows)'.dependencies]
+# 닫기 확인 대화상자의 사용자 지정 버튼 문구("저장하지 않고 닫기")는 rfd의 TaskDialog 경로에서만 표시된다
+# (기본 MessageBox 경로는 확인/취소로 대체). tauri-build 기본 매니페스트가 Common-Controls v6을 이미 포함하므로
+# 대화상자 플러그인이 쓰는 rfd에 해당 기능만 켠다 (Cargo feature 통합).
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
+
+[dev-dependencies]
+tokio = { version = "1.54", features = ["sync", "time", "macros", "rt", "rt-multi-thread", "net", "io-util", "fs"] }
+tempfile = "3"
+
+[profile.release]
+# 설치 파일 크기와 시작 시간을 줄인다 (패닉 시 언와인드 대신 즉시 종료 — 웹뷰 상태는 자동 복구가 담당)
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

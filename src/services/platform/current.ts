@@ -9,10 +9,11 @@ import { WebStorageAdapter } from './web/WebStorageAdapter';
 
 let current: Platform | null = null;
 
-export function createPlatform(): Platform {
+/** 웹: File System Access·fetch(+개발 서버 프록시) / 데스크톱: Rust 명령 (동적 import로 웹 번들과 분리) */
+export async function createPlatform(): Promise<Platform> {
   if (detectPlatformKind() === 'tauri') {
-    // Phase 6에서 services/platform/tauri/* 구현으로 교체한다. 그 전까지는 웹 구현으로 동작.
-    console.warn('[platform] Tauri 어댑터는 Phase 6에서 제공됩니다. 웹 어댑터로 동작합니다.');
+    const { createTauriPlatform } = await import('./tauri');
+    return createTauriPlatform();
   }
   return { kind: 'web', storage: new WebStorageAdapter(), network: new WebNetworkAdapter() };
 }

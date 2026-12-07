@@ -1,7 +1,7 @@
 /**
  * 외부 네트워크 요청 추상화.
  *  - 웹:   fetch + Vite 개발 서버 미들웨어(/api/proxy-pdf, /api/proxy)로 CORS 우회
- *  - Tauri: @tauri-apps/plugin-http (네이티브 HTTP, CORS 없음) (Phase 6)
+ *  - Tauri: Rust(reqwest) 명령 http_fetch — CORS 없음, Channel 스트리밍 (tauri/TauriNetworkAdapter)
  */
 import type { NetworkErrorKind } from '../../types/errors';
 

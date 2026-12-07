@@ -30,11 +30,10 @@ async function fetchWithProgress(url: string, expectedBytes: number, onChunk: (b
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new OcrRuntimeError('model_missing', `${MISSING_HINT}\n(${url} 요청 실패)`);
   }
-  // 개발 서버는 없는 파일에 index.html(200)을 돌려준다 → content-type으로 판별
-  if (response.status === 404 || (response.headers.get('content-type') ?? '').includes('text/html')) {
-    throw new OcrRuntimeError('model_missing', MISSING_HINT);
-  }
+  if (response.status === 404) throw new OcrRuntimeError('model_missing', MISSING_HINT);
   if (!response.ok || !response.body) throw new OcrRuntimeError('model_missing', `모델을 받지 못했습니다 (HTTP ${response.status}).`);
+  // 개발 서버·Tauri는 없는 파일에 index.html(200)을 돌려준다. 그런데 Tauri는 모르는 확장자(.onnx)를
+  // 있는 파일이어도 text/html로 보내므로 content-type으로는 판별할 수 없다 → 받은 내용이 HTML인지로 판별 (아래)
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
@@ -49,16 +48,23 @@ async function fetchWithProgress(url: string, expectedBytes: number, onChunk: (b
   } finally {
     reader.releaseLock();
   }
-  if (received !== expectedBytes) {
-    throw new OcrRuntimeError('model_missing', `모델 파일 크기가 예상과 다릅니다 (${received} ≠ ${expectedBytes}). \`npm run fetch-assets -- --force\`로 다시 받으세요.`);
-  }
   const out = new Uint8Array(received);
   let offset = 0;
   for (const chunk of chunks) {
     out.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  if (received !== expectedBytes) {
+    if (looksLikeHtml(out)) throw new OcrRuntimeError('model_missing', MISSING_HINT);
+    throw new OcrRuntimeError('model_missing', `모델 파일 크기가 예상과 다릅니다 (${received} ≠ ${expectedBytes}). \`npm run fetch-assets -- --force\`로 다시 받으세요.`);
+  }
   return out.buffer;
+}
+
+/** 없는 파일 대신 온 index.html인지 (ONNX·사전 파일은 '<'로 시작하지 않는다) */
+export function looksLikeHtml(bytes: Uint8Array): boolean {
+  const head = new TextDecoder('utf-8').decode(bytes.subarray(0, 256)).replace(/^﻿/, '').trimStart().toLowerCase();
+  return head.startsWith('<!doctype html') || head.startsWith('<html');
 }
 
 async function loadModels(onProgress: (loaded: number, total: number) => void, signal: AbortSignal | undefined): Promise<OcrModelPayload> {

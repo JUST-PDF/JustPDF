@@ -11,6 +11,7 @@ import { printTab } from '../services/print/printDocument';
 import { toAppError } from '../services/errors/toAppError';
 import { getPlatform } from '../services/platform/current';
 import { IMAGE_FILTER, PDF_FILTER, PNG_FILTER } from '../services/platform/StorageAdapter';
+import type { OpenedFile } from '../services/platform/StorageAdapter';
 import { insertImageIntoActivePage } from '../services/images/insertImage';
 import { captureRegion } from '../services/snapshot/captureSnapshot';
 import { flushEditing } from '../services/annotations/editing';
@@ -64,23 +65,25 @@ export function openUrl(url: string): void {
   openPdfUrl(url);
 }
 
+/**
+ * 끌어다 놓은(또는 실행 인자로 받은) 파일 처리: PDF는 새 탭(이미 열린 파일이면 그 탭으로),
+ * 이미지는 열린 문서의 현재 페이지에 삽입
+ */
+export function handleOpenedFiles(files: readonly OpenedFile[]): void {
+  const pdfs = files.filter((f) => f.mime === 'application/pdf' || /\.pdf$/i.test(f.name) || hasPdfSignature(f.bytes));
+  const images = files.filter((f) => !pdfs.includes(f) && f.mime.startsWith('image/'));
+  for (const file of pdfs) openPdfFile(file);
+  for (const image of images) void insertImageIntoActivePage(new Blob([toArrayBufferView(image.bytes)], { type: image.mime }), 'file');
+  if (pdfs.length + images.length < files.length) {
+    useUiStore.getState().pushToast({ level: 'warning', message: 'PDF·이미지가 아닌 파일은 건너뛰었습니다.' });
+  }
+}
+
 /** 드롭 처리: DataTransfer는 이벤트 동안만 유효하므로 동기적으로 읽기를 시작한다 */
 export function handleDrop(dataTransfer: DataTransfer): void {
   const hasFiles = Array.from(dataTransfer.items).some((item) => item.kind === 'file');
   if (hasFiles) {
-    getPlatform()
-      .storage.readDropped(dataTransfer)
-      .then((files) => {
-        const pdfs = files.filter((f) => f.mime === 'application/pdf' || /\.pdf$/i.test(f.name) || hasPdfSignature(f.bytes));
-        const images = files.filter((f) => !pdfs.includes(f) && f.mime.startsWith('image/'));
-        for (const file of pdfs) openPdfFile(file);
-        // 열린 문서 위에 이미지를 끌어다 놓으면 현재 페이지에 삽입
-        for (const image of images) void insertImageIntoActivePage(new Blob([toArrayBufferView(image.bytes)], { type: image.mime }), 'file');
-        if (pdfs.length + images.length < files.length) {
-          useUiStore.getState().pushToast({ level: 'warning', message: 'PDF·이미지가 아닌 파일은 건너뛰었습니다.' });
-        }
-      })
-      .catch(notifyError);
+    getPlatform().storage.readDropped(dataTransfer).then(handleOpenedFiles).catch(notifyError);
     return;
   }
   const uriList = dataTransfer.getData('text/uri-list');

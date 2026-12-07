@@ -25,7 +25,7 @@ export const PRINT_DPI = 200;
 const CONTAINER_ID = 'pdfstudio-print';
 const STYLE_ID = 'pdfstudio-print-style';
 
-interface PrintablePage {
+export interface PrintablePage {
   readonly url: string;
   /** 표시 방향(회전 반영) 크기, pt */
   readonly widthPt: number;
@@ -41,16 +41,24 @@ function notifyError(error: unknown): void {
 }
 
 export async function printTab(tabId: TabId): Promise<void> {
+  const prepared = await preparePrintPages(tabId);
+  if (prepared) await showPrintDialog(prepared.pages, prepared.title);
+}
+
+/**
+ * 인쇄할 최종 페이지 이미지 만들기. 오류·Leak Guard는 여기서 안내하고 null.
+ * (데스크톱 E2E는 이것과 mountPrintView로 인쇄 화면을 만든 뒤 DevTools printToPDF로 머리글/바닥글이 없는지 확인한다)
+ */
+export async function preparePrintPages(tabId: TabId): Promise<{ pages: PrintablePage[]; title: string } | null> {
   // 열려 있는 텍스트 편집기를 먼저 확정해야 인쇄본에 들어간다
   flushEditing();
   const tab = useDocumentsStore.getState().tabs[tabId];
-  if (!tab || tab.status.kind !== 'ready') return;
+  if (!tab || tab.status.kind !== 'ready') return null;
   // 지난 인쇄가 afterprint 없이 끝났다면 (일부 브라우저) 여기서 정리
   cleanupPrevious?.();
 
-  let pages: PrintablePage[] = [];
   try {
-    pages = await runTask('인쇄 준비', async ({ signal, report }) => {
+    const pages = await runTask('인쇄 준비', async ({ signal, report }) => {
       let opened: { doc: PDFDocumentProxy; dispose: () => Promise<void> } | null = null;
       const [primary] = Object.keys(tab.model.sources) as SourceId[];
       const registered = isPristine(tab) && primary ? documentRegistry.getDocument(primary) : undefined;
@@ -81,20 +89,37 @@ export async function printTab(tabId: TabId): Promise<void> {
         await opened.dispose();
       }
     });
+    return { pages, title: tab.title };
   } catch (error) {
     if (error instanceof LeakGuardError) {
       useUiStore.getState().openDialog({ id: 'leakGuard', tabId, then: { kind: 'print' }, occurrences: error.occurrences });
-      return;
+      return null;
     }
     notifyError(error);
-    return;
+    return null;
   }
-
-  await showPrintDialog(pages, tab.title);
 }
 
 /** 인쇄 컨테이너를 만들고 이미지를 모두 디코드한 뒤 브라우저 인쇄 창을 연다 */
 async function showPrintDialog(pages: readonly PrintablePage[], title: string): Promise<void> {
+  let cleanup: () => void;
+  try {
+    cleanup = await mountPrintView(pages, title);
+  } catch (error) {
+    notifyError(error);
+    return;
+  }
+  window.addEventListener('afterprint', cleanup, { once: true });
+  window.print();
+  // Chrome·Firefox·WebView2는 print()가 창을 닫을 때까지 멈추고 afterprint를 보낸다.
+  // 그렇지 않은 환경은 afterprint 때 정리하고, 그마저 없으면 다음 인쇄 때 정리한다 (cleanupPrevious).
+}
+
+/**
+ * 인쇄 전용 화면 붙이기 → 정리 함수. 쪽마다 용지 크기 @page { margin: 0 } —
+ * 여백이 없으므로 브라우저(WebView2 포함)가 날짜·주소·쪽 번호 머리글/바닥글을 넣을 자리가 없다.
+ */
+export async function mountPrintView(pages: readonly PrintablePage[], title: string): Promise<() => void> {
   const container = document.createElement('div');
   container.id = CONTAINER_ID;
   container.setAttribute('aria-hidden', 'true');
@@ -138,16 +163,12 @@ async function showPrintDialog(pages: readonly PrintablePage[], title: string): 
     await Promise.all(images.map((img) => img.decode()));
   } catch (error) {
     cleanup();
-    notifyError(error);
-    return;
+    throw error;
   }
   document.body.setAttribute('data-printing', '');
-  // 인쇄 창의 기본 파일 이름(PDF로 저장)·머리글에 문서 이름이 쓰이도록
+  // 인쇄 창의 기본 파일 이름(PDF로 저장)에 문서 이름이 쓰이도록
   document.title = title.replace(/\.pdf$/i, '');
-  window.addEventListener('afterprint', cleanup);
-  window.print();
-  // Chrome·Firefox는 print()가 창을 닫을 때까지 멈추고 afterprint를 보낸다.
-  // 그렇지 않은 환경은 afterprint 때 정리하고, 그마저 없으면 다음 인쇄 때 정리한다 (cleanupPrevious).
+  return cleanup;
 }
 
 /** 같은 크기의 페이지끼리 같은 @page 이름 — 가로·세로가 섞인 문서도 쪽마다 용지 방향이 맞게 (named pages) */

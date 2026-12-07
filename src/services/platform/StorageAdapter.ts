@@ -1,7 +1,7 @@
 /**
  * 파일 입출력 추상화.
  *  - 웹:   File System Access API(Chromium) → 미지원 시 <input type=file> / <a download> 폴백
- *  - Tauri: @tauri-apps/plugin-dialog + @tauri-apps/plugin-fs (Phase 6)
+ *  - Tauri: Rust 명령(대화상자·허용 경로 읽기/원자적 쓰기) — 경로를 기억해 Ctrl+S 덮어쓰기 (tauri/TauriStorageAdapter)
  *
  * UI·스토어는 이 인터페이스에만 의존하고, 구현체는 앱 시작 시 PlatformProvider에서 주입한다.
  */

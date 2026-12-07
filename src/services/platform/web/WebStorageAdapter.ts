@@ -4,6 +4,7 @@
  *  - 그 외: <input type=file> 열기 + <a download> 저장 폴백
  */
 import { toArrayBufferView } from '../../../lib/bytes';
+import { guessMime } from '../../../lib/mime';
 import type {
   FileHandleRef,
   FileTypeFilter,
@@ -21,18 +22,6 @@ function isAbortError(error: unknown): boolean {
 
 function toPickerTypes(filters: readonly FileTypeFilter[]): FilePickerAcceptType[] {
   return filters.map((f) => ({ description: f.description, accept: { [f.mime]: [...f.extensions] } }));
-}
-
-function guessMime(name: string): string {
-  const ext = name.toLowerCase().split('.').pop() ?? '';
-  const map: Record<string, string> = {
-    pdf: 'application/pdf',
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    webp: 'image/webp',
-  };
-  return map[ext] ?? 'application/octet-stream';
 }
 
 async function fromFile(file: File, ref: FileHandleRef): Promise<OpenedFile> {

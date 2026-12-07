@@ -12,7 +12,10 @@ import { getPlatform } from '../services/platform/current';
 import { IMAGE_FILTER, PDF_FILTER, PNG_FILTER } from '../services/platform/StorageAdapter';
 import { insertImageIntoActivePage } from '../services/images/insertImage';
 import { captureRegion } from '../services/snapshot/captureSnapshot';
+import { flushEditing } from '../services/annotations/editing';
+import { duplicateSelectedAnnotations } from '../services/annotations/objectClipboard';
 import { annotationActions } from '../store/documents/annotationActions';
+import { useEditingStore } from '../store/editing';
 import { pageActions, targetPageIds } from '../store/documents/pageActions';
 import { cancelSearch, stepSearch } from '../services/search/searchController';
 import type { DocTab, ThemeId, ToolId } from '../store/contracts';
@@ -84,6 +87,8 @@ export function handleDrop(dataTransfer: DataTransfer): void {
 }
 
 export function saveActive(saveAs = false): void {
+  // 열려 있는 텍스트 편집기를 먼저 확정해야 저장본에 들어간다
+  flushEditing();
   const tab = getActiveTab();
   if (tab) void saveTab(tab.id, { saveAs });
 }
@@ -163,8 +168,32 @@ export const lastPage = () => withReadyTab((tab) => goToPage(tab.model.pages.len
 
 /* ── 도구·테마·검색 ─────────────────────────────────────────────── */
 
-export function setTool(tool: ToolId): void {
+export function setTool(tool: ToolId, toggle = false): void {
+  // 리본에서 이미 켜진 도구를 다시 누르면 선택 도구로
+  if (toggle && useUiStore.getState().activeTool === tool && tool !== 'select') {
+    if (tool === 'signature') useEditingStore.getState().setPendingSignature(null);
+    useUiStore.getState().setTool('select');
+    return;
+  }
   useUiStore.getState().setTool(tool);
+  // 서명 도구: 고른 서명이 없으면 보관함부터
+  if (tool === 'signature' && !useEditingStore.getState().pendingSignature && getActiveTab()?.status.kind === 'ready') {
+    useUiStore.getState().openDialog({ id: 'signatureVault' });
+  }
+}
+
+/** 보호 > 전자서명/도장: 보관함을 열어 고르거나 새로 만든다 */
+export function activateSignatureTool(mode: 'sign' | 'stamp'): void {
+  withReadyTab(() => useUiStore.getState().openDialog({ id: 'signatureVault', mode: mode === 'stamp' ? 'stamp' : 'vault' }));
+}
+
+export const showMetadataDialog = () => withReadyTabId(() => useUiStore.getState().openDialog({ id: 'metadata' }));
+
+/** Ctrl+D: 선택한 객체 복제 */
+export function duplicateSelection(): void {
+  withReadyTab((tab) => {
+    if (!useUiStore.getState().organizeGridOpen) duplicateSelectedAnnotations(tab.id);
+  });
 }
 
 const THEME_ORDER: readonly ThemeId[] = ['light', 'dark', 'sepia'];
@@ -262,6 +291,7 @@ export function deleteSelection(): void {
     if (tab.selection.pageIds.length > 0) deleteSelectedPages();
     return;
   }
+  if (useEditingStore.getState().editing) return;
   if (tab.selection.annotationIds.length > 0) annotationActions.remove(tab.id, tab.selection.annotationIds);
 }
 
@@ -277,6 +307,7 @@ export function escapeAction(): boolean {
     return true;
   }
   if (ui.activeTool !== 'select') {
+    if (ui.activeTool === 'signature') useEditingStore.getState().setPendingSignature(null);
     ui.setTool('select');
     return true;
   }

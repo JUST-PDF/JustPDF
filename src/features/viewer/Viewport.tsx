@@ -13,12 +13,14 @@ import { firstPage, lastPage, stepPage } from '../../app/commands';
 import { useDevicePixelRatio } from '../../app/useAppGuards';
 import { registerViewer } from '../../app/viewerRegistry';
 import { cn } from '../../lib/cn';
+import { isTextEditingElement } from '../../lib/dom/editable';
 import {
   clampZoom,
   createViewTransform,
   pdfRectToViewport,
   pdfToViewport,
   sumRotation,
+  viewportRectToPdf,
   viewportToPdf,
 } from '../../lib/coords/viewport';
 import type { ViewTransform } from '../../lib/coords/viewport';
@@ -34,7 +36,7 @@ import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import type { PageId } from '../../types/brand';
 import type { PdfPoint, PdfRect } from '../../types/geometry';
-import { viewportPoint } from '../../types/geometry';
+import { viewportPoint, viewportRect } from '../../types/geometry';
 import type { PageDecorations } from './DecorationLayer';
 import type { PageObservers } from './pageObservers';
 import { createPageObservers } from './pageObservers';
@@ -349,6 +351,26 @@ export function Viewport({ tab }: { tab: DocTab }) {
           const anchor = anchorAt(l, t, scrollRef.current, el.clientWidth / 2, el.clientHeight / 2);
           return anchor ? { index: anchor.index, point: anchor.pdf } : null;
         },
+        clientRectsToPdf: (rects) => {
+          const el = containerRef.current;
+          if (!el) return [];
+          const { layout: l, transforms: t, pageInfos: infos } = latest.current;
+          const box = el.getBoundingClientRect();
+          const byPage = new Map<PageId, PdfRect[]>();
+          for (const r of rects) {
+            if (r.width < 0.5 || r.height < 0.5) continue;
+            const x = r.left - box.left + el.scrollLeft;
+            const y = r.top - box.top + el.scrollTop;
+            const placed = pageAtPoint(l, x + r.width / 2, y + r.height / 2);
+            const vt = placed ? t[placed.index] : undefined;
+            const id = placed ? infos[placed.index]?.page.id : undefined;
+            if (!placed || !vt || !id) continue;
+            const pdf = viewportRectToPdf(vt, viewportRect(x - placed.left, y - placed.top, r.width, r.height));
+            byPage.set(id, [...(byPage.get(id) ?? []), pdf]);
+          }
+          return [...byPage].map(([pageId, list]) => ({ pageId, rects: list }));
+        },
+        pageCanvas: (pageId) => containerRef.current?.querySelector<HTMLCanvasElement>(`.pdf-page[data-page-id="${pageId}"] canvas`) ?? null,
       }),
     [goToIndex, revealNow, setView, tabId],
   );
@@ -425,7 +447,8 @@ export function Viewport({ tab }: { tab: DocTab }) {
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget && (event.target as HTMLElement).isContentEditable) return;
+    // 인라인 편집기·속성 바 입력란의 키는 페이지 이동·객체 이동으로 쓰지 않는다
+    if (event.target !== event.currentTarget && (isTextEditingElement(event.target as HTMLElement) || (event.target as HTMLElement).tagName === 'SELECT')) return;
     if (event.code === 'Space' && !event.repeat && tool !== 'hand') {
       event.preventDefault();
       setSpaceHeld(true);

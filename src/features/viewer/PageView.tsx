@@ -18,6 +18,9 @@ import type { AnnotationId, PageId, TabId } from '../../types/brand';
 import type { PageContent } from '../../types/document';
 import type { PageGeometry, Rotation } from '../../types/geometry';
 import { AnnotationLayer } from '../annotations/AnnotationLayer';
+import { CREATION_TOOLS, CreationLayer } from '../annotations/CreationLayer';
+import { EditingOverlay, NotePopup } from '../annotations/EditingOverlay';
+import { useEditingStore } from '../../store/editing';
 import type { PageDecorations } from './DecorationLayer';
 import { DecorationLayer } from './DecorationLayer';
 import type { PageObservers, Visibility } from './pageObservers';
@@ -177,6 +180,17 @@ export const PageView = memo(function PageView({
     };
   }, [sourceId, pageIndex, renderedKey, active]);
 
+  // 이 페이지에서 열린 인라인 편집기 (기존 객체를 편집 중이면 원래 그림은 숨기고 편집기만)
+  const editing = useEditingStore((st) => (st.editing && st.editing.tabId === tabId && st.editing.draft.pageId === pageId ? st.editing : null));
+  const hiddenId = editing && !editing.isNew ? editing.draft.id : null;
+  const openNotes = useMemo(
+    () =>
+      annotations.filter(
+        (a) => a.type === 'note' && a.id !== hiddenId && (!a.collapsed || (selectedAnnotationIds.length === 1 && selectedAnnotationIds[0] === a.id)),
+      ),
+    [annotations, selectedAnnotationIds, hiddenId],
+  );
+
   const highlights = useMemo(
     () =>
       hits.flatMap((hit, hitIndex) =>
@@ -189,11 +203,25 @@ export const PageView = memo(function PageView({
     [hits, activeHit, transform],
   );
 
+  const maskHandles = tool === 'editText';
+  const annotationLayer = (annotations.length > 0 || selectedAnnotationIds.length > 0) && (
+    <AnnotationLayer
+      tabId={tabId}
+      transform={transform}
+      annotations={annotations}
+      selectedIds={selectedAnnotationIds}
+      interactive={tool === 'select'}
+      maskHandles={maskHandles}
+      hiddenId={hiddenId}
+    />
+  );
+
   return (
     <div
       ref={rootRef}
       className="pdf-page absolute"
       data-page-number={index + 1}
+      data-page-id={pageId}
       style={{ top: placed.top, left: placed.left, width: placed.width, height: placed.height }}
     >
       <div ref={hostRef} className="pdf-canvas-host absolute inset-0 overflow-hidden" />
@@ -209,15 +237,14 @@ export const PageView = memo(function PageView({
         </div>
       )}
       {content.kind === 'pdf' && <div ref={textRef} className="textLayer" />}
-      {(annotations.length > 0 || selectedAnnotationIds.length > 0) && (
-        <AnnotationLayer
-          tabId={tabId}
-          transform={transform}
-          annotations={annotations}
-          selectedIds={selectedAnnotationIds}
-          interactive={tool === 'select'}
-        />
+      {!maskHandles && annotationLayer}
+      {CREATION_TOOLS.has(tool) && (
+        <CreationLayer tabId={tabId} pageId={pageId} transform={transform} tool={tool} documentRotation={documentRotation} />
       )}
+      {/* 본문 수정 도구: 덮개 핸들이 생성 레이어보다 위에 있어야 잡힌다 (본체는 클릭 통과) */}
+      {maskHandles && annotationLayer}
+      {openNotes.map((note) => note.type === 'note' && <NotePopup key={note.id} tabId={tabId} note={note} transform={transform} />)}
+      {editing && <EditingOverlay state={editing} transform={transform} />}
       {decorations && active && (
         <DecorationLayer transform={transform} geometry={geometry} documentRotation={documentRotation} decorations={decorations} />
       )}

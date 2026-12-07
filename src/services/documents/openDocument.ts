@@ -22,6 +22,7 @@ import { requestPassword } from '../pdf/passwordBroker';
 import { loadPdf } from '../pdf/pdfjs';
 import { getPlatform } from '../platform/current';
 import type { OpenedFile } from '../platform/StorageAdapter';
+import { rememberSource } from '../persistence';
 
 /** 처음에 즉시 읽는 페이지 수. 나머지는 백그라운드에서 배치로 읽는다 */
 const INITIAL_GEOMETRY_PAGES = 20;
@@ -128,7 +129,14 @@ export interface LoadedSource {
  * PDF 바이트를 pdf.js로 열어 레지스트리에 등록하고, 탭의 페이지 기하를 채운다.
  * (모델에는 넣지 않음 — 호출자가 initializeModel 또는 병합 커밋으로 반영)
  */
-export async function loadSourceForTab(tabId: TabId, input: LoadInput): Promise<LoadedSource | null> {
+export interface LoadSourceOptions {
+  /** 복구 시 모델이 참조하는 기존 SourceId 재사용 */
+  readonly sourceId?: SourceId;
+  /** 자동 복구용으로 원본을 IndexedDB에 기억 (기본 true, 복구 중에는 이미 있으므로 false) */
+  readonly remember?: boolean;
+}
+
+export async function loadSourceForTab(tabId: TabId, input: LoadInput, options: LoadSourceOptions = {}): Promise<LoadedSource | null> {
   if (!hasPdfSignature(input.bytes)) {
     throw new AppErrorException(makeAppError('not_pdf', { detail: `${input.name} (${formatBytes(input.bytes.length)})` }));
   }
@@ -140,8 +148,10 @@ export async function loadSourceForTab(tabId: TabId, input: LoadInput): Promise<
     await loaded.task.destroy();
     return null;
   }
-  const id = newId.source();
+  const id = options.sourceId ?? newId.source();
   documentRegistry.register(id, loaded.task, loaded.doc, input.bytes);
+  // 원본 바이너리는 문서를 열 때 한 번만 IndexedDB에 저장 (자동 저장은 이후 JSON만)
+  if (options.remember !== false) rememberSource(sha256, input.bytes, input.name);
   const owned = tabSources.get(tabId) ?? new Set<SourceId>();
   owned.add(id);
   tabSources.set(tabId, owned);
@@ -180,7 +190,7 @@ async function loadIntoTab(tabId: TabId, input: LoadInput): Promise<void> {
     const loaded = await loadSourceForTab(tabId, input);
     if (!loaded || !tabExists(tabId)) return;
     const model = createModelFromSource(loaded.source, loaded.metadata);
-    store.initializeModel(tabId, model);
+    store.initializeModel(tabId, model, { pristineBase: true });
     store.setView(tabId, { currentPageId: model.pages[0]?.id ?? null });
     store.setTabStatus(tabId, { kind: 'ready' });
     retriers.delete(tabId);
@@ -203,7 +213,7 @@ export function openGeneratedPdf(bytes: Uint8Array, name: string): TabId {
   const title = ensurePdfExtension(name);
   const tabId = useDocumentsStore.getState().openTab({ title, saveTarget: null, model: createEmptyModel() });
   void loadIntoTab(tabId, { name: title, bytes, origin: { kind: 'generated' } }).then(() => {
-    // 새로 만든 문서는 아직 저장되지 않았음을 표시 (version ≠ savedVersion)
+    // 새로 만든 문서는 아직 저장되지 않았음을 표시
     const tab = useDocumentsStore.getState().tabs[tabId];
     if (tab?.status.kind === 'ready') useDocumentsStore.getState().markUnsaved(tabId);
   });

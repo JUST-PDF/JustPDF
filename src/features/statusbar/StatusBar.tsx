@@ -4,9 +4,34 @@ import { useShallow } from 'zustand/react/shallow';
 import { firstPage, fitPage, fitWidth, goToPage, lastPage, setLayout, stepPage, zoomIn, zoomOut } from '../../app/commands';
 import { IconButton } from '../../components/ui/buttons';
 import { currentPageIndex } from '../../store/documents/selectors';
+import type { ToolId } from '../../store/contracts';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import { ZoomSelect } from '../ribbon/ZoomSelect';
+
+const SELECT_HINT = '선택 도구 — 텍스트를 드래그해 복사(Ctrl+C) · 객체 클릭으로 선택 · Space를 누른 채 드래그하면 이동';
+const MARKUP_HINT = '텍스트를 드래그하면 바로 적용 · Esc 선택 도구';
+
+/** 도구별 상태 표시줄 안내 */
+const TOOL_HINTS: Partial<Record<ToolId, string>> = {
+  hand: '손 도구 — 드래그하여 이동',
+  snapshot: '스냅샷 — 영역을 드래그해 이미지로 복사',
+  editText: '본문 수정 — 고칠 문구를 클릭 · Enter 확정 · Esc 취소 · 선택한 수정본은 덮개 핸들로 크기 조정',
+  addText: '텍스트 박스 — 클릭하거나 드래그해 상자 만들기 · Ctrl+Enter 확정',
+  addLink: '링크 — 링크 영역을 드래그',
+  highlight: `형광펜 — ${MARKUP_HINT}`,
+  underline: `밑줄 — ${MARKUP_HINT}`,
+  strikeout: `취소선 — ${MARKUP_HINT}`,
+  pen: '펜 — 드래그해 그리기 · Shift+E 지우개 · Esc 선택 도구',
+  eraser: '지우개 — 펜 획 위를 드래그 · Esc 선택 도구',
+  rect: '사각형 — 드래그 · Shift 정사각형',
+  ellipse: '원 — 드래그 · Shift 정원',
+  line: '직선 — 드래그 · Shift 45° 단위',
+  arrow: '화살표 — 드래그 · Shift 45° 단위',
+  note: '메모 — 붙일 위치를 클릭 · Ctrl+Enter 저장',
+  signature: '서명 — 놓을 위치를 클릭 · Esc 취소',
+  redact: '영구 마스킹 표시 — 가릴 영역을 드래그 (실제 제거·저장은 Phase 4)',
+};
 
 export function StatusBar() {
   const info = useDocumentsStore(
@@ -59,9 +84,7 @@ export function StatusBar() {
         <IconButton icon={ChevronsRight} label="마지막 페이지" shortcut="End" disabled={disabled || info.current >= info.total - 1} onClick={lastPage} />
       </div>
 
-      <div className="hidden truncate md:block">
-        {tool === 'hand' ? '손 도구 — 드래그하여 이동' : '선택 도구 — 텍스트를 드래그해 복사(Ctrl+C) · Space를 누른 채 드래그하면 이동'}
-      </div>
+      <div className="hidden truncate md:block">{TOOL_HINTS[tool] ?? SELECT_HINT}</div>
 
       <div className="flex items-center gap-0.5">
         <IconButton icon={ScrollText} label="연속 보기" active={info.layout === 'continuous'} disabled={disabled} onClick={() => setLayout('continuous')} />

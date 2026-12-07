@@ -10,6 +10,7 @@ import {
   actualSize,
   closeActiveTab,
   deleteSelection,
+  duplicateSelection,
   escapeAction,
   findNext,
   findPrevious,
@@ -58,8 +59,20 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   ...Object.fromEntries(
     Array.from({ length: 9 }, (_, i) => [`alt+${i + 1}`, { run: () => activateTabByOrder(i === 8 ? -1 : i) }]),
   ),
+  'mod+d': { run: duplicateSelection },
   v: { run: () => setTool('select') },
   h: { run: () => setTool('hand') },
+  // Phase 3 편집·주석 도구
+  e: { run: () => setTool('editText') },
+  t: { run: () => setTool('addText') },
+  p: { run: () => setTool('pen') },
+  'shift+e': { run: () => setTool('eraser') },
+  r: { run: () => setTool('rect') },
+  o: { run: () => setTool('ellipse') },
+  l: { run: () => setTool('line') },
+  a: { run: () => setTool('arrow') },
+  n: { run: () => setTool('note') },
+  k: { run: () => setTool('highlight') },
   delete: { run: deleteSelection },
   backspace: { run: deleteSelection },
   // 입력란의 Esc는 각 입력란(검색창·대화상자)이 직접 처리

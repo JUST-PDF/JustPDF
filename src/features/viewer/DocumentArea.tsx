@@ -1,5 +1,5 @@
 import { FileText, FolderOpen, Globe, History, RefreshCw, TriangleAlert, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { closeTabById, openFilesFromDisk, openUrl, showOpenUrlDialog } from '../../app/commands';
 import { TextButton } from '../../components/ui/buttons';
 import { ProgressBar } from '../../components/ui/ProgressBar';
@@ -8,6 +8,8 @@ import type { DocTab } from '../../store/contracts';
 import { useActiveTab } from '../../store/documents/selectors';
 import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
+import { PropertyBar } from '../annotations/PropertyBar';
+import { TextSelectionMenu } from '../annotations/TextSelectionMenu';
 import { PageGrid } from '../organize/PageGrid';
 import { SearchBar } from './SearchBar';
 import { SnapshotMenu } from './SnapshotMenu';
@@ -110,6 +112,19 @@ function ErrorView({ tab }: { tab: DocTab }) {
   );
 }
 
+function ReadyView({ tab }: { tab: DocTab }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={hostRef} className="relative h-full">
+      <Viewport tab={tab} />
+      <SearchBar tabId={tab.id} pages={tab.model.pages} />
+      <SnapshotMenu tabId={tab.id} />
+      <PropertyBar tabId={tab.id} />
+      <TextSelectionMenu tabId={tab.id} hostRef={hostRef} />
+    </div>
+  );
+}
+
 export function DocumentArea() {
   const tab = useActiveTab();
   const organizeGridOpen = useUiStore((s) => s.organizeGridOpen);
@@ -121,12 +136,7 @@ export function DocumentArea() {
       return <ErrorView tab={tab} />;
     case 'ready':
       if (organizeGridOpen) return <PageGrid key={tab.id} tab={tab} />;
-      return (
-        <>
-          <Viewport key={tab.id} tab={tab} />
-          <SearchBar tabId={tab.id} pages={tab.model.pages} />
-          <SnapshotMenu tabId={tab.id} />
-        </>
-      );
+      // 탭마다 뷰어 상태(스크롤·선택 메뉴)를 새로 시작
+      return <ReadyView key={tab.id} tab={tab} />;
   }
 }

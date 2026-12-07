@@ -19,6 +19,8 @@ export interface TextItemLike {
   /** 폰트 ascent/descent 비율 (모르면 0.8 / 0.2) */
   readonly ascent?: number;
   readonly descent?: number;
+  /** pdf.js 폰트 이름 (굵기 추정용) */
+  readonly fontName?: string;
 }
 
 export interface TextSegment {

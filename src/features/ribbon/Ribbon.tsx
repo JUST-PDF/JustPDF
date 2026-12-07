@@ -127,6 +127,7 @@ export function Ribbon() {
   const ribbonTab = useUiStore((s) => s.ribbonTab);
   const setRibbonTab = useUiStore((s) => s.setRibbonTab);
   const organizeGridOpen = useUiStore((s) => s.organizeGridOpen);
+  const activeTool = useUiStore((s) => s.activeTool);
   const documentReady = useDocumentsStore((s) => (s.activeTabId ? s.tabs[s.activeTabId]?.status.kind === 'ready' : false));
 
   return (
@@ -161,7 +162,7 @@ export function Ribbon() {
                   label={item.label}
                   {...(item.phase !== undefined ? { phase: item.phase } : {})}
                   {...(item.shortcut ? { shortcut: item.shortcut } : {})}
-                  active={item.activeWhen === 'organizeGrid' && organizeGridOpen}
+                  active={item.activeWhen === 'organizeGrid' ? organizeGridOpen : item.activeWhen !== undefined && item.activeWhen === activeTool}
                   disabled={item.phase === undefined && item.needsDocument !== false && !documentReady}
                   onClick={() => (item.phase !== undefined ? notImplemented(item.label, item.phase) : item.run?.())}
                 />

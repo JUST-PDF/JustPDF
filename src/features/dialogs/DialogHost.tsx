@@ -2,9 +2,11 @@ import { useActiveTab } from '../../store/documents/selectors';
 import { useUiStore } from '../../store/ui';
 import { ImagesToPdfDialog, PdfToImagesDialog } from './ConvertDialogs';
 import { HeaderFooterDialog, WatermarkDialog } from './DecorationDialogs';
+import { LinkDialog, MetadataDialog, RecoveryDialog } from './DocumentDialogs';
 import { OpenUrlDialog } from './OpenUrlDialog';
 import { MergeDialog, SplitDialog } from './OrganizeDialogs';
 import { PasswordDialog } from './PasswordDialog';
+import { SignatureVaultDialog } from './SignatureVaultDialog';
 import { TaskProgressDialog } from './TaskProgressDialog';
 
 /** UI 스토어의 dialog 상태에 따라 대화상자를 하나만 띄운다 (+ 작업 진행 대화상자) */
@@ -38,6 +40,18 @@ export function DialogHost() {
       break;
     case 'pdfToImages':
       content = readyTab && <PdfToImagesDialog tab={readyTab} />;
+      break;
+    case 'signatureVault':
+      content = <SignatureVaultDialog initialMode={dialog.mode ?? 'vault'} />;
+      break;
+    case 'link':
+      content = readyTab && <LinkDialog key={dialog.annotationId ?? 'none'} tab={readyTab} annotationId={dialog.annotationId} />;
+      break;
+    case 'metadata':
+      content = readyTab && <MetadataDialog tab={readyTab} />;
+      break;
+    case 'recovery':
+      content = <RecoveryDialog sessionIds={dialog.sessionIds} />;
       break;
     default:
       // 나머지 대화상자는 이후 Phase에서 추가

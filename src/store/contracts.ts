@@ -14,7 +14,7 @@
  *  → services/pdf/DocumentRegistry (sourceId → PDFDocumentProxy), services/persistence/AssetStore (assetId → Blob)
  */
 import type { Draft, Patch } from 'immer';
-import type { Annotation, NewAnnotation } from '../types/annotations';
+import type { Annotation, NewAnnotation, NoteAnnotation, SmartTextEditAnnotation, TextBoxAnnotation } from '../types/annotations';
 import type { AnnotationId, AssetId, HexColor, JobId, PageId, SignatureId, SourceId, TabId } from '../types/brand';
 import type { DocModel, PdfSource, ViewState } from '../types/document';
 import type { AppError } from '../types/errors';
@@ -60,9 +60,20 @@ export interface DocTab {
   selection: SelectionState;
   /** pdf.js에서 읽은 소스별 페이지 기하 (파생 캐시, 히스토리 제외) */
   geometry: Record<SourceId, PageGeometry[]>;
-  /** 커밋마다 +1. dirty = version !== savedVersion */
+  /** 모델이 바뀔 때마다 +1 (저장 중 추가 편집 감지·자동 저장 트리거용) */
   version: number;
-  savedVersion: number;
+  /**
+   * 마지막 저장 시점의 히스토리 위치 = 그때 past의 맨 위 항목(참조).
+   * dirty = 현재 past 맨 위 ≠ 이 값 → 저장 후 편집했다가 전부 Undo하면 다시 깨끗해진다.
+   * 'never' = 아직 어디에도 저장되지 않은 문서(이미지→PDF, 복구된 세션 등)
+   */
+  savedHistoryTop: HistoryEntry | null | 'never';
+  /**
+   * 히스토리 시작점의 모델이 방금 연 원본 PDF 그대로인가.
+   * 이것이 true이고 Undo 기록이 없을 때만 "편집 없음"으로 보고 원본 바이트를 그대로 저장·변환한다.
+   * 자동 복구로 되살린 탭은 시작점에 이미 편집이 들어 있으므로 false (Undo 기록만 보면 원본으로 오인한다).
+   */
+  pristineBase: boolean;
 }
 
 export interface OpenTabInit {
@@ -92,7 +103,8 @@ export interface DocumentsStore {
   setTabStatus(id: TabId, status: TabStatus): void;
   setSourceGeometry(id: TabId, sourceId: SourceId, pages: PageGeometry[]): void;
   /** 로딩 완료 시 모델을 채운다 (히스토리 초기화, Undo 대상 아님) */
-  initializeModel(id: TabId, model: DocModel): void;
+  /** pristineBase: 원본 PDF를 막 열어 만든 모델이면 true (기본 false — 복구·생성 모델) */
+  initializeModel(id: TabId, model: DocModel, options?: { readonly pristineBase?: boolean }): void;
   setTitle(id: TabId, title: string): void;
 
   /**
@@ -102,7 +114,8 @@ export interface DocumentsStore {
   commit(id: TabId, label: string, recipe: (draft: Draft<DocModel>) => void, options?: CommitOptions): void;
   undo(id: TabId): void;
   redo(id: TabId): void;
-  markSaved(id: TabId, saveTarget: FileHandleRef | null): void;
+  /** savedTop: 저장을 시작한 시점의 히스토리 위치 (생략 시 현재 위치) */
+  markSaved(id: TabId, saveTarget: FileHandleRef | null, savedTop?: HistoryEntry | null): void;
   /** 아직 어디에도 저장되지 않은 문서(이미지→PDF 등)로 표시 */
   markUnsaved(id: TabId): void;
 
@@ -180,7 +193,7 @@ export type DialogState =
   | { id: 'split' }
   | { id: 'watermark' }
   | { id: 'headerFooter'; preset?: 'pageNumbers' }
-  | { id: 'signatureVault' }
+  | { id: 'signatureVault'; mode?: 'vault' | 'draw' | 'stamp' }
   | { id: 'metadata' }
   | { id: 'pdfToImages' }
   | { id: 'imagesToPdf' }
@@ -405,6 +418,34 @@ export interface SignatureStore {
   add(png: Blob, meta: Omit<SignatureVaultItem, 'id' | 'assetId' | 'createdAt'>): Promise<SignatureId>;
   remove(id: SignatureId): Promise<void>;
   rename(id: SignatureId, name: string): Promise<void>;
+}
+
+/* ════════════════════ 8. 인라인 편집 (텍스트 박스·메모·본문 수정) ════════════════════ */
+
+/**
+ * 편집 중인 객체. 새로 만드는 객체는 확정(commit)할 때 처음 모델에 들어가므로
+ * 빈 텍스트 박스를 만들었다 취소해도 Undo 기록이 남지 않는다.
+ */
+export type EditingState =
+  | { readonly kind: 'text'; readonly tabId: TabId; readonly draft: TextBoxAnnotation; readonly isNew: boolean }
+  | { readonly kind: 'note'; readonly tabId: TabId; readonly draft: NoteAnnotation; readonly isNew: boolean }
+  | { readonly kind: 'smartTextEdit'; readonly tabId: TabId; readonly draft: SmartTextEditAnnotation; readonly isNew: boolean };
+
+export interface PendingSignature {
+  readonly assetId: AssetId;
+  readonly signatureId: SignatureId | null;
+  readonly kind: 'drawn' | 'uploaded' | 'stamp';
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface EditingStore {
+  editing: EditingState | null;
+  /** 서명 보관함에서 고른 뒤 페이지 클릭을 기다리는 서명 */
+  pendingSignature: PendingSignature | null;
+  begin(state: EditingState): void;
+  end(): void;
+  setPendingSignature(signature: PendingSignature | null): void;
 }
 
 /* ════════════════════ 7. 객체 클립보드 ════════════════════ */

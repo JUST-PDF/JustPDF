@@ -5,6 +5,7 @@
  */
 import { newId } from '../../lib/id';
 import type { AssetId } from '../../types/brand';
+import { rememberAsset } from '../persistence';
 
 export interface AssetRecord {
   readonly blob: Blob;
@@ -20,7 +21,14 @@ class AssetStore {
   put(record: AssetRecord): AssetId {
     const id = newId.asset();
     this.#records.set(id, record);
+    // 자동 복구용으로 만들 때 한 번만 저장
+    rememberAsset({ id, ...record });
     return id;
+  }
+
+  /** 자동 복구: 저장된 자산을 같은 ID로 되살림 */
+  restore(id: AssetId, record: AssetRecord): void {
+    this.#records.set(id, record);
   }
 
   get(id: AssetId): AssetRecord | undefined {

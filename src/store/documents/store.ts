@@ -37,7 +37,8 @@ export const useDocumentsStore = create<DocumentsStore>()((set, get) => {
         selection: { pageIds: [], annotationIds: [] },
         geometry: {},
         version: 0,
-        savedVersion: 0,
+        savedHistoryTop: null,
+        pristineBase: false,
       };
       set((state) => ({
         tabs: { ...state.tabs, [id]: tab },
@@ -85,8 +86,8 @@ export const useDocumentsStore = create<DocumentsStore>()((set, get) => {
       updateTab(id, { geometry: { ...tab.geometry, [sourceId]: pages } });
     },
 
-    initializeModel(id, model) {
-      updateTab(id, { model, history: EMPTY_HISTORY, version: 0, savedVersion: 0 });
+    initializeModel(id, model, options = {}) {
+      updateTab(id, { model, history: EMPTY_HISTORY, version: 0, savedHistoryTop: null, pristineBase: options.pristineBase ?? false });
     },
 
     setTitle(id, title) {
@@ -126,14 +127,15 @@ export const useDocumentsStore = create<DocumentsStore>()((set, get) => {
       if (result) updateTab(id, { model: result.model, history: result.history, version: tab.version + 1 });
     },
 
-    markSaved(id, saveTarget) {
+    markSaved(id, saveTarget, savedTop) {
       const tab = get().tabs[id];
       if (!tab) return;
-      updateTab(id, { saveTarget, savedVersion: tab.version });
+      const top = savedTop !== undefined ? savedTop : (tab.history.past[tab.history.past.length - 1] ?? null);
+      updateTab(id, { saveTarget, savedHistoryTop: top });
     },
 
     markUnsaved(id) {
-      updateTab(id, { savedVersion: -1 });
+      updateTab(id, { savedHistoryTop: 'never' });
     },
 
     setView(id, patch) {

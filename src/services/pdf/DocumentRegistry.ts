@@ -58,6 +58,7 @@ export class DocumentRegistry {
             width: item.width,
             height: item.height,
             hasEOL: item.hasEOL,
+            fontName: item.fontName,
             ...(style ? { ascent: Math.abs(style.ascent), descent: Math.abs(style.descent) } : {}),
           });
         }

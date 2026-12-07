@@ -14,8 +14,19 @@ export function getActiveTab(): DocTab | undefined {
   return s.activeTabId ? s.tabs[s.activeTabId] : undefined;
 }
 
+/** 마지막 저장 시점과 히스토리 위치가 다르면 미저장 (모두 Undo하면 다시 저장된 상태) */
 export function isDirty(tab: DocTab): boolean {
-  return tab.version !== tab.savedVersion;
+  if (tab.savedHistoryTop === 'never') return true;
+  return (tab.history.past[tab.history.past.length - 1] ?? null) !== tab.savedHistoryTop;
+}
+
+/**
+ * 원본 그대로 내보내도 되는가 (재압축·재작성 없이 바이트 동일).
+ * 원본을 막 연 모델에서 시작했고(pristineBase) 편집 이력이 없으며 소스가 하나일 때만.
+ * 자동 복구한 탭은 이력이 비어 있어도 편집이 들어 있으므로 반드시 합성해야 한다.
+ */
+export function isPristine(tab: DocTab): boolean {
+  return tab.pristineBase && tab.history.past.length === 0 && Object.keys(tab.model.sources).length === 1;
 }
 
 export function pageGeometryFrom(geometry: DocTab['geometry'], page: PageRef): PageGeometry {

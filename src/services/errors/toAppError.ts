@@ -1,8 +1,10 @@
 /**
  * 모든 예외 → AppError (사용자용 한국어 메시지 + 해결 힌트 + 재시도 가능 여부)
  */
+import { redactSecrets } from '../../lib/security/redactSecrets';
 import type { AppError, AppErrorKind } from '../../types/errors';
 import { NetworkError } from '../platform/NetworkAdapter';
+import { keyVault } from '../security/keyVault';
 
 interface Copy {
   readonly message: string;
@@ -92,12 +94,14 @@ export function makeAppError(
   extra: { message?: string; detail?: string; status?: number; retryAfterSec?: number } = {},
 ): AppError {
   const copy = copyFor(kind, extra.status, extra.retryAfterSec);
+  // 모든 AppError가 지나는 길목: API가 오류 본문에 키를 되돌려 줘도 화면·토스트·콘솔에 남지 않게 가린다
+  const secrets = keyVault.secrets();
   return {
     kind,
-    message: extra.message ?? copy.message,
+    message: redactSecrets(extra.message ?? copy.message, secrets),
     retryable: copy.retryable,
     ...(copy.hint !== undefined ? { hint: copy.hint } : {}),
-    ...(extra.detail !== undefined ? { detail: extra.detail } : {}),
+    ...(extra.detail !== undefined ? { detail: redactSecrets(extra.detail, secrets) } : {}),
     ...(extra.status !== undefined ? { status: extra.status } : {}),
     ...(extra.retryAfterSec !== undefined ? { retryAfterSec: extra.retryAfterSec } : {}),
   };

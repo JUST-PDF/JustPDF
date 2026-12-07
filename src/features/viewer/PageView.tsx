@@ -15,15 +15,18 @@ import { isCancellation, renderScheduler } from '../../services/pdf/RenderSchedu
 import type { SearchHit, ToolId } from '../../store/contracts';
 import type { Annotation } from '../../types/annotations';
 import type { AnnotationId, PageId, TabId } from '../../types/brand';
-import type { PageContent } from '../../types/document';
+import type { OcrPageResult, PageContent } from '../../types/document';
 import type { PageGeometry, Rotation } from '../../types/geometry';
 import { AnnotationLayer } from '../annotations/AnnotationLayer';
 import { CREATION_TOOLS, CreationLayer } from '../annotations/CreationLayer';
 import { EditingOverlay, NotePopup } from '../annotations/EditingOverlay';
 import { useEditingStore } from '../../store/editing';
+import { useOcrStore } from '../../store/ocr';
+import { effectiveOcr } from '../../services/ocr/ocrResult';
 import type { PageDecorations } from './DecorationLayer';
 import { DecorationLayer } from './DecorationLayer';
 import { FormLayer } from './FormLayer';
+import { OcrTextLayer } from './OcrTextLayer';
 import type { PageObservers, Visibility } from './pageObservers';
 import { SnapshotOverlay } from './SnapshotOverlay';
 
@@ -47,6 +50,8 @@ export interface PageViewProps {
   /** 고유 /Rotate + 페이지 회전 (보기 회전 제외) — 워터마크·머리글 방향 기준 */
   readonly documentRotation: Rotation;
   readonly decorations: PageDecorations | null;
+  /** 이 페이지의 OCR 결과 (없으면 null) */
+  readonly ocr: OcrPageResult | null;
 }
 
 const ZOOM_RERENDER_DELAY_MS = 150;
@@ -70,6 +75,7 @@ export const PageView = memo(function PageView({
   geometry,
   documentRotation,
   decorations,
+  ocr,
 }: PageViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -204,6 +210,10 @@ export const PageView = memo(function PageView({
     [hits, activeHit, transform],
   );
 
+  // OCR 글자 층: 지금 마스킹과 겹친 단어는 빼고 그린다
+  const showOcrBoxes = useOcrStore((s) => s.showBoxes);
+  const ocrLines = useMemo(() => (ocr ? effectiveOcr(ocr, annotations).lines : null), [ocr, annotations]);
+
   const maskHandles = tool === 'editText';
   const annotationLayer = (annotations.length > 0 || selectedAnnotationIds.length > 0) && (
     <AnnotationLayer
@@ -238,6 +248,9 @@ export const PageView = memo(function PageView({
         </div>
       )}
       {content.kind === 'pdf' && <div ref={textRef} className="textLayer" />}
+      {ocr && ocrLines && ocrLines.length > 0 && (
+        <OcrTextLayer lines={ocrLines} ocrRotation={ocr.rotation} transform={transform} showBoxes={showOcrBoxes} />
+      )}
       {content.kind === 'pdf' && active && renderedKey !== null && (
         <FormLayer tabId={tabId} sourceId={content.sourceId} pageIndex={content.pageIndex} transform={transform} interactive={tool === 'select'} />
       )}

@@ -1,14 +1,25 @@
 /**
  * 문서 전체 검색: 페이지 순서대로 텍스트 인덱스를 지연 생성하며 점진적으로 결과를 내보낸다.
  * 새 검색이 시작되면 이전 검색은 즉시 중단된다.
+ * OCR 결과가 있는 페이지는 OCR 글자도 찾는다(지금 마스킹과 겹친 단어는 제외 — effectiveOcr).
+ * 원본 글자와 같은 자리에서 찾은 OCR 결과는 중복이므로 버린다.
  */
-import { buildSearchRegExp, findMatches, matchToRects, snippetAround } from '../../lib/text/search';
+import { intersection } from '../../lib/coords/rect';
+import { buildPageTextIndex, buildSearchRegExp, findMatches, matchToRects, snippetAround } from '../../lib/text/search';
 import type { SearchHit } from '../../store/contracts';
 import { currentPageIndex } from '../../store/documents/selectors';
 import { useDocumentsStore } from '../../store/documents/store';
 import { INITIAL_SEARCH, useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
+import type { PdfRect } from '../../types/geometry';
+import { effectiveOcr, ocrTextItems } from '../ocr/ocrResult';
 import { documentRegistry } from '../pdf/DocumentRegistry';
+
+function overlapsMostly(a: PdfRect, b: PdfRect): boolean {
+  const hit = intersection(a, b);
+  if (!hit) return false;
+  return hit.width * hit.height >= 0.5 * Math.min(a.width * a.height, b.width * b.height);
+}
 
 let active: AbortController | null = null;
 
@@ -52,15 +63,27 @@ export async function runSearch(
     if (controller.signal.aborted) return;
     const page = pages[i];
     if (!page || page.content.kind !== 'pdf') continue;
+    const pageHits: SearchHit[] = [];
     try {
       const index = await documentRegistry.textIndex(page.content.sourceId, page.content.pageIndex);
       if (controller.signal.aborted) return;
       for (const match of findMatches(index, regExp)) {
-        hits.push({ pageId: page.id, rects: matchToRects(index, match), snippet: snippetAround(index, match) });
+        pageHits.push({ pageId: page.id, rects: matchToRects(index, match), snippet: snippetAround(index, match) });
       }
     } catch {
       // 텍스트를 읽을 수 없는 페이지는 건너뜀
     }
+    const ocr = tab.model.ocr[page.id];
+    if (ocr) {
+      const pageAnnotations = Object.values(tab.model.annotations).filter((a) => a.pageId === page.id);
+      const index = buildPageTextIndex(ocrTextItems(effectiveOcr(ocr, pageAnnotations).lines, ocr.rotation));
+      for (const match of findMatches(index, regExp)) {
+        const rects = matchToRects(index, match);
+        const duplicate = pageHits.some((hit) => hit.rects.some((a) => rects.some((b) => overlapsMostly(a, b))));
+        if (!duplicate) pageHits.push({ pageId: page.id, rects, snippet: `[OCR] ${snippetAround(index, match)}` });
+      }
+    }
+    hits.push(...pageHits);
     const now = performance.now();
     if (now - lastFlush > FLUSH_INTERVAL_MS) {
       lastFlush = now;

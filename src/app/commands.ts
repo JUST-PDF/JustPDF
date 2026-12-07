@@ -19,6 +19,11 @@ import { annotationActions } from '../store/documents/annotationActions';
 import { useEditingStore } from '../store/editing';
 import { pageActions, targetPageIds } from '../store/documents/pageActions';
 import { cancelSearch, stepSearch } from '../services/search/searchController';
+import { hasVisionRecognizer, runOcr } from '../services/ocr/runOcr';
+import { currentSelectionRects } from '../services/annotations/markup';
+import { useAiStore } from '../store/ai';
+import type { AiPresetId } from '../store/contracts';
+import { useSettingsStore } from '../store/settings';
 import type { DocTab, ThemeId, ToolId } from '../store/contracts';
 import { currentPageIndex, getActiveTab, pageGeometryFrom } from '../store/documents/selectors';
 import { useDocumentsStore } from '../store/documents/store';
@@ -417,4 +422,102 @@ export async function insertSnapshotAsImage(): Promise<void> {
   if (!snapshot) return;
   useUiStore.getState().setSnapshot(null);
   await insertImageIntoActivePage(snapshot.blob, 'snapshot');
+}
+
+/* ── OCR ──────────────────────────────────────────────────────── */
+
+/** 오른쪽 OCR 패널 열기 (mode를 주면 기본 엔진도 바꾼다) */
+export function openOcrPanel(mode?: 'local' | 'vision'): void {
+  if (mode) {
+    const settings = useSettingsStore.getState();
+    if (settings.ocr.defaultMode !== mode) settings.update({ ocr: { ...settings.ocr, defaultMode: mode } });
+  }
+  const ui = useUiStore.getState();
+  if (!(ui.rightPanel.open && ui.rightPanel.panel === 'ocr')) ui.toggleRightPanel('ocr');
+}
+
+/** 검색 가능한 PDF로 저장: OCR 결과가 있는 페이지에 보이지 않는 텍스트 층을 넣어 다른 이름으로 저장 */
+export function saveSearchablePdf(): void {
+  withReadyTab((tab) => {
+    if (Object.keys(tab.model.ocr).length === 0) {
+      useUiStore.getState().pushToast({ level: 'info', message: '먼저 OCR을 실행하세요. OCR 결과가 있는 페이지에 검색용 텍스트 층을 넣어 저장합니다.' });
+      openOcrPanel();
+      return;
+    }
+    saveActive(true);
+  });
+}
+
+/** 스냅샷 영역 OCR: 결과는 OCR 패널에 따로 보여 주고 문서 모델에는 쓰지 않는다 */
+export function runRegionOcr(): void {
+  const snapshot = useUiStore.getState().snapshot;
+  if (!snapshot) return;
+  openOcrPanel();
+  const preferred = useSettingsStore.getState().ocr.defaultMode;
+  const mode = preferred === 'vision' && hasVisionRecognizer() ? 'vision' : 'local';
+  void runOcr({ tabId: snapshot.tabId, scope: { kind: 'region', pageId: snapshot.pageId, rect: snapshot.rect }, mode, skipTextPages: false });
+}
+
+/* ── AI ───────────────────────────────────────────────────────── */
+
+/** API(AI 공급자·키) 설정 대화상자 */
+export function openApiSettings(): void {
+  useUiStore.getState().openDialog({ id: 'settings', section: 'ai' });
+}
+
+/** 오른쪽 AI 패널 열기 (이미 열려 있으면 그대로) */
+export function openAiPanel(): void {
+  const ui = useUiStore.getState();
+  if (!(ui.rightPanel.open && ui.rightPanel.panel === 'ai')) ui.toggleRightPanel('ai');
+}
+
+export function toggleAiPanel(): void {
+  useUiStore.getState().toggleRightPanel('ai');
+}
+
+/** 리본 바로 실행: 현재 페이지 또는 문서 전체 (문서 전체는 실행 전 확인 카드가 뜬다) */
+export function aiQuick(preset: AiPresetId, scope: 'page' | 'document'): void {
+  withReadyTab((tab) => {
+    openAiPanel();
+    const pageId = tab.view.currentPageId ?? tab.model.pages[0]?.id;
+    if (scope === 'page' && !pageId) return;
+    const context = scope === 'page' && pageId ? { kind: 'page' as const, pageId } : { kind: 'document' as const };
+    void useAiStore.getState().prepare(tab.id, { prompt: '', preset, context });
+  });
+}
+
+/** 선택한 글로 AI에게 질문 (패널에 범위를 채우고 질문 입력으로) */
+export function askAiAboutSelection(tabId: DocTab['id']): void {
+  const tab = useDocumentsStore.getState().tabs[tabId];
+  const selection = currentSelectionRects(tabId)[0];
+  if (!tab || !selection) return;
+  const number = tab.model.pages.findIndex((p) => p.id === selection.pageId) + 1;
+  useAiStore.getState().setDraft(tabId, {
+    context: { kind: 'selection', pageId: selection.pageId, rects: selection.rects },
+    contextLabel: `${number}쪽 선택한 글`,
+  });
+  openAiPanel();
+}
+
+/** 스냅샷 영역으로 AI에게 질문 (마스킹을 반영한 영역 이미지 + 영역 안 글자) */
+export function askAiAboutSnapshot(): void {
+  const ui = useUiStore.getState();
+  const snapshot = ui.snapshot;
+  if (!snapshot) return;
+  const tab = useDocumentsStore.getState().tabs[snapshot.tabId];
+  const number = tab ? tab.model.pages.findIndex((p) => p.id === snapshot.pageId) + 1 : 0;
+  useAiStore.getState().setDraft(snapshot.tabId, {
+    context: { kind: 'snapshot', pageId: snapshot.pageId, rect: snapshot.rect },
+    contextLabel: `${number}쪽 영역`,
+  });
+  ui.setSnapshot(null);
+  openAiPanel();
+}
+
+/** 리본 "영역 질문": 스냅샷 도구를 켜고 안내 */
+export function startRegionQuestion(): void {
+  withReadyTab(() => {
+    setTool('snapshot');
+    useUiStore.getState().pushToast({ level: 'info', message: '질문할 영역을 드래그한 뒤 "AI에게 이 영역 질문"을 누르세요.' });
+  });
 }

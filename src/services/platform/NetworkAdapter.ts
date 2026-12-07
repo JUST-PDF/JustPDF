@@ -38,7 +38,10 @@ export interface HttpRequest {
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: HttpBody;
   readonly signal?: AbortSignal;
+  /** 응답 헤더가 올 때까지의 제한 시간 (기본 120초). 스트리밍 본문 전체에는 적용하지 않는다 */
   readonly timeoutMs?: number;
+  /** 본문을 읽는 동안 이만큼 새 데이터가 없으면 끊는다 (기본 120초, 0이면 끄기) — SSE 스트림 멈춤 감지 */
+  readonly idleTimeoutMs?: number;
   /**
    * 웹 전용 힌트: 'direct' = 브라우저 fetch, 'proxy' = 같은 오리진 Vite 미들웨어 경유.
    * CORS 헤더를 주지 않는 API(Upstage 등)나 OLLAMA_ORIGINS 미설정 로컬 서버용. Tauri에서는 무시.
@@ -50,7 +53,11 @@ export interface HttpResponse {
   readonly status: number;
   /** 소문자 헤더명 */
   readonly headers: ReadonlyMap<string, string>;
-  /** SSE 스트리밍 소비용. text()/json()을 호출하면 소비됨 */
+  /**
+   * SSE 스트리밍 소비용. text()/json()을 호출하면 소비됨.
+   * 받은 조각을 모으지 않고 도착하는 대로 넘긴다(버퍼링 없음). 취소: request.signal을 abort하거나 reader.cancel().
+   * 오류는 NetworkError('aborted' | 'timeout' | 'network')로 바뀐다.
+   */
   readonly body: ReadableStream<Uint8Array> | null;
   text(): Promise<string>;
   json<T>(): Promise<T>;
@@ -60,7 +67,10 @@ export interface NetworkAdapter {
   readonly platform: 'web' | 'tauri';
   /** 웹 PDF 등 바이너리 다운로드 (진행률·취소·CORS 우회 포함) */
   fetchBinary(url: string, options?: FetchBinaryOptions): Promise<BinaryResponse>;
-  /** API 호출. 2xx가 아니면 NetworkError를 throw (응답 본문의 에러 메시지를 detail에 담음) */
+  /**
+   * API 호출. 2xx가 아니면 NetworkError를 throw (응답 본문의 에러 메시지를 detail에 담음).
+   * 요청 헤더의 Authorization·x-api-key 값은 오류 message·detail에서 가린다.
+   */
   request(request: HttpRequest): Promise<HttpResponse>;
 }
 

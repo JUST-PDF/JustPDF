@@ -1,6 +1,43 @@
+/**
+ * 앱 설정 (localStorage 'pdfstudio.settings.v1', 키 이름은 호환을 위해 유지하고 내용 버전으로 이전한다)
+ * API 키는 여기 두지 않는다 → services/security/keyVault.ts
+ *  - v1 → v2: 예전 형식에서 공급자 설정에 들어 있던 apiKey를 키 보관소로 옮기고 설정에서 지운다.
+ *  - 저장할 때도 혹시 섞여 들어온 apiKey 필드는 버린다 (partialize).
+ */
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { SettingsStore } from './contracts';
+import { keyVault } from '../services/security/keyVault';
+import type { AiProviderConfig, SettingsStore } from './contracts';
+
+/** 공급자 설정에서 키 필드를 떼어 낸다 (예전 데이터·실수 방지) */
+export function stripProviderSecrets(provider: AiProviderConfig & { apiKey?: unknown }): AiProviderConfig {
+  const { apiKey: _drop, ...rest } = provider;
+  return rest;
+}
+
+/** localStorage에 쓰는 설정 (함수 제외, 공급자 설정의 키 필드 제거) */
+export function persistedSettings(s: SettingsStore): Pick<SettingsStore, 'ai' | 'ocr' | 'export' | 'recentUrls' | 'autosaveIntervalSec'> {
+  return {
+    ai: { ...s.ai, providers: s.ai.providers.map(stripProviderSecrets) },
+    ocr: s.ocr,
+    export: s.export,
+    recentUrls: s.recentUrls,
+    autosaveIntervalSec: s.autosaveIntervalSec,
+  };
+}
+
+/** 저장된 설정 이전: v1의 providers[].apiKey → 키 보관소 */
+export function migrateSettings(persisted: unknown, version: number, moveKey: (providerId: string, key: string) => void): unknown {
+  if (!persisted || typeof persisted !== 'object') return persisted;
+  const state = persisted as { ai?: { providers?: (AiProviderConfig & { apiKey?: unknown })[]; keepKeysInSessionOnly?: boolean } };
+  if (version < 2 && state.ai?.providers) {
+    for (const provider of state.ai.providers) {
+      if (typeof provider.apiKey === 'string' && provider.apiKey.trim().length > 0) moveKey(provider.id, provider.apiKey);
+    }
+    state.ai.providers = state.ai.providers.map(stripProviderSecrets);
+  }
+  return state;
+}
 
 const MAX_RECENT_URLS = 20;
 
@@ -46,11 +83,18 @@ export const useSettingsStore = create<SettingsStore>()(
       pushRecentUrl: (url) =>
         set((s) => ({ recentUrls: [url, ...s.recentUrls.filter((u) => u !== url)].slice(0, MAX_RECENT_URLS) })),
       update: (patch) => set(patch),
+      updateAi: (patch) => set((s) => ({ ai: { ...s.ai, ...patch } })),
     }),
     {
       name: 'pdfstudio.settings.v1',
       storage: createJSONStorage(() => localStorage),
-      version: 1,
+      version: 2,
+      migrate: (persisted, version) =>
+        migrateSettings(persisted, version, (providerId, key) => {
+          const sessionOnly = (persisted as { ai?: { keepKeysInSessionOnly?: boolean } }).ai?.keepKeysInSessionOnly === true;
+          keyVault.set(providerId, key, sessionOnly);
+        }) as SettingsStore,
+      partialize: persistedSettings,
     },
   ),
 );

@@ -8,6 +8,7 @@ import { useGlobalShortcuts } from './app/useGlobalShortcuts';
 import { Toaster } from './components/ui/Toaster';
 import { DialogHost } from './features/dialogs/DialogHost';
 import { Ribbon } from './features/ribbon/Ribbon';
+import { RightPanel } from './features/rightpanel/RightPanel';
 import { Sidebar } from './features/sidebar/Sidebar';
 import { StatusBar } from './features/statusbar/StatusBar';
 import { TitleBar } from './features/titlebar/TitleBar';
@@ -65,6 +66,7 @@ export function App() {
         <main className="relative min-w-0 flex-1">
           <DocumentArea />
         </main>
+        <RightPanel />
       </div>
       <StatusBar />
       <DialogHost />

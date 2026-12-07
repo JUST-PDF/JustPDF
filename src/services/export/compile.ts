@@ -6,6 +6,8 @@
  * Phase 3 범위: 텍스트 상자·본문 수정·도형·펜·마크업·서명 평탄화, 메모(/Text+/AP)·링크(/Link) 네이티브 주석,
  *              문서 속성(메타데이터) 적용·전체 제거
  * Phase 4 범위: 마크업·펜·도형·노트·링크를 /AP 네이티브 주석으로 (+ 왕복 데이터), 양식 값, 레드액션 2차 패스, GC, Leak Guard
+ * Phase 5 범위: OCR 결과 → 보이지 않는 텍스트 층 (Searchable PDF). 마스킹 영역과 겹치는 OCR 단어는 쓰지 않고,
+ *              가린 자리에 OCR로 읽혔던 문구는 비밀 문구로 취급해 Leak Guard가 다른 위치까지 검사한다.
  *
  * 모드
  *  - inPlace : 주 소스를 열어 제자리 수정 (목차·양식·메타데이터 보존) → 저장(Ctrl+S)
@@ -21,14 +23,16 @@ import type { TextItemLike } from '../../lib/text/search';
 import { buildTextLines } from '../../lib/text/textLines';
 import type { Annotation } from '../../types/annotations';
 import type { AssetId, PageId, SourceId } from '../../types/brand';
-import type { DocModel, DocumentMetadata, HeaderFooterSpec, PageRef, WatermarkSpec } from '../../types/document';
-import type { PageGeometry, PdfRect } from '../../types/geometry';
+import type { DocModel, DocumentMetadata, HeaderFooterSpec, OcrLine, PageRef, WatermarkSpec } from '../../types/document';
+import type { PageGeometry, PdfRect, Rotation } from '../../types/geometry';
 import { AppErrorException, makeAppError } from '../errors/toAppError';
+import { effectiveOcr } from '../ocr/ocrResult';
 import type { WriterContext } from './annotationWriters';
 import { textNeedsOf, writeAnnotation } from './annotationWriters';
 import type { FontBytesLoader, TextNeed } from './fonts';
 import { ExportFonts } from './fonts';
 import { applyFormValues } from './formFill';
+import { ocrInvisibleRuns, ocrPhrasesUnder } from './ocrTextLayer';
 import { collectGarbage } from './gc';
 import type { LeakOccurrence, OutputTextItem } from './leakGuard';
 import { leakBlockedError, LeakGuardError, inspectOutputText, scanStructure } from './leakGuard';
@@ -42,7 +46,7 @@ import {
   REDACTION_DPI,
   scrubText,
 } from './redaction';
-import { rebuildAsRaster, removePdfAnnotations, sanitizeForRedaction } from './redactionPdf';
+import { drawInvisibleRuns, isolateExistingContent, rebuildAsRaster, removePdfAnnotations, sanitizeForRedaction } from './redactionPdf';
 import type { RasterImage, RasterRequest } from './redactionRaster';
 import { INFO_MARKER_KEY, isRoundTripAnnotation } from './roundtrip';
 
@@ -80,6 +84,10 @@ export interface CompileReport {
   readonly filledFormFields: number;
   /** 값을 반영하지 못한 양식 필드 이름 */
   readonly failedFormFields: readonly string[];
+  /** OCR 텍스트 층을 넣은 페이지 수 */
+  readonly ocrTextPages: number;
+  /** 마스킹 영역과 겹쳐 텍스트 층에서 뺀 OCR 단어 수 */
+  readonly droppedOcrWords: number;
 }
 
 export interface CompileOptions {
@@ -270,6 +278,12 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
       throwIfAborted(signal);
       for (const r of plan.redactions) if (r.matchedText) rawSecrets.push({ text: r.matchedText, scope: 'everywhere' });
       for (const e of plan.removals) rawSecrets.push({ text: e.originalText, scope: 'structure' });
+      // 마스킹 전에 OCR을 했다면 가린 자리의 OCR 단어도 비밀 문구 (스캔 페이지에는 원본 글자가 없으므로 이것이 유일한 단서)
+      const ocrStored = model.ocr[ref.id];
+      if (ocrStored) {
+        for (const text of ocrPhrasesUnder(ocrStored.lines, plan.redactRects)) rawSecrets.push({ text, scope: 'everywhere' });
+        for (const text of ocrPhrasesUnder(ocrStored.lines, plan.removeRects)) rawSecrets.push({ text, scope: 'structure' });
+      }
       if (ref.content.kind !== 'pdf') continue;
       const lines = buildTextLines(await redaction.pageText(ref.content.sourceId, ref.content.pageIndex));
       for (const text of phrasesUnder(lines, plan.redactRects)) rawSecrets.push({ text, scope: 'everywhere' });
@@ -396,6 +410,21 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     }
   }
   for (const annotation of exportedAnnotations) needs.push(...textNeedsOf(annotation));
+  // OCR 텍스트 층: 지금 마스킹 영역 기준으로 걸러 낸 단어만 (effectiveOcr)
+  const ocrLayers = new Map<PageId, { readonly lines: readonly OcrLine[]; readonly rotation: Rotation }>();
+  let droppedOcrWords = 0;
+  for (const ref of pages) {
+    const stored = model.ocr[ref.id];
+    if (!stored || ref.content.kind !== 'pdf') continue;
+    const effective = effectiveOcr(
+      stored,
+      modelAnnotations.filter((a) => a.pageId === ref.id),
+    );
+    droppedOcrWords += effective.droppedWords;
+    if (effective.lines.length === 0) continue;
+    ocrLayers.set(ref.id, { lines: effective.lines, rotation: stored.rotation });
+    if (effective.lines.length > 0) needs.push({ text: '', bold: false, unicode: true });
+  }
   const fonts = new ExportFonts(out, deps.loadFont);
   if (needs.length > 0) await fonts.prepare(needs);
 
@@ -452,6 +481,7 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
   /** 결과 페이지 번호 → 칠한 영역 (Leak Guard 위치 검사) */
   const redactedAreas = new Map<number, PdfRect[]>();
   let rasterizedPages = 0;
+  let ocrTextPages = 0;
   for (let i = 0; i < finalPages.length; i++) {
     throwIfAborted(signal);
     const entry = finalPages[i];
@@ -461,6 +491,7 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     const documentRotation = normalizeRotation(intrinsic + ref.rotation);
     const geom = geometryOf(page, intrinsic);
     const plan = plans.get(ref.id);
+    let rebuilt = false;
 
     // 원본에서 온 PDF 주석·양식: 마스킹 영역과 겹치거나 비밀 문구가 들었으면 뺀다 (앱 주석을 쓰기 전)
     if (redacting) removedPdfAnnotations += removePdfAnnotations(page, plan?.redactRects ?? [], secrets).removed;
@@ -471,6 +502,7 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
         throwIfAborted(signal);
         const image = raster.mime === 'image/png' ? await out.embedPng(raster.bytes) : await out.embedJpg(raster.bytes);
         rebuildAsRaster(page, { image, box: raster.box }, runsByPage.get(ref.id) ?? [], (text) => fonts.font(text, false));
+        rebuilt = true;
         rasterizedPages++;
         redactedAreas.set(
           i,
@@ -496,6 +528,16 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
           color: rgb(1, 1, 1),
         });
       }
+    }
+
+    // OCR 텍스트 층 (원본/재구성 비트맵 위, 주석 아래). 원본 콘텐츠는 q…Q로 감싸 그래픽 상태가 새지 않게 한다
+    const ocrLayer = ocrLayers.get(ref.id);
+    if (ocrLayer) {
+      if (!rebuilt) isolateExistingContent(page);
+      // 한 폰트(나눔고딕 서브셋)로 통일 → 단어마다 ascent/descent가 같아 줄 높이·기준선이 맞는다
+      const fontFor = () => fonts.unicodeFont(false);
+      drawInvisibleRuns(page, ocrInvisibleRuns(ocrLayer.lines, ocrLayer.rotation, fontFor), fontFor);
+      ocrTextPages++;
     }
 
     const annotations = (annotationsByPage.get(ref.id) ?? []).slice().sort((a, b) => a.zIndex - b.zIndex);
@@ -563,6 +605,8 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     garbageObjects,
     filledFormFields: formFill.filled,
     failedFormFields: formFill.failed,
+    ocrTextPages,
+    droppedOcrWords,
   });
   return bytes;
 }

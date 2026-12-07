@@ -2,7 +2,7 @@
  * 텍스트 선택 옵션 상자 (원본 본문을 드래그한 뒤 서식·주석 적용)
  *  - 주석: 형광펜(색 선택) · 밑줄 · 취소선  → 마크업 주석
  *  - 서식: 굵게 · 기울임 · 글자색          → 선택한 줄마다 '본문 수정'(덮개 + 새 서식 글자)으로 변환
- *  - 기타: 마스킹 표시 · 복사 · AI(Phase 5)
+ *  - 기타: 마스킹 표시 · 복사 · AI 질문(선택한 글자만, 가린 글자 제외)
  *  - 형광펜/밑줄/취소선 도구가 켜져 있으면 상자 없이 놓는 즉시 적용 (기존 방식 유지)
  *  - 선택 영역은 pdf.js 텍스트 레이어(.textLayer) 안에서 시작해야 한다
  */
@@ -10,7 +10,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Bold, Copy, EyeOff, Highlighter, Italic, MessageSquareText, Strikethrough, Underline } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { notImplemented } from '../../app/commands';
+import { askAiAboutSelection } from '../../app/commands';
 import { cn } from '../../lib/cn';
 import type { SelectionAction } from '../../services/annotations/markup';
 import { applySelectionAction } from '../../services/annotations/markup';
@@ -199,7 +199,15 @@ export function TextSelectionMenu({ tabId, hostRef }: { tabId: TabId; hostRef: R
       <Row label="기타">
         <OptionButton icon={EyeOff} label="마스킹" onClick={() => act('redact')} title="마스킹 표시 (저장 시 영구 제거)" />
         <OptionButton icon={Copy} label="복사" onClick={copy} title="복사 (Ctrl+C)" />
-        <OptionButton icon={MessageSquareText} label="AI 질문" onClick={() => notImplemented('선택 텍스트 AI 질문', 5)} title="AI에게 질문 — Phase 5에서 구현" />
+        <OptionButton
+          icon={MessageSquareText}
+          label="AI 질문"
+          onClick={() => {
+            askAiAboutSelection(tabId);
+            setPosition(null);
+          }}
+          title="선택한 글로 AI에게 질문 (가린 글자는 보내지 않음)"
+        />
       </Row>
       <p className="px-0.5 text-[10px] leading-tight text-fg-muted">서식은 선택한 글자를 같은 자리의 본문 수정(덮개 + 새 글자)으로 바꿔 적용합니다</p>
     </div>

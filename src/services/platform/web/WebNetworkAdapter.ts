@@ -6,6 +6,7 @@
 import { concatChunks, hasPdfSignature } from '../../../lib/bytes';
 import { filenameFromContentDisposition, filenameFromUrl } from '../../../lib/http/contentDisposition';
 import { extractApiErrorMessage } from '../../../lib/http/errorBody';
+import { redactSecrets, secretsFromHeaders } from '../../../lib/security/redactSecrets';
 import type { NetworkErrorKind } from '../../../types/errors';
 import type {
   BinaryResponse,
@@ -20,6 +21,7 @@ export const PROXY_PDF_PATH = '/api/proxy-pdf';
 export const PROXY_API_PATH = '/api/proxy';
 const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
 
 const NETWORK_ERROR_KINDS: readonly NetworkErrorKind[] = [
   'cors',
@@ -69,15 +71,66 @@ async function readWithProgress(
   return concatChunks(chunks, loaded);
 }
 
-function toHttpResponse(response: Response): HttpResponse {
+/**
+ * 응답 본문 감시: 받은 조각을 그대로 넘기면서(highWaterMark 0 → 추가 버퍼 없음)
+ *  - idleMs 동안 새 조각이 없으면 onIdle (연결 끊기)
+ *  - 끝·오류·취소 시 onSettle (외부 signal 리스너 정리)
+ *  - 오류는 mapError로 NetworkError로 바꾼다
+ */
+function watchBody(
+  body: ReadableStream<Uint8Array>,
+  options: { idleMs: number; onIdle: () => void; onSettle: () => void; mapError: (error: unknown) => unknown },
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settled = false;
+  const settle = () => {
+    clearTimeout(timer);
+    if (settled) return;
+    settled = true;
+    options.onSettle();
+  };
+  const arm = () => {
+    clearTimeout(timer);
+    if (options.idleMs > 0) timer = setTimeout(options.onIdle, options.idleMs);
+  };
+  return new ReadableStream<Uint8Array>(
+    {
+      start: arm,
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            settle();
+            controller.close();
+            return;
+          }
+          arm();
+          controller.enqueue(value);
+        } catch (error) {
+          settle();
+          controller.error(options.mapError(error));
+        }
+      },
+      async cancel(reason) {
+        settle();
+        await reader.cancel(reason).catch(() => undefined);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+function toHttpResponse(response: Response, body: ReadableStream<Uint8Array> | null): HttpResponse {
   const headers = new Map<string, string>();
   response.headers.forEach((value, key) => headers.set(key.toLowerCase(), value));
+  const whole = () => new Response(body);
   return {
     status: response.status,
     headers,
-    body: response.body,
-    text: () => response.text(),
-    json: <T>() => response.json() as Promise<T>,
+    body,
+    text: () => whole().text(),
+    json: <T>() => whole().json() as Promise<T>,
   };
 }
 
@@ -165,7 +218,20 @@ export class WebNetworkAdapter implements NetworkAdapter {
   }
 
   async request(request: HttpRequest): Promise<HttpResponse> {
-    const { url, method = 'GET', headers = {}, body, signal, timeoutMs = DEFAULT_TIMEOUT_MS, transport = 'direct' } = request;
+    const {
+      url,
+      method = 'GET',
+      headers = {},
+      body,
+      signal,
+      timeoutMs = DEFAULT_TIMEOUT_MS,
+      idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
+      transport = 'direct',
+    } = request;
+    // 오류 메시지·detail에서 가릴 값 (Authorization·x-api-key) — API가 오류 본문에 키를 되돌려 주는 경우 대비
+    const secrets = secretsFromHeaders(headers);
+    const scrub = (text: string) => redactSecrets(text, secrets);
+
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -175,9 +241,26 @@ export class WebNetworkAdapter implements NetworkAdapter {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new NetworkError('bad_url', 'API 주소는 http/https여야 합니다.');
     }
+    if (signal?.aborted) throw new NetworkError('aborted', '요청을 취소했습니다.');
 
-    const timeoutSignal = AbortSignal.timeout(timeoutMs);
-    const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    // 하나의 컨트롤러로 [사용자 취소 · 헤더 시간 초과 · 본문 멈춤]을 모두 처리 → fetch와 본문 스트림이 즉시 끊긴다
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const detach = () => signal?.removeEventListener('abort', onExternalAbort);
+    const headerTimer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    const mapError = (error: unknown): NetworkError => {
+      if (error instanceof NetworkError) return error;
+      if (signal?.aborted) return new NetworkError('aborted', '요청을 취소했습니다.', { cause: error });
+      if (timedOut) return new NetworkError('timeout', '응답 시간이 초과되었습니다.', { cause: error });
+      return new NetworkError('network', '응답을 받는 중 연결이 끊겼습니다.', { cause: error });
+    };
+
     const target = transport === 'proxy' ? PROXY_API_PATH : parsed.toString();
     const finalHeaders = transport === 'proxy' ? { ...headers, 'x-target-url': parsed.toString() } : { ...headers };
 
@@ -187,33 +270,55 @@ export class WebNetworkAdapter implements NetworkAdapter {
         method,
         headers: finalHeaders,
         body: body as BodyInit | undefined,
-        signal: combined,
+        signal: controller.signal,
+        // 쿠키 등 자격 증명을 외부 API에 보내지 않는다
+        credentials: transport === 'proxy' ? 'same-origin' : 'omit',
+        cache: 'no-store',
       });
     } catch (error) {
+      clearTimeout(headerTimer);
+      detach();
       if (signal?.aborted) throw new NetworkError('aborted', '요청을 취소했습니다.', { cause: error });
-      if (timeoutSignal.aborted) throw new NetworkError('timeout', '응답 시간이 초과되었습니다.', { cause: error });
+      if (timedOut) throw new NetworkError('timeout', '응답 시간이 초과되었습니다.', { cause: error });
       // 브라우저는 CORS 실패와 네트워크 실패를 구분하지 못한다 → 온라인이면 CORS로 추정
-      const likelyCors = transport === 'direct' && parsed.origin !== this.#origin && navigator.onLine;
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      const likelyCors = transport === 'direct' && parsed.origin !== this.#origin && online;
       throw new NetworkError(likelyCors ? 'cors' : 'network', likelyCors ? 'CORS 정책으로 차단되었을 가능성이 높습니다.' : '네트워크 요청에 실패했습니다.', {
         cause: error,
       });
     }
+    clearTimeout(headerTimer);
 
     if (!response.ok) {
       const text = await response.text().catch(() => '');
+      detach();
       const retryAfterSec = parseRetryAfter(response.headers.get('retry-after'));
       const proxyError = transport === 'proxy' ? (extractProxyError(text) ?? null) : null;
       throw new NetworkError(
         proxyError?.kind ?? classifyHttpStatus(response.status) ?? 'http',
-        proxyError?.message ?? extractApiErrorMessage(text) ?? `HTTP ${response.status}`,
+        scrub(proxyError?.message ?? extractApiErrorMessage(text) ?? `HTTP ${response.status}`),
         {
           status: response.status,
           ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
-          detail: text.slice(0, 2000),
+          detail: scrub(text.slice(0, 2000)),
         },
       );
     }
-    return toHttpResponse(response);
+
+    if (!response.body) {
+      detach();
+      return toHttpResponse(response, null);
+    }
+    const watched = watchBody(response.body, {
+      idleMs: idleTimeoutMs,
+      onIdle: () => {
+        timedOut = true;
+        controller.abort();
+      },
+      onSettle: detach,
+      mapError,
+    });
+    return toHttpResponse(response, watched);
   }
 }
 

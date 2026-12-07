@@ -314,8 +314,7 @@ export interface AiProviderConfig {
   label: string;
   /** OpenAI 호환 Base URL (…/v1) */
   baseUrl: string;
-  /** localStorage에만 저장. 코드·로그·에러 detail에 절대 포함하지 않는다 */
-  apiKey: string;
+  /* API 키는 여기 두지 않는다 → services/security/keyVault.ts (설정·문서 상태와 격리) */
   model: string;
   /** 이미지 입력용 모델 (비우면 model 사용) */
   visionModel: string | null;
@@ -353,40 +352,108 @@ export interface SettingsStore {
   setActiveProvider(id: string): void;
   pushRecentUrl(url: string): void;
   update(patch: Partial<Pick<SettingsStore, 'ocr' | 'export' | 'autosaveIntervalSec'>>): void;
+  /** AI 공통 설정 (온도·최대 출력·키 보관 방식) */
+  updateAi(patch: Partial<Pick<SettingsStore['ai'], 'temperature' | 'maxOutputTokens' | 'keepKeysInSessionOnly'>>): void;
 }
 
 /* ════════════════════ 4. OCR 작업 ════════════════════ */
 
+/** OCR 범위: 현재 페이지 / 전체 / 페이지 지정 / 영역(스냅샷) */
+export type OcrScope =
+  | { readonly kind: 'current' }
+  | { readonly kind: 'all' }
+  | { readonly kind: 'pages'; readonly selector: string }
+  | { readonly kind: 'region'; readonly pageId: PageId; readonly rect: PdfRect };
+
 export interface OcrJob {
   readonly id: JobId;
   readonly tabId: TabId;
-  readonly pageIds: PageId[];
   readonly mode: 'local' | 'vision';
-  /** 스냅샷 영역 OCR */
+  readonly pageIds: readonly PageId[];
+  /** 영역 OCR */
   readonly region: PdfRect | null;
-  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+  status: 'preparing' | 'running' | 'done' | 'error' | 'cancelled';
+  /** 페이지 단위 진행률 + 현재 단계 설명 (예: '3/12쪽 · 글자 인식 40%') */
   progress: { done: number; total: number; stage: string };
+  /** 모델 받기 (처음 한 번) */
+  download: { loaded: number; total: number } | null;
+  /** 글자가 이미 있어 건너뛴 페이지 수 */
+  skipped: number;
+  /** 결과 줄 수 합계 */
+  lines: number;
   error: AppError | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+/** 로컬 OCR 런타임 상태 (패널 표시용) */
+export interface OcrRuntimeState {
+  readonly backend: 'webgpu' | 'wasm';
+  readonly threads: number;
+  readonly crossOriginIsolated: boolean;
+  readonly notes: readonly string[];
 }
 
 export interface OcrStore {
-  jobs: Record<JobId, OcrJob>;
-  backend: 'unknown' | 'webgpu' | 'wasm';
-  enqueue(job: Omit<OcrJob, 'status' | 'progress' | 'error'>): void;
-  update(id: JobId, patch: Partial<Pick<OcrJob, 'status' | 'progress' | 'error'>>): void;
-  cancel(id: JobId): void;
+  /** 앱 전체에서 한 번에 하나 (워커·메모리 보호) */
+  job: OcrJob | null;
+  runtime: OcrRuntimeState | null;
+  /** 화면에 OCR 줄 상자 표시 */
+  showBoxes: boolean;
+  setJob(job: OcrJob | null): void;
+  patchJob(id: JobId, patch: Partial<Omit<OcrJob, 'id' | 'tabId' | 'mode' | 'pageIds' | 'region'>>): void;
+  setRuntime(runtime: OcrRuntimeState | null): void;
+  setShowBoxes(show: boolean): void;
 }
 
 /* ════════════════════ 5. AI ════════════════════ */
 
+/** AI에 보낼 범위 (선택·영역은 그 사각형 안의 글자만, 영역은 레드액션 이후 이미지도) */
 export type AiContextSpec =
   | { kind: 'page'; pageId: PageId }
   | { kind: 'range'; fromPage: number; toPage: number }
   | { kind: 'document' }
-  | { kind: 'selection'; pageId: PageId; text: string }
-  | { kind: 'snapshot'; pageId: PageId; rect: PdfRect; imageAssetId: AssetId };
+  | { kind: 'selection'; pageId: PageId; rects: PdfRect[] }
+  | { kind: 'snapshot'; pageId: PageId; rect: PdfRect };
 
 export type AiPresetId = 'summary3' | 'structuredSummary' | 'extractTablesMath' | 'translateKo' | 'freeQa';
+
+export interface AiRequestInput {
+  /** 사용자가 덧붙인 요청·질문 */
+  prompt: string;
+  preset: AiPresetId;
+  context: AiContextSpec;
+}
+
+/** 실행 전 안내용 계획 요약 (services/ai/plan.AiRunPlan에서 글을 뺀 것) */
+export interface AiPlanSummary {
+  strategy: 'direct' | 'mapReduce' | 'mapConcat';
+  description: string;
+  pageCount: number;
+  documentTokens: number;
+  estimatedInputTokens: number;
+  estimatedOutputTokens: number;
+  totalCalls: number;
+  mapCalls: number;
+  reduceLevels: number[];
+  chunks: { index: number; fromPage: number; toPage: number; tokens: number }[];
+}
+
+/** 실행 전 확인 카드 */
+export interface AiPendingRun {
+  id: string;
+  input: AiRequestInput;
+  status: 'preparing' | 'ready' | 'error';
+  contextLabel: string;
+  providerLabel: string;
+  model: string;
+  plan: AiPlanSummary | null;
+  /** 가린 내용 제외·OCR 필요·호출 수 많음 등 */
+  warnings: string[];
+  /** 범위·문서 전체이거나 여러 번 호출하면 실행 전에 확인을 받는다 */
+  needsConfirm: boolean;
+  error: AppError | null;
+}
 
 export interface AiMessage {
   id: string;
@@ -394,21 +461,47 @@ export interface AiMessage {
   content: string;
   preset: AiPresetId | null;
   context: AiContextSpec | null;
+  contextLabel: string;
   status: 'streaming' | 'done' | 'error' | 'aborted';
   error: AppError | null;
   /** Map-Reduce 진행 상황 (예: "청크 3/8 요약 중") */
   progressLabel: string | null;
+  /** 공급자가 알려 준 사용량 (없으면 null) */
+  usage: { inputTokens: number; outputTokens: number } | null;
+  calls: number;
+  model: string | null;
+  /** 메모로 붙일 기본 페이지 */
+  anchorPageId: PageId | null;
+  /** 실행 전 안내(가린 내용 제외·OCR 필요 등) — 확인 없이 바로 실행한 요청도 답 아래에 보여 준다 */
+  notes: string[];
+  /** 다시 실행용 */
+  input: AiRequestInput | null;
   createdAt: number;
+}
+
+/** 선택한 글·스냅샷 영역에서 "AI 질문"을 눌렀을 때 패널에 채울 범위 */
+export interface AiDraft {
+  context: AiContextSpec;
+  contextLabel: string;
 }
 
 export interface AiStore {
   threads: Record<TabId, AiMessage[]>;
   running: Record<TabId, boolean>;
-  ask(tabId: TabId, input: { prompt: string; preset: AiPresetId | null; context: AiContextSpec }): Promise<void>;
+  pending: Record<TabId, AiPendingRun | null>;
+  draft: Record<TabId, AiDraft | null>;
+  /** 문맥·계획 준비 → 확인이 필요 없으면 바로 실행, 필요하면 pending 카드 */
+  prepare(tabId: TabId, input: AiRequestInput): Promise<void>;
+  /** 확인 카드의 계획 그대로 실행 */
+  confirm(tabId: TabId): Promise<void>;
+  dismissPending(tabId: TabId): void;
+  /** 준비·실행 중인 요청을 즉시 끊는다 (진행 중 호출 모두, 받은 글은 남김) */
   abort(tabId: TabId): void;
   clear(tabId: TabId): void;
-  /** AI 응답을 현재 페이지 스티키 노트 주석으로 삽입 */
-  insertAsNote(tabId: TabId, messageId: string, pageId: PageId): void;
+  retry(tabId: TabId, messageId: string): Promise<void>;
+  /** AI 응답을 스티키 노트 주석으로 삽입 */
+  insertAsNote(tabId: TabId, messageId: string, pageId?: PageId): void;
+  setDraft(tabId: TabId, draft: AiDraft | null): void;
 }
 
 /* ════════════════════ 6. 서명 보관함 (IndexedDB) ════════════════════ */

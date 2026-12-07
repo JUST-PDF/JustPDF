@@ -15,6 +15,11 @@ export type FontBytesLoader = (weight: FontWeight) => Promise<Uint8Array>;
 export interface TextNeed {
   readonly text: string;
   readonly bold: boolean;
+  /**
+   * 라틴 글자만 있어도 유니코드(나눔고딕) 폰트를 쓴다 — OCR 텍스트 층처럼 한 줄 안에서 폰트가 섞이면
+   * 뷰어마다 표준 폰트(Helvetica) 대체 글꼴의 ascent/descent가 달라 단어마다 높이·기준선이 어긋나기 때문.
+   */
+  readonly unicode?: boolean;
 }
 
 function canEncode(font: PDFFont, text: string): boolean {
@@ -66,6 +71,10 @@ export class ExportFonts {
   async prepare(needs: Iterable<TextNeed>): Promise<void> {
     for (const need of needs) {
       const weight: FontWeight = need.bold ? 'bold' : 'regular';
+      if (need.unicode) {
+        await this.#unicodeFont(weight);
+        continue;
+      }
       const standard = await this.#standardFont(weight);
       if (!canEncode(standard, need.text)) await this.#unicodeFont(weight);
     }
@@ -77,6 +86,13 @@ export class ExportFonts {
     if (standard && canEncode(standard, text)) return standard;
     const unicode = this.#unicode.get(weight);
     if (!unicode) throw new Error(`폰트가 준비되지 않았습니다: "${text.slice(0, 20)}"`);
+    return unicode;
+  }
+
+  /** prepare()에서 unicode: true로 요청한 유니코드 폰트 */
+  unicodeFont(bold: boolean): PDFFont {
+    const unicode = this.#unicode.get(bold ? 'bold' : 'regular');
+    if (!unicode) throw new Error('유니코드 폰트가 준비되지 않았습니다.');
     return unicode;
   }
 

@@ -70,6 +70,15 @@ export function rebuildAsRaster(page: PDFPage, raster: RasterPlacement, runs: re
   const [x0, y0, x1, y1] = raster.box;
   page.drawImage(raster.image, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
 
+  drawInvisibleRuns(page, runs, fontFor);
+}
+
+/**
+ * 보이지 않는 텍스트(Tr 3) 구간을 marked-content(INVISIBLE_TEXT_TAG)로 감싸 페이지에 쓴다.
+ * 구간마다 가로 배율(Tm의 x 성분)로 글자 폭을 run.width에 맞춘다 → 검색·선택 상자가 원래 글자 자리와 겹친다.
+ * 레드액션 재구성(원본 글자)과 OCR 텍스트 층이 같은 함수를 쓴다.
+ */
+export function drawInvisibleRuns(page: PDFPage, runs: readonly InvisibleRun[], fontFor: (text: string) => PDFFont): void {
   if (runs.length === 0) return;
   const ops = [pushGraphicsState(), beginMarkedContent(INVISIBLE_TEXT_TAG), beginText(), setTextRenderingMode(TextRenderingMode.Invisible)];
   const fontKeys = new Map<PDFFont, PDFName>();
@@ -89,6 +98,21 @@ export function rebuildAsRaster(page: PDFPage, raster: RasterPlacement, runs: re
   }
   ops.push(endText(), endMarkedContent(), popGraphicsState());
   page.pushOperators(...ops);
+}
+
+/**
+ * 원본 콘텐츠를 q … Q로 감싸, 그 뒤에 덧그리는 내용이 원본이 남긴 그래픽 상태(닫지 않은 cm 등)의 영향을 받지 않게 한다.
+ * (일부 스캐너는 'W 0 0 H 0 0 cm /Im Do'만 쓰고 q/Q를 생략한다 → 그대로 덧붙이면 OCR 글자 위치가 이미지 행렬만큼 틀어진다)
+ * pdf-lib가 이 페이지에 아직 콘텐츠 스트림을 만들기 전에 호출해야 한다.
+ */
+export function isolateExistingContent(page: PDFPage): void {
+  const context = page.doc.context;
+  const start = context.register(context.contentStream([pushGraphicsState()]));
+  const end = context.register(context.contentStream([popGraphicsState()]));
+  if (!page.node.wrapContentStreams(start, end)) return;
+  const cache = page as unknown as { contentStream?: unknown; contentStreamRef?: unknown };
+  cache.contentStream = undefined;
+  cache.contentStreamRef = undefined;
 }
 
 /* ── 원본 PDF 주석·양식 ───────────────────────────────────────── */

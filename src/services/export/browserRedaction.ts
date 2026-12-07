@@ -9,7 +9,7 @@ import { INVISIBLE_TEXT_TAG } from './redaction';
 import type { CanvasFactory } from './redactionRaster';
 import { rasterizeForRedaction, readPageTextItems } from './redactionRaster';
 
-const browserCanvas: CanvasFactory = (width, height) => {
+export const browserCanvas: CanvasFactory = (width, height) => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

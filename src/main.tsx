@@ -1,8 +1,12 @@
+// 콘솔 가리기를 다른 모듈보다 먼저 설치 (API 키 격리)
+import './services/security/install';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { PlatformProvider } from './app/PlatformProvider';
 import './index.css';
+// Vision OCR 인식기를 OCR 실행기에 등록 (AI 공급자 이미지 모델 사용)
+import './services/ai/visionOcr';
 import { startPersistence } from './services/persistence';
 import { offerRecovery } from './services/persistence/recovery';
 import { createPlatform, setPlatform } from './services/platform/current';

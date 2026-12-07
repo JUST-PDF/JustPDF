@@ -47,13 +47,18 @@ import {
 } from 'lucide-react';
 import {
   activateSignatureTool,
+  aiQuick,
   deleteSelectedPages,
   duplicateSelectedPages,
   insertBlankPageAfterCurrent,
   insertImageFromFile,
+  openOcrPanel,
   rotateSelectedPages,
+  saveSearchablePdf,
   setTool,
   showCompressDialog,
+  startRegionQuestion,
+  toggleAiPanel,
   showHeaderFooterDialog,
   showImagesToPdfDialog,
   showMergeDialog,
@@ -162,9 +167,9 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
     {
       label: 'OCR',
       items: [
-        { label: '로컬 OCR', icon: ScanText, phase: 5 },
-        { label: 'Vision OCR', icon: Sparkles, phase: 5 },
-        { label: 'Searchable PDF', icon: FileSearch, phase: 5 },
+        { label: '로컬 OCR', icon: ScanText, run: () => openOcrPanel('local') },
+        { label: 'Vision OCR', icon: Sparkles, run: () => openOcrPanel('vision') },
+        { label: 'Searchable PDF', icon: FileSearch, shortcut: '검색 가능한 PDF로 저장', run: saveSearchablePdf },
       ],
     },
     {
@@ -191,18 +196,18 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
     {
       label: '요약',
       items: [
-        { label: '페이지 요약', icon: Sparkles, phase: 5 },
-        { label: '전체 요약', icon: ScrollText, phase: 5 },
+        { label: '페이지 요약', icon: Sparkles, shortcut: '현재 페이지 3줄 요약', run: () => aiQuick('summary3', 'page') },
+        { label: '전체 요약', icon: ScrollText, shortcut: '문서 전체 구조화 요약 (실행 전 예상 토큰·호출 수 확인)', run: () => aiQuick('structuredSummary', 'document') },
       ],
     },
     {
       label: '분석',
       items: [
-        { label: '영역 질문', icon: ScanSearch, phase: 5 },
-        { label: '표·수식 추출', icon: Table, phase: 5 },
-        { label: '번역', icon: Languages, phase: 5 },
+        { label: '영역 질문', icon: ScanSearch, shortcut: '영역을 드래그해 AI에게 질문', run: startRegionQuestion, activeWhen: 'snapshot' },
+        { label: '표·수식 추출', icon: Table, shortcut: '현재 페이지의 표는 Markdown, 수식은 LaTeX로', run: () => aiQuick('extractTablesMath', 'page') },
+        { label: '번역', icon: Languages, shortcut: '현재 페이지 한국어 번역 (범위는 AI 패널에서)', run: () => aiQuick('translateKo', 'page') },
       ],
     },
-    { label: '패널', items: [{ label: 'AI 패널', icon: PanelRight, phase: 5 }] },
+    { label: '패널', items: [{ label: 'AI 패널', icon: PanelRight, run: toggleAiPanel, needsDocument: false }] },
   ],
 };

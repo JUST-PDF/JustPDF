@@ -8,6 +8,7 @@ import { LeakGuardDialog } from './LeakGuardDialog';
 import { OpenUrlDialog } from './OpenUrlDialog';
 import { MergeDialog, SplitDialog } from './OrganizeDialogs';
 import { PasswordDialog } from './PasswordDialog';
+import { SettingsDialog } from './SettingsDialog';
 import { SignatureVaultDialog } from './SignatureVaultDialog';
 import { TaskProgressDialog } from './TaskProgressDialog';
 
@@ -60,6 +61,9 @@ export function DialogHost() {
       break;
     case 'compress':
       content = readyTab && <CompressDialog key={readyTab.id} tab={readyTab} />;
+      break;
+    case 'settings':
+      content = <SettingsDialog section={dialog.section} />;
       break;
     default:
       // 나머지 대화상자는 이후 Phase에서 추가

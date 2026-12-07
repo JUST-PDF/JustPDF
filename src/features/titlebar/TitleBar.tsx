@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   closeTabById,
   cycleTheme,
-  notImplemented,
+  openApiSettings,
   openFilesFromDisk,
   printDocument,
   redo,
@@ -159,7 +159,7 @@ export function TitleBar() {
 
       <div className="flex items-center gap-0.5 self-center">
         <IconButton icon={ThemeIcon} label={`${THEME_META[theme].label} (클릭하여 전환)`} onClick={cycleTheme} />
-        <IconButton icon={Settings} label="API 설정" phase={5} onClick={() => notImplemented('AI·OCR API 설정', 5)} />
+        <IconButton icon={Settings} label="API 설정" onClick={openApiSettings} />
       </div>
     </header>
   );

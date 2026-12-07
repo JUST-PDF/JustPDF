@@ -24,7 +24,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Markdown from 'react-markdown';
 import type { Components } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS, normalizeMathDelimiters } from '../../lib/markdown/plugins';
 import { openApiSettings, openOcrPanel } from '../../app/commands';
 import { IconButton, TextButton } from '../../components/ui/buttons';
 import { NumberInput, Segmented } from '../../components/ui/form';
@@ -270,8 +270,14 @@ function MessageView({ tabId, message, running }: { tabId: TabId; message: AiMes
     <div className="mr-2 rounded-md border border-line bg-panel px-2.5 py-2 text-[13px] leading-relaxed">
       {message.content ? (
         <div className="ai-markdown select-text">
-          <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS} disallowedElements={['img']} unwrapDisallowed>
-            {message.content}
+          <Markdown
+            remarkPlugins={MARKDOWN_REMARK_PLUGINS}
+            rehypePlugins={MARKDOWN_REHYPE_PLUGINS}
+            components={MARKDOWN_COMPONENTS}
+            disallowedElements={['img']}
+            unwrapDisallowed
+          >
+            {normalizeMathDelimiters(message.content)}
           </Markdown>
         </div>
       ) : (

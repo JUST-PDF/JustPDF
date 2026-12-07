@@ -1,8 +1,9 @@
-# PDF Studio — 1단계 설계안
+# PDF Studio — 설계 문서 (v0.6.1)
 
 > 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기
-> 1차: Vite 로컬 웹앱 → 추후 Tauri v2 데스크톱 앱으로 그대로 패키징
-> 작성일: 2026-12-06 · 상태: **승인됨 (2026-12-06)**. §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
+> Vite 로컬 웹앱과 Tauri v2 설치형 데스크톱 앱(Windows)을 같은 코드로 제공한다
+> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~6 완료 + v0.6.1 폴리싱**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
+> 아래 §1~§15는 1단계 설계안을 바탕으로 하되, 구현하면서 바뀐 내용을 반영해 두었다. 단계별 확정 사항은 각 Phase 메모에 있다.
 
 이 문서는 설명과 결정 사항을 담고, **핵심 계약(타입·인터페이스·좌표 변환)은 실제 컴파일되는 코드로 작성**해 두었다. 문서와 코드가 어긋나지 않도록 코드 파일이 단일 진실 공급원(Single Source of Truth)이다.
 
@@ -232,11 +233,11 @@
 - Phase 7(로컬 CLI 에이전트 브리지·내장 로컬 MCP 서버)은 `services/agents/`·`services/mcp/`에 로직을, `commands/agents.rs` 등에 얇은 명령을 둔다. 명령 이름은 `build.rs`의 `APP_COMMANDS`와 `capabilities/default.json`에 등록한다.
 
 **보안 모델**
-- **명령 허용 목록**: `build.rs`가 앱 명령 16개의 권한을 만들고, `capabilities/default.json`이 main 창에만 준다. 창 권한은 `core:default` + `destroy`·`set-title`뿐이다.
+- **명령 허용 목록**: `build.rs`가 앱 명령 16개의 권한을 만들고, `capabilities/default.json`이 main 창에만 준다. 창 권한은 `core:default` + `destroy`·`set-title`뿐이다(v0.6.1에서 발표 모드용 `set-fullscreen` 1개 추가).
 - **대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다.** 열기·저장·폴더 대화상자는 Rust 명령이 띄운다. 웹뷰 코드가 임의 경로(예: `C:\Windows\…`)를 읽거나 쓰려 하면 `not_granted`로 거부한다.
 - **파일 허용 목록** (`services/file_grants.rs`): 웹뷰는 사용자가 직접 고른 파일만 읽고 쓴다. 대상은 대화상자에서 고른 파일, 탐색기에서 끌어다 놓은 파일, 실행 인자(파일 연결·두 번째 실행)로 받은 파일, 폴더 대화상자로 고른 폴더의 바로 아래다. 자동 복구가 원본 경로를 다시 열 수 있도록 목록을 앱 데이터 폴더에 보관한다(최근 파일 1,000개·폴더 100개).
 - **로그 없음**: Rust는 아무것도 출력하지 않는다. E2E가 프로세스 출력 0자를 확인한다.
-- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/0.6.0 (Windows; desktop)`이다. 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
+- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.6.1). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
 
 **조건별 구현**
 - **조건 1 — 네이티브 NetworkAdapter** (`platform/tauri/TauriNetworkAdapter.ts`)
@@ -282,7 +283,35 @@
 - Windows만 빌드·검증했다(NSIS, 현재 사용자 설치). 코드 서명이 없어 처음 실행할 때 SmartScreen 경고가 뜰 수 있다.
 - WebView2 런타임이 필요하다. Windows 11에는 기본으로 있고, 없으면 설치 파일이 부트스트래퍼로 내려받는다.
 - 자동 업데이트는 없다.
-- ORT wasm(29.5 MB)이 설치본에 두 번 들어간다. 하나는 Vite가 onnxruntime-web의 `new URL(…wasm, import.meta.url)` 참조를 보고 내보낸 `dist/assets/` 사본이고, 다른 하나는 `vendor/ort/`다. 앱은 `vendor/ort/`만 쓴다. 설치 파일 크기는 22.5 MiB(LZMA 압축)이고, 설치 후 실행 파일은 약 26 MB다.
+- ~~ORT wasm(29.5 MB)이 설치본에 두 번 들어간다.~~ → **v0.6.1에서 해결·정정**(아래 v0.6.1 메모). Vite가 onnxruntime-web의 `new URL(…wasm, import.meta.url)` 참조를 보고 `dist/assets/`에 사본을 내보내던 문제다. 외부 wasm용 빌드로 바꿔 `vendor/ort/` 한 곳만 남겼다. 다시 재 보니 중복은 `dist/`(웹 배포물)에만 있었고, 설치 파일에는 처음부터 한 벌만 들어가 있었다. Phase 6 시점 설치 파일은 22.5 MiB(LZMA 압축), 설치 후 실행 파일은 약 26 MB였다.
+
+### 구현 중 확정한 변경 (v0.6.1 폴리싱)
+실사용에서 나온 버그·편의 기능과 문서·번들 정리다. Phase 7 전에 `polish/v0.6-ux` 브랜치에서 처리했다.
+
+**기능**
+- **Space 임시 손 도구** (§10.15): 기존에는 뷰포트 `onKeyDown`에서만 Space를 다뤄서 첫 `keydown`만 막혔다. 그래서 자동 반복 `keydown`이 화면을 아래로 밀어 내리고, 포커스된 툴바 버튼이 Space `keyup`에 다시 눌렸다. 창 전체 캡처 리스너(`app/spaceHand.ts`)로 옮기고, 최초·반복 `keydown`과 `keyup`을 모두 막는다. 도구는 플래그로만 바꾸므로 떼거나 창 포커스를 잃으면 이전 도구로 돌아간다.
+- **발표 모드** (§10.14): 홈 탭 [발표]·F5·Ctrl+L. 최종본(마스킹·수정·주석·워터마크 반영)을 검은 배경에 쪽 맞춤으로 보여 준다. 웹은 Fullscreen API, 데스크톱은 Tauri 창 전체 화면(`core:window:allow-set-fullscreen` 하나만 추가)을 쓴다. 종료하면 전체 화면·레이아웃·줌·패널·도구를 진입 전으로 되돌린다.
+- **데스크톱 단축키** (§11): Ctrl+W 탭 닫기, Ctrl+Tab/Ctrl+Shift+Tab 다음/이전 탭(순환), Ctrl+1~9 탭 직접 전환. 겹치는 Ctrl+1/2(100%·너비 맞춤)는 데스크톱에서 Ctrl+Shift+1/2로 옮겼다. 웹은 Alt+W/Alt+1~9 그대로다. 단축키 표를 순수 모듈(`app/keymap.ts`)로 분리해 플랫폼별 표와 툴팁 표기를 테스트한다.
+- **수식(KaTeX)** (§10.12): AI 응답과 메모 Markdown에 `remark-math` + `rehype-katex`. KaTeX CSS는 `main.tsx`에서 import해 번들에 넣는다. `server/bundleTrimPlugin.ts`의 `katexWoff2Only()`가 CSS의 woff/ttf 대체 경로를 빼서 글꼴은 woff2만 남긴다(WebView2·최신 브라우저는 모두 woff2 지원). 외부 출처가 없으므로 Tauri CSP를 바꾸지 않았다(`font-src 'self' blob: data:`).
+- **"새로 열기" 메뉴**: 탭 막대의 [+] 메뉴가 열리지 않거나, 탭 막대의 `overflow` 때문에 잘려서 테마 버튼 옆에 스크롤 막대가 생기던 문제를 고쳤다. 메뉴를 `document.body` 포털로 띄우고 버튼 위치에 맞춰 놓는다.
+
+**번들**
+- **ORT wasm 중복 제거**: 기본 진입점(`ort.bundle.min.mjs`)은 wasm 로더가 `new URL('ort-wasm-simd-threaded.jsep.wasm', import.meta.url)`을 품고 있어 Vite가 같은 29.5 MB 파일을 `assets/`에 한 번 더 내보냈다. `resolve.conditions`에 `onnxruntime-web-use-extern-wasm`을 넣어 `ort.min.mjs`(외부 wasm용)를 고르게 했다. 런타임 `.mjs`/`.wasm`은 지금처럼 `env.wasm.wasmPaths`(`vendor/ort/`)에서만 불러온다. `noDuplicateOrtWasm()` 플러그인이 빌드 끝에 `assets/`에 `ort-wasm*.{wasm,mjs}`가 있으면 빌드를 실패시켜 회귀를 막는다.
+  - **효과는 `dist/`(웹 배포물)에서 29.5 MB 감소다. 설치 파일 크기는 줄지 않는다.** Tauri는 자산을 brotli로 압축해 실행 파일에 넣는데, 압축본 파일 이름이 내용 해시라서 같은 wasm 두 개가 같은 파일 하나를 `include_bytes!`로 가리킨다. Rust(LLVM)는 같은 내용의 상수를 하나로 합친다(같은 4 MB 파일을 두 번 `include_bytes!`한 실험 바이너리가 4.3 MB이고 두 항목의 주소가 같음). 그래서 Phase 6 설치본에도 wasm은 한 벌(brotli 약 4.8 MB)만 들어 있었다. Phase 6 메모의 "설치본에 두 번"은 잘못된 추정이었다.
+
+**실측** — (실제 빌드한 설치본, `npm run test:desktop` 42개 검사 모두 통과)
+- **크기**: 설치 파일 22.54 MiB(v0.6.0) → 22.87 MiB(v0.6.1). 늘어난 0.33 MiB는 KaTeX CSS·woff2 글꼴과 발표 모드·수식 코드다. 실행 파일은 26.15 MB → 26.49 MB. 웹 배포물은 `dist/assets` 16 MB로, ORT wasm 사본(29.5 MB)이 없어졌다. KaTeX 글꼴은 woff2 19개이고 woff·ttf는 0개다.
+- **Space 임시 손**: 실제 WebView2에 CDP로 Space 자동 반복 keydown 20회 → `scrollTop` 200 → 200(대조: 같은 뷰포트에서 PageDown은 200 → 775). 포커스가 남은 [확대] 버튼은 Space를 떼도 줌 2 → 2. 누른 채 창 blur → 손 해제, 도구는 펜 그대로.
+- **탭 단축키**: 탭 3개에서 Ctrl+1 → 1, Ctrl+9 → 3, 끝에서 Ctrl+Tab → 1, 처음에서 Ctrl+Shift+Tab → 3, Ctrl+W → 탭 3 → 2. Ctrl+Shift+1 → 100%.
+- **발표 모드**: 2560×1440 창에서 저장하지 않은 회전이 반영된 1쪽(가로)이 2037×1440, 2쪽(세로)이 1018×1440으로 쪽에 맞게 그려진다. F5는 웹뷰를 새로고침하지 않는다. Esc 후 줌 1.25 → 1.25, 도구·패널·레이아웃 그대로, 전체 화면 해제. 앱 밖에서 창 전체 화면을 끄면 발표도 idle로 끝난다.
+- **KaTeX**: 수식 3개(블록 1)를 렌더하고, 글꼴 3종(Main·Math·Size2)을 `tauri.localhost/assets/*.woff2`에서만 받는다. CSP 위반 0건이다.
+- **로컬 OCR(바뀐 ORT 경로)**: WebGPU 6.6초, 쪽별 CER 0.74% / 0% / 0%로 Phase 6과 같다.
+
+**검증 중 발견해 고친 결함**
+- **E2E가 설치본 창으로 넘어감 → 데이터 폴더별 단일 인스턴스**: single-instance 플러그인은 앱 identifier로 Windows 뮤텍스 이름을 만든다. 그래서 설치본이 켜져 있으면 `PDFSTUDIO_DATA_DIR`로 따로 띄운 E2E 실행도 인자만 설치본 창에 넘기고 끝났다. 검증용 파일이 사용자의 창에 열리고 E2E는 대상을 찾지 못했다. 데이터 폴더를 지정한 실행은 식별자 뒤에 폴더 경로 해시를 붙여 범위를 나눈다(`services/launch.rs` `instance_identifier`, FNV-1a, 대소문자·구분자 무시). 보통 실행(설치본)의 식별자는 그대로이고, 같은 데이터 폴더끼리는 여전히 한 인스턴스다.
+- 발표 화면이 "준비 중"에서 멈출 수 있었다. 일부 환경(임베디드 브라우저)에서 `requestFullscreen()` 약속이 끝나지 않았는데 준비가 그것을 기다렸기 때문이다. 전체 화면 진입을 기다리지 않고 준비와 병렬로 돌리도록 바꿨다.
+- 레이저 포인터가 마우스를 움직이지 않고 클릭만 하면 그려지지 않았다. `pointerdown`에서도 점을 찍는다.
+- 한 줄짜리 `$$x$$`가 인라인 수식으로 렌더됐다(remark-math는 `$$`가 줄을 따로 차지해야 블록으로 본다). `normalizeMathDelimiters()`가 블록으로 바꾼다.
 
 ---
 
@@ -294,12 +323,13 @@
 | 빌드 | vite / @vitejs/plugin-react | 8.4 / 6.3 | Node 22.12+ 필요 (현재 22.17 ✓) |
 | 언어 | typescript | 7.0 | Go 네이티브 컴파일러. `baseUrl` 제거됨 → `paths`만 사용 |
 | 스타일 | tailwindcss / @tailwindcss/vite | 4.3 | CSS-first 설정(`@theme`), `@custom-variant`로 dark/sepia |
-| 아이콘·MD | lucide-react / react-markdown / remark-gfm | 1.88 / 10.1 / 4.0 | 수식 렌더링용 remark-math + rehype-katex 추가 제안 |
+| 아이콘·MD | lucide-react / react-markdown / remark-gfm | 1.88 / 10.1 / 4.0 | |
+| 수식 | remark-math / rehype-katex / katex | 6.0 / 7.0 / 0.16.47 | v0.6.1 채택. AI 응답·메모 Markdown의 `$…$`·`$$…$$`. CSS·woff2 글꼴을 번들에 포함(CDN 없음) |
 | PDF 렌더 | pdfjs-dist | **6.5** | ⚠ v6 변경점은 아래 참고 |
 | PDF 편집 | pdf-lib / @pdf-lib/fontkit | 1.17.1 / 1.1.1 | 2021년 이후 릴리스 없음(안정적이지만 유지보수 중단) → 리스크 항목 참고 |
 | ZIP | 자체 스트리밍 STORE 작성기 (+ jszip 3.10은 테스트 검증용 devDependency) | — | 원칙 P6 참고 |
 | 한글 폰트 | 나눔고딕 Regular/Bold (OFL, 정적 TTF) | — | `npm run fetch-assets`, SHA-256 검증, 서브셋 임베딩 |
-| OCR | onnxruntime-web | 1.31 | `onnxruntime-web/webgpu` 진입점, WASM 자동 폴백 |
+| OCR | onnxruntime-web | 1.31 | `onnxruntime-web` 진입점을 `onnxruntime-web-use-extern-wasm` 조건으로 해석(`ort.min.mjs`, wasm 미포함). 런타임 `.mjs`/`.wasm`은 `env.wasm.wasmPaths` = `vendor/ort/`. EP `['webgpu', 'wasm']`, WASM 자동 폴백 |
 | 상태 | zustand / immer | 5.1 / 11.2 | Immer 패치로 Undo/Redo |
 | 저장 | idb | 8.0 | |
 | 정렬 DnD | @dnd-kit/core · sortable | 6.3 / 10.0 | 썸네일·탭·이미지 목록 재정렬 (직접 구현 대비 접근성·터치 지원) |
@@ -369,9 +399,11 @@ pdf-studio/
 ├─ scripts/
 │  └─ fetch-assets.mjs         # 나눔고딕 · (Phase 5) PaddleOCR ONNX 모델 다운로드 + SHA-256 검증
 ├─ public/
-│  ├─ fonts/                   # NotoSansKR-Regular.ttf / -Bold.ttf   (스크립트로 받음, git 제외)
-│  └─ models/ocr/              # det.onnx · rec_korean.onnx · dict.txt (스크립트로 받음, git 제외)
-│     ※ 자동 복사: /pdfjs/{cmaps,standard_fonts,wasm,iccs}/ · /ort/*.wasm
+│  ├─ fonts/                   # NanumGothic-Regular.ttf / -Bold.ttf + OFL (스크립트로 받음, git 제외)
+│  ├─ models/ocr/              # det.onnx · rec_korean.onnx · dict.txt (스크립트로 받음, git 제외)
+│  └─ vendor/                  # pdfjs/{cmaps,standard_fonts,wasm,iccs} · ort/ort-wasm-simd-threaded.jsep.{mjs,wasm}
+│     ※ vendor/는 플러그인 없이 scripts/copy-vendor-assets.mjs(npm postinstall, node_modules에서 복사)가 채운다.
+│       ORT wasm은 이 한 곳에만 있다(v0.6.1에서 dist/assets 중복 제거)
 ├─ docs/DESIGN.md              # 이 문서
 └─ src/
    ├─ main.tsx · App.tsx · index.css
@@ -477,7 +509,8 @@ interface PageRef { id: PageId; content: PageContent; rotation: Rotation }
 |---|---|---|
 | `useDocumentsStore` | 탭 목록·순서·활성 탭, 탭별 `DocModel`·히스토리·보기 상태(줌/스크롤/레이아웃)·선택·페이지 기하 | IndexedDB (autosave) |
 | `useUiStore` | 테마, 리본 탭, 활성 도구 + 도구별 옵션, 좌/우 패널, 대화상자, 검색, 드래그 미리보기, 토스트 | 테마·도구 옵션만 localStorage |
-| `useSettingsStore` | AI Provider 목록(Base URL·API Key·Model), OCR·내보내기 설정, 최근 URL | localStorage (키는 선택적으로 sessionStorage) |
+| `useSettingsStore` | AI Provider 목록(Base URL·Model·전송 방식), OCR·내보내기 설정, 최근 URL. **API 키는 두지 않는다** | localStorage |
+| `keyVault` (스토어 아님, `services/security/keyVault.ts`) | Provider별 API 키. 설정·문서 상태와 격리하고 `subscribe`/`version`으로 UI에 알린다. 콘솔·오류 문구 가림(`secrets()`)의 원천 | localStorage `pdfstudio.apiKeys.v1` (옵션: 이 세션만 → sessionStorage) |
 | `useOcrStore` | OCR 작업 큐·진행률·백엔드(webgpu/wasm) | 휘발 |
 | `useAiStore` | 탭별 대화 스레드·스트리밍 상태 | 휘발 |
 | `useSignatureStore` | 서명·도장 보관함 메타 (PNG는 IndexedDB assets) | IndexedDB |
@@ -649,7 +682,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 
 ### 10.8 영구 마스킹 (Redaction)
 "검은 박스 덮기"가 아니라 **복구 불가능한 제거**다. 내보내기 2차 패스에서 처리한다.
-1. 1차 패스(§10.9) 결과를 pdf.js로 열고, 레드액션이 있는 페이지만 설정 DPI(기본 300)로 렌더한다. 이때 마스킹 영역을 채운다.
+1. 1차 패스(§10.9) 결과를 pdf.js로 열고, 레드액션이 있는 페이지만 **250 DPI**(`REDACTION_DPI`, 조건 200~300 DPI의 중간값)로 렌더한다. 이때 마스킹 영역을 채운다. 아주 큰 페이지는 픽셀 상한(4,000만 px)을 넘지 않도록 DPI를 낮추되 150 DPI(`REDACTION_MIN_DPI`) 아래로는 내리지 않는다.
 2. **같은 페이지 객체를 제자리에서 재구성**한다. `/Contents`를 래스터 이미지 1장을 그리는 새 스트림으로 바꾸고, `/Resources`를 새 사전으로 교체하고, `/Annots`는 영역과 겹치지 않는 링크와 노트만 다시 만든다. 페이지 참조가 유지되므로 목차(Outline) 링크가 깨지지 않는다.
 3. 마스킹 영역과 **겹치지 않는** 텍스트 항목은 투명 텍스트(Tr 3)로 다시 넣어 검색과 복사를 유지한다(OCR 텍스트 포함). 겹치는 항목은 통째로 버린다.
 4. 영역과 겹치는 AcroForm 필드는 제거한다.
@@ -679,13 +712,13 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 - **앱 재편집 round-trip**: 앱이 만든 네이티브 주석에 `/NM pdfstudio:<id>`와 JSON 데이터를 같이 기록한다. 다시 열면 pdf-lib 전처리로 이 주석을 모델로 되살리고 렌더용 바이트에서는 제거한다. 저장했다가 다시 열어도 편집할 수 있다. 기록하는 JSON은 반드시 `sanitizeForEmbed()` 정제를 거친다(원칙 P3: 레드액션 객체·`originalText`·영역과 겹치는 객체 제외).
 
 ### 10.10 변환 · 압축 · 인쇄
-- **PDF → 이미지**: 최종 PDF를 pdf.js로 렌더한다(150/300 DPI, PNG/JPG). 페이지가 여러 개면 jszip으로 묶는다. 한 장씩 순차 처리하고 매번 해제해서 메모리를 일정하게 유지한다.
+- **PDF → 이미지**: 최종 PDF를 pdf.js로 렌더한다(150/300 DPI, PNG/JPG). 페이지가 여러 개면 자체 스트리밍 STORE ZIP 작성기(`lib/zip/storeZipWriter.ts`)로 묶는다. 한 장씩 렌더 → 인코딩 → ZIP 항목으로 바로 흘려보내고 매번 해제해서 메모리를 일정하게 유지한다. jszip은 모든 파일을 메모리에 모은 뒤에야 압축을 만들기 때문에 앱에서는 쓰지 않고, 출력 ZIP을 jszip으로 다시 읽는 호환성 테스트에만 쓴다(devDependency).
 - **이미지 → PDF**: 이미지 목록을 정렬하고, 페이지 크기(이미지 원본 / A4 맞춤)를 고른 뒤 embedJpg/embedPng로 만든다. WebP는 캔버스로 변환한다.
 - **압축 (무손실 / 고화질 200 DPI·JPEG 85% / 균형 150 DPI·70% / 최소 용량 100 DPI·50%)** — `services/export/compress.ts`, 구현은 Phase 4 메모 참고. ① 구조 최적화(중복 글꼴·이미지·ICC·ToUnicode 스트림 합치기, 썸네일 제거, GC, 비압축 스트림 Flate, Object Streams) ② 8비트 RGB·회색 이미지(DCT·Flate, PNG 예측자 포함)를 목표 DPI로 줄여 JPEG로 재인코딩한다. 새 JPEG가 원본보다 10% 이상 작을 때만 교체한다. CMYK·Indexed·16비트·마스크·색 키 마스크·`/Decode`·JPX·JBIG2·CCITT는 건너뛴다. 처리 전후 용량과 감소율(%)을 보여 준다. (계획의 ③ 스캔본 페이지 단위 래스터 재생성은 하지 않는다 — ②가 같은 효과를 내면서 글자·벡터를 그대로 둔다.)
 - **인쇄 (Ctrl+P)**: 브라우저 기본 인쇄를 가로챈다. 저장과 같은 경로로 합성한 최종 PDF를 페이지별 200 DPI PNG로 렌더해 인쇄 전용 컨테이너에 넣고 `window.print()`를 호출한다. iframe으로 PDF를 인쇄하는 방식은 브라우저마다 동작이 달라서 이 방식을 쓴다. WebView2에서도 같은 방식으로 동작한다.
 
 ### 10.11 하이브리드 OCR
-- **모드 A (로컬)**: 전용 Web Worker에서 `onnxruntime-web/webgpu`를 실행한다(EP: `['webgpu', 'wasm']`, wasm 파일은 로컬 `/ort/`).
+- **모드 A (로컬)**: 전용 Web Worker에서 onnxruntime-web을 실행한다(EP: `['webgpu', 'wasm']`). 런타임 `.mjs`/`.wasm`은 로컬 `vendor/ort/`에서만 불러온다(`env.wasm.wasmPaths`). 번들러는 wasm을 품지 않는 `ort.min.mjs`를 고르므로 wasm 사본이 `assets/`에 생기지 않는다(`server/bundleTrimPlugin.ts`가 빌드 때 검사).
   - 파이프라인: 페이지를 200~300DPI `ImageBitmap`으로 렌더해서 transfer → **DBNet 검출**(긴 변 ≤ 1600, 32배수 리사이즈, 정규화, 확률맵 임계값, 연결 요소, 박스 확장) → **인식**(높이 48 리사이즈, 배치 8, CTC greedy 디코드, 사전) → 줄 박스(px) → 메인 스레드에서 `regionPixelRectToPdf`로 PDF 좌표 변환.
   - 진행률은 det/rec 단계별로 보낸다. 취소하면 배치 사이에서 중단하고, 강제 취소는 워커를 terminate한다. 끝나면 `session.release()`를 호출하고, 60초 동안 쉬면 워커를 종료한다.
   - 모델: PaddleOCR PP-OCRv5 mobile 검출 + 한국어 인식 모델의 ONNX 변환본(Apache-2.0). 정확한 배포처와 체크섬은 Phase 5에서 확인해 `scripts/fetch-assets.mjs`에 고정한다. 한국어 사전에는 영문과 숫자가 포함되어 `kor+eng`을 커버한다.
@@ -707,8 +740,8 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
   | Upstage | `https://api.upstage.ai/v1` |
   | Custom / Ollama / vLLM | `http://localhost:11434/v1` · `http://localhost:8000/v1` |
 
-- 키는 `localStorage`에만 저장한다(옵션으로 sessionStorage). 코드, 로그, 에러 detail에는 절대 넣지 않는다. 연결 테스트는 `GET /models`를 먼저 시도하고, 실패하면 `max_tokens: 1` 채팅 요청으로 확인한다.
-- **스트리밍**: `request()`의 `body` 스트림을 `lib/sse.ts`로 파싱한다(`data:` 줄 버퍼링, `[DONE]`, 오류 이벤트). AbortController로 중지할 수 있다. Markdown은 `react-markdown` + `remark-gfm`으로 렌더하고, 수식 렌더를 위해 `remark-math` + `rehype-katex` 추가를 제안한다.
+- 키는 `keyVault`(§6)를 거쳐 `localStorage`에만 저장한다(옵션으로 sessionStorage). 코드, 로그, 에러 detail에는 절대 넣지 않는다. 연결 테스트는 `GET /models`를 쓰지 않고 **짧은 채팅 요청(최대 32토큰) 한 번**으로 한다. 키 권한과 모델 이름을 한 번에 확인하기 위해서다(Phase 5 메모). 지연 시간과 응답 모델을 보여 준다.
+- **스트리밍**: `request()`의 `body` 스트림을 `lib/sse.ts`로 파싱한다(`data:` 줄 버퍼링, `[DONE]`, 오류 이벤트). AbortController로 중지할 수 있다. Markdown은 `react-markdown` + `remark-gfm` + **`remark-math` + `rehype-katex`**(v0.6.1)로 렌더한다. 플러그인 구성은 `lib/markdown/plugins.ts` 한 곳에서 AI 패널과 메모가 같이 쓴다. `$…$`(인라인)·`$$…$$`(블록)를 지원하고, 모델이 자주 내는 `\(…\)`·`\[…\]`와 한 줄짜리 `$$…$$`는 `normalizeMathDelimiters()`가 코드 블록을 건드리지 않고 바꾼다. KaTeX 옵션은 `throwOnError: false`(잘못된 수식은 빨간 원문), `trust: false`(`\href`·`\url` 등 차단), `maxSize`·`maxExpand` 제한이다.
 - **컨텍스트**: 현재 페이지, 범위, 전체, 드래그 선택, 스냅샷 이미지. 페이지 텍스트가 30자 미만이고 이미지가 있으면 **스캔본으로 판정**하고 "OCR 먼저 실행 / Vision 모드로 질문"을 제안한다.
 - **토큰 한도 대응**: `estimateTokens()`는 보수적으로 추정한다(한글 음절 ≈ 1토큰, 그 외 ≈ 3.5자/토큰). 입력이 `contextWindow × 0.6`을 넘으면 **페이지 경계 청킹 → 청크별 요약(동시 2개) → 최종 통합**의 Map-Reduce로 자동 분기하고, 진행 상황("청크 3/8")을 표시한다. Map 결과 합계도 넘치면 범위 지정을 안내한다.
 - 원클릭 프리셋 5종을 두고, 응답마다 **[현재 페이지에 노트로 삽입]** 버튼으로 `NoteAnnotation(origin: 'ai')`을 만든다.
@@ -720,19 +753,47 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 - 저장 용량 초과(`QuotaExceededError`)는 한 번만 안내하고 자동 저장을 멈춘다. 원본·자산은 남은 공간(`navigator.storage.estimate`)이 모자라면 저장을 건너뛴다.
 - 참조가 끊긴 asset과 source는 시작할 때(복구할 세션이 없으면)와 복구 대화상자를 닫을 때 GC한다.
 
+### 10.14 발표 모드 (v0.6.1, `features/presentation/`)
+- **시작**: 홈 탭 [발표] · F5 · Ctrl+L. 현재 쪽부터 시작한다. **Esc**로 끝낸다.
+- **화면**: `document.body`에 포털로 띄운 전용 화면(z 80)이 앱 전체를 덮는다. 검은 배경에 쪽 하나를 화면에 맞춰(fit-page, HiDPI) 그린다. 앱 루트(`#root`)는 `inert` + `aria-hidden`이라 리본·탭·사이드바·편집 도구·포커스된 버튼이 키를 받지 않는다. 마우스를 화면 아래 120px로 옮기면 반투명 조작 막대(HUD: 이전/다음·쪽 번호·레이저·종료)가 나타나고, 마우스가 가만히 있으면 커서를 숨긴다.
+- **내용은 최종본**: 인쇄와 같은 합성 경로(`exportTabPdf`)로 만든 PDF를 그린다. 주석·본문 수정·영구 마스킹·양식 값·워터마크·머리글/바닥글·회전이 저장 결과와 같다. 편집이 없는 문서(`isPristine`)는 이미 열려 있는 원본을 그대로 쓴다. Leak Guard에 걸리면 발표를 멈추고 인쇄·저장과 같은 확인창을 띄운다([모두 마스킹하고 발표]).
+- **조작** (`slides.ts`, 순수 함수 + 테스트): 다음 쪽 → ↓ PageDown Space Enter·좌클릭·휠 아래 / 이전 쪽 ← ↑ PageUp Backspace Shift+Space·우클릭·휠 위(휠은 한 동작에 한 쪽) / Home·End 처음·끝 / 숫자 입력 후 Enter로 그 쪽 / **L** 레이저 포인터(빨간 빛 + 220 ms 꼬리, 캔버스) / **B**(또는 `.`) 검은 화면 · **W**(또는 `,`) 흰 화면, 같은 키나 아무 넘김 키로 돌아옴. Ctrl 조합은 모두 삼키고(발표 중 저장·인쇄 방지), Alt 조합(Alt+Tab·Alt+F4)과 F11·F12는 그대로 둔다.
+- **전체 화면** (`fullscreen.ts`): 웹은 Fullscreen API(`documentElement.requestFullscreen`), 데스크톱은 Tauri 창 `setFullscreen`(권한 `core:window:allow-set-fullscreen` 하나만 추가). 전체 화면 진입은 기다리지 않고 준비와 병렬로 진행한다(일부 환경은 `requestFullscreen` 약속이 끝나지 않음). 발표 전에 이미 전체 화면이었다면 종료 후에도 그대로 둔다. **사용자가 OS·브라우저 쪽에서 전체 화면을 빠져나오면**(웹 `fullscreenchange`, 데스크톱 `onResized` + `isFullscreen`) 발표도 함께 끝난다.
+- **복원**: 진입 전 활성 탭·도구·리본 탭·좌우 패널·페이지 구성 그리드·보기 상태(레이아웃·줌·맞춤·보기 회전)·포커스를 스냅샷으로 남겼다가 종료할 때 그대로 되돌린다. 마지막으로 보여 준 쪽으로 뷰어를 옮긴다(쪽을 넘기지 않았으면 스크롤 위치까지 그대로).
+- 발표 중에는 전역 단축키(`useGlobalShortcuts`)·붙여넣기(`useClipboardPaste`)·Space 임시 손이 모두 꺼진다.
+
+### 10.15 Space 임시 손 도구 (v0.6.1, `app/spaceHand.ts`)
+- 창 전체에 캡처 단계 `keydown`/`keyup` 리스너 하나를 둔다. 포커스가 입력 요소(`input`·`textarea`·`select`·`contenteditable`)에 **없으면** Space의 최초 `keydown`, 반복 `keydown`(`e.repeat`), `keyup` 모두에서 `preventDefault()`를 호출한다. 그래서 Chromium이 keypress 단계에서 하는 Space 스크롤도, 포커스된 툴바 버튼의 Space `keyup` 클릭도 일어나지 않는다.
+- 누르는 동안 UI 스토어의 `spaceHand` 플래그만 켠다. `activeTool`은 바꾸지 않으므로 떼면(또는 창 `blur`·`visibilitychange: hidden`이면) 원래 도구로 그대로 돌아간다. 뷰어는 `tool === 'hand' || spaceHand`일 때 손 도구로 그리고, 끌기 중 글자 선택이 생기지 않게 `user-select: none`(`.viewer-hand`)을 건다.
+- 수정 키(Ctrl·Alt·Meta)와 같이 누르거나 한글 조합 중(`isComposing`)이면 관여하지 않는다. 누르는 중에 포커스가 입력란으로 옮겨 가면 손 도구를 놓는다.
+- 테스트: `spaceHand.test.ts`가 "막지 않으면 스크롤된다"를 흉내 내는 가짜 브라우저로 반복 30회 뒤 `scrollTop`이 0인지, 포커스된 버튼이 다시 눌리지 않는지 확인한다. 데스크톱 E2E는 실제 WebView2에 CDP로 Space 자동 반복 20회를 보내 `scrollTop` 불변을 확인한다.
+
 ---
 
 ## 11. 단축키
 
 | 범주 | 키 |
 |---|---|
-| 파일 | Ctrl+O 열기 · **Ctrl+Shift+O URL 열기** · Ctrl+S 저장 · Ctrl+Shift+S 다른 이름 · Ctrl+P 인쇄 · Alt+W 탭 닫기 · Alt+1~9 탭 전환 (웹에서는 Ctrl+W/Ctrl+Tab을 브라우저가 가로채므로 대체. Tauri에서 Ctrl 조합으로 재매핑) |
+| 파일 | Ctrl+O 열기 · **Ctrl+Shift+O URL 열기** · Ctrl+S 저장 · Ctrl+Shift+S 다른 이름 · Ctrl+P 인쇄 |
+| 탭 | 아래 플랫폼별 표 |
 | 편집 | Ctrl+Z 실행취소 · Ctrl+Y / Ctrl+Shift+Z 다시실행 · Ctrl+C/V 복사·붙여넣기 · Ctrl+D 복제 · Delete 삭제 · 방향키 1pt 이동(Shift 10pt) · Esc 취소/선택 해제 |
-| 보기 | Ctrl+F 검색 · Enter/Shift+Enter(F3) 다음/이전 · Ctrl+휠 · Ctrl+= / Ctrl+- 줌 · Ctrl+0 페이지 맞춤 · Ctrl+1 100% · Ctrl+2 너비 맞춤 |
-| 도구 | V 선택 · H 손(Space 누르는 동안 임시 손) · E 본문 수정 · T 텍스트 박스 · P 펜 · Shift+E 지우개 · R 사각형 · O 원 · L 직선 · A 화살표 · N 노트 · K 형광펜 (스냅샷은 홈 탭 버튼). 같은 도구를 다시 누르거나 Esc → 선택 도구 |
+| 보기 | Ctrl+F 검색 · Enter/Shift+Enter(F3) 다음/이전 · Ctrl+휠 · Ctrl+= / Ctrl+- 줌 · Ctrl+0 페이지 맞춤 · 100%·너비 맞춤은 아래 플랫폼별 표 |
+| 발표 | **F5 · Ctrl+L** 발표 시작 (L 단독은 직선 도구 그대로) · 발표 중 키는 §10.14 |
+| 도구 | V 선택 · H 손 · **Space 누르는 동안 임시 손**(떼거나 창이 포커스를 잃으면 원래 도구) · E 본문 수정 · T 텍스트 박스 · P 펜 · Shift+E 지우개 · R 사각형 · O 원 · L 직선 · A 화살표 · N 노트 · K 형광펜 (스냅샷은 홈 탭 버튼). 같은 도구를 다시 누르거나 Esc → 선택 도구 |
 | 인라인 편집기 | 본문 수정: Enter 확정 · 텍스트 박스·메모: Enter 줄바꿈, Ctrl+Enter 확정 · Esc 취소 · 바깥 클릭 확정. 한글 조합 중의 키는 IME에 맡긴다 |
 
-입력 필드나 `contenteditable`에 포커스가 있으면 단일 키 단축키는 무시한다. Ctrl+S, Esc 등은 그대로 동작한다.
+**플랫폼별 조합** (`src/app/keymap.ts`, v0.6.1). 웹에서는 브라우저가 Ctrl+W·Ctrl+Tab·Ctrl+1~9를 가로채서 Alt 조합을 쓴다. 데스크톱(Tauri)에는 가로챌 브라우저가 없으므로 일반 문서 앱과 같은 Ctrl 조합을 쓰고, 그 때문에 100%·너비 맞춤을 Ctrl+Shift+1/2로 옮겼다. 웹의 Alt 조합과 Ctrl+Shift+1/2는 두 플랫폼 공통 별칭으로 남아 있다.
+
+| 명령 | 웹 | 데스크톱 (Tauri) |
+|---|---|---|
+| 탭 닫기 | Alt+W | **Ctrl+W** (Alt+W도 됨) |
+| 다음 / 이전 탭 | — | **Ctrl+Tab / Ctrl+Shift+Tab** (끝에서 처음으로 순환, 입력란에서도 동작) |
+| 탭 직접 전환 | Alt+1~9 | **Ctrl+1~9** (Alt+1~9도 됨). 9는 마지막 탭 |
+| 100% | Ctrl+1 (Ctrl+Shift+1도 됨) | **Ctrl+Shift+1** |
+| 너비 맞춤 | Ctrl+2 (Ctrl+Shift+2도 됨) | **Ctrl+Shift+2** |
+| 발표 F5 | 문서가 없으면 브라우저 새로고침 그대로 | 항상 소비(웹뷰 새로고침 방지) |
+
+툴팁의 단축키 표기(`shortcutLabel`)도 플랫폼에 맞춰 바뀐다. 입력 필드나 `contenteditable`에 포커스가 있으면 단일 키 단축키는 무시한다. Ctrl+S, Esc 등은 그대로 동작한다. 발표 중에는 전역 단축키·붙여넣기가 모두 꺼지고 발표 화면만 키를 받는다.
 
 ---
 
@@ -765,7 +826,8 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 | 주석 호환성 (P2) | Vitest + pdf.js + PDFium WASM | 모든 네이티브 주석의 `/AP /N` 존재·BBox 검사 ✅, 회전 0/90/180/270에서 두 엔진의 주석 픽셀 위치·색 비교 ✅ (`crossEngine.test.ts`), 한글 양식 값 외관 ✅ (`formFill.test.ts`) |
 | 레드액션 보안 (P3) | Vitest | 비밀 문자열 픽스처 → **출력 전체 스트림·메타데이터·앱 JSON·텍스트 추출 기준 0건** ✅, 정책상 남는 항목은 Leak Guard가 보고 ✅ |
 | 압축 | Vitest + @napi-rs/canvas | 단계별 크기 순서, 다운샘플 DPI 상한, 마스크·글자·양식·앱 주석 보존, 중복 스트림 합치기, PNG 예측자 ✅ (`compress.test.ts`) |
-| E2E (선택) | Playwright | 열기 → 주석 → 저장 → 다시 열기 |
+| 단축키·발표·수식 (v0.6.1) | Vitest | 플랫폼별 키맵·툴팁 표기(`keymap.test.ts`), Space 반복 입력 시 `scrollTop` 불변·버튼 재클릭 없음(`spaceHand.test.ts`), 발표 키·휠·쪽 맞춤(`slides.test.ts`), 수식 구분자 정규화·KaTeX 렌더(`math.test.ts`), 번들 검사(`bundleTrimPlugin.test.ts`) |
+| 데스크톱 E2E | `scripts/e2e-desktop.mjs` (CDP → WebView2) | 실제 빌드한 exe: 오프라인 자산·CSP·로컬 OCR·SSE·키 비노출·Ctrl+S·단일 인스턴스·인쇄·닫기 확인 + Space 손·탭 단축키·발표 모드·KaTeX·ORT 번들 |
 
 ---
 
@@ -794,12 +856,24 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 3. **스마트 본문 수정 기본 동작**: 가림 + 덧쓰기가 기본이고 "원문 완전 제거"는 옵션이다. **권장: 이대로**.
 4. **로컬 자산 조달**: 폰트와 OCR 모델을 `npm run fetch-assets`로 받는다(체크섬 검증, git 제외). **권장: 이대로**. 직접 파일을 넣는 방식도 지원한다.
 5. **프로젝트명**: 가칭 `pdf-studio` / "PDF Studio".
-6. **추가 의존성 승인**: `@dnd-kit/*`(드래그 정렬), `vite-plugin-static-copy`(오프라인 자산), `remark-math` + `rehype-katex`(수식 렌더).
+6. **추가 의존성 승인**: `@dnd-kit/*`(드래그 정렬), `remark-math` + `rehype-katex` + `katex`(수식 렌더, v0.6.1에서 채택). 오프라인 자산 복사는 플러그인 없이 `scripts/copy-vendor-assets.mjs`(postinstall)로 한다(Phase 1 변경, §1).
 
 ---
 
-## 16. Phase 1 미리보기 (승인 후 착수)
+## 16. 현재 상태 (v0.6.1)
 
-**범위**: 프로젝트 세팅(Vite 8 + React 19 + TS 7 strict + Tailwind v4 + Vitest), 리본 UI 7개 탭 껍데기(Home 도구 동작), 멀티 탭(탭별 줌·스크롤·히스토리 독립), 파일 열기와 드래그 앤 드롭, **URL 열기 + Vite 프록시 + arXiv 변환**, Lazy Rendering 뷰어(HiDPI, 캔버스 해제), 줌(Ctrl+휠, 커서 기준), 맞춤, 연속/단면/양면 보기, 보기 회전, 라이트/다크/세피아 테마, 검색(Ctrl+F), 좌측 사이드바(썸네일·목차·주석 목록 틀), 웹 `StorageAdapter`/`NetworkAdapter` 구현.
+| 단계 | 태그 | 내용 |
+|---|---|---|
+| Phase 1 | `v0.1.0-phase1` | 코어 뷰어: 리본·멀티 탭, 열기·드래그 앤 드롭, URL 열기(프록시·arXiv), Lazy Rendering(HiDPI), 줌·맞춤·보기 모드, 테마, 검색, 사이드바 |
+| Phase 2 | `v0.2.0-phase2` | 페이지 구성(재정렬·회전·삭제·복제·병합·분할), 클립보드·스냅샷, 변환(PDF↔이미지), 워터마크·머리글 |
+| Phase 3 | `v0.3.0-phase3` | 스마트 본문 수정·주석 도구·서명 보관함, 한글 IME, 자동 저장·복구 |
+| Phase 4 | `v0.4.0-phase4` | 최종 내보내기(네이티브 주석 /AP·재편집 round-trip), 영구 마스킹 + Leak Guard, 교차 엔진 호환성, 인쇄, 압축 |
+| Phase 5 | `v0.5.0-phase5` | 하이브리드 OCR(로컬 PP-OCRv5·Vision API), Searchable PDF, AI 어시스턴트(BYOK·스트리밍·Map-Reduce) |
+| Phase 6 | `v0.6.0-phase6` | Tauri v2 설치형 데스크톱 앱(네이티브 HTTP·파일·단일 인스턴스·오프라인 번들·CSP) |
+| 폴리싱 | v0.6.1 (`polish/v0.6-ux`) | Space 임시 손, 발표 모드, 데스크톱 탭 단축키, KaTeX 수식, ORT wasm 중복 제거, "새로 열기" 메뉴, 문서 정리 — 위 "구현 중 확정한 변경 (v0.6.1 폴리싱)" |
 
-**검증 방법(예정)**: `npm install` → `npm run dev` → http://localhost:5173 에서 로컬 PDF 열기, 드래그 앤 드롭, arXiv `abs` 주소 열기, 300페이지 이상 문서로 스크롤·메모리 확인(DevTools Memory), `npm test`, `npm run typecheck`.
+**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.6.1)을 쓴다. 데스크톱 UA(`PDFStudio/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
+
+**검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets` · `npx tauri build` 후 `npm run test:desktop`(실제 빌드한 exe를 CDP로 구동).
+
+**다음 단계 — Phase 7**: 로컬 CLI 에이전트 브리지와 내장 로컬 MCP 서버. Rust 쪽 자리(`services/agents/`·`services/mcp/`, 얇은 `commands/*`)는 Phase 6 메모에 정해 두었다.

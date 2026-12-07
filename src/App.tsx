@@ -6,8 +6,10 @@ import { useNativeDragStore } from './app/fileDropTargets';
 import { useBlockBrowserZoom, useUnsavedChangesGuard } from './app/useAppGuards';
 import { useClipboardPaste } from './app/useClipboardPaste';
 import { useGlobalShortcuts } from './app/useGlobalShortcuts';
+import { useSpaceHand } from './app/spaceHand';
 import { Toaster } from './components/ui/Toaster';
 import { DialogHost } from './features/dialogs/DialogHost';
+import { PresentationHost } from './features/presentation/PresentationView';
 import { Ribbon } from './features/ribbon/Ribbon';
 import { RightPanel } from './features/rightpanel/RightPanel';
 import { Sidebar } from './features/sidebar/Sidebar';
@@ -29,6 +31,7 @@ export function App() {
   const nativeDragging = useNativeDragStore((s) => s.active && !s.overTarget);
 
   useGlobalShortcuts();
+  useSpaceHand();
   useClipboardPaste();
   useBlockBrowserZoom();
   useUnsavedChangesGuard();
@@ -74,6 +77,7 @@ export function App() {
       <StatusBar />
       <DialogHost />
       <Toaster />
+      <PresentationHost />
       {(dragging || nativeDragging) && (
         <div className="pointer-events-none fixed inset-0 z-40 grid place-items-center bg-accent/10 backdrop-blur-[1px]">
           <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-accent bg-panel px-10 py-8 text-accent shadow-xl">

@@ -15,7 +15,7 @@
 //!     http.rs          reqwest 스트리밍·시간 제한·오류 정제
 //!     file_grants.rs   사용자가 고른 경로만 허용 (영속)
 //!     file_io.rs       임시 파일 → 교체 저장
-//!     launch.rs        argv → 파일 경로
+//!     launch.rs        argv → 파일 경로, 단일 인스턴스 범위(데이터 폴더별)
 //! ```
 //! Phase 7에서 로컬 CLI 에이전트 브리지(Claude Code·Codex 등)와 내장 로컬 MCP 서버를 더할 때는
 //! `services/agents/`·`services/mcp/`에 로직을, `commands/agents.rs` 등에 얇은 명령을 두고,
@@ -40,6 +40,8 @@ pub const EVENT_OPEN_FILES: &str = "pdfstudio://open-files";
 pub const EVENT_FILES_DROPPED: &str = "pdfstudio://files-dropped";
 
 const MAIN_WINDOW: &str = "main";
+/// 데이터 폴더 바꾸기 (E2E 검증 격리·휴대용 실행). 단일 인스턴스 범위도 이 폴더 단위로 나뉜다 (launch::instance_identifier)
+const DATA_DIR_ENV: &str = "PDFSTUDIO_DATA_DIR";
 /// wry 기본값과 같다 (직접 인자를 줄 때도 유지해야 함): 미니 메뉴·PDF UI·SmartScreen 끄기
 const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
@@ -96,8 +98,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // PDFSTUDIO_DATA_DIR: 데이터 폴더 바꾸기 (E2E 검증 격리·휴대용 실행)
-    let custom_data_dir = std::env::var_os("PDFSTUDIO_DATA_DIR").map(PathBuf::from);
+    let custom_data_dir = std::env::var_os(DATA_DIR_ENV).map(PathBuf::from);
     let data_dir = match &custom_data_dir {
         Some(dir) => dir.clone(),
         None => app.path().app_data_dir()?,
@@ -136,6 +137,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // 데이터 폴더를 지정한 실행은 설치본과 다른 단일 인스턴스 범위 (지정하지 않으면 식별자 그대로)
+    let custom_data_dir = std::env::var_os(DATA_DIR_ENV).map(PathBuf::from);
+    let identifier = launch::instance_identifier(&context.config().identifier, custom_data_dir.as_deref());
+    context.config_mut().identifier = identifier;
+
     tauri::Builder::default()
         // single-instance는 가장 먼저 등록해야 두 번째 프로세스가 다른 초기화 전에 넘겨주고 끝난다
         .plugin(tauri_plugin_single_instance::init(on_second_instance))
@@ -169,6 +176,6 @@ pub fn run() {
             commands::files::write_stream_finish,
             commands::files::write_stream_abort,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("PDF Studio를 시작하지 못했습니다");
 }

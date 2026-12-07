@@ -1,7 +1,7 @@
 {
   "name": "pdf-studio",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기",
   "type": "module",
   "engines": {
@@ -33,6 +33,7 @@
     "@tauri-apps/api": "2.13.0",
     "idb": "^8.0.4",
     "immer": "^11.2.14",
+    "katex": "^0.16.47",
     "lucide-react": "^1.88.0",
     "onnxruntime-web": "^1.31.1",
     "pdf-lib": "^1.17.1",
@@ -40,7 +41,9 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

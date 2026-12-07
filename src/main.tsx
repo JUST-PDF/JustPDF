@@ -4,6 +4,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { PlatformProvider } from './app/PlatformProvider';
+// KaTeX(AI 패널·메모의 수식) — 폰트까지 앱 자산으로 번들 (CDN 없음, 데스크톱 오프라인 CSP font-src 'self')
+import 'katex/dist/katex.min.css';
 import './index.css';
 // Vision OCR 인식기를 OCR 실행기에 등록 (AI 공급자 이미지 모델 사용)
 import './services/ai/visionOcr';

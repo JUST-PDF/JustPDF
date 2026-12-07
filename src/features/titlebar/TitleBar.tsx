@@ -1,5 +1,6 @@
 import { FileText, FolderOpen, Globe, LoaderCircle, Moon, Plus, Printer, Redo2, Save, Settings, Sun, Coffee, TriangleAlert, Undo2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
   closeTabById,
@@ -12,12 +13,16 @@ import {
   showOpenUrlDialog,
   undo,
 } from '../../app/commands';
+import { shortcutLabel } from '../../app/keymap';
 import { IconButton } from '../../components/ui/buttons';
 import { cn } from '../../lib/cn';
+import { detectPlatformKind } from '../../services/platform';
 import { isDirty } from '../../store/documents/selectors';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
+
+const CLOSE_TAB_SHORTCUT = shortcutLabel('closeTab', detectPlatformKind());
 
 function TabButton({ id, active }: { id: TabId; active: boolean }) {
   const info = useDocumentsStore(
@@ -59,7 +64,7 @@ function TabButton({ id, active }: { id: TabId; active: boolean }) {
       <button
         type="button"
         aria-label={`${info.title} 닫기`}
-        title="탭 닫기 (Alt+W)"
+        title={`탭 닫기 (${CLOSE_TAB_SHORTCUT})`}
         onClick={(event) => {
           event.stopPropagation();
           closeTabById(id);
@@ -72,45 +77,106 @@ function TabButton({ id, active }: { id: TabId; active: boolean }) {
   );
 }
 
+const NEW_TAB_MENU_WIDTH = 224;
+
+/**
+ * 탭 줄 끝의 [+] 메뉴.
+ * 탭 줄은 가로 스크롤 영역(overflow-x: auto → 세로도 잘림)이라 그 안에 메뉴를 absolute로 두면 잘려서
+ * 탭 줄에 스크롤바만 생기고 메뉴는 보이지 않는다 → <body>에 포털로 띄우고 버튼 위치에 fixed로 붙인다.
+ */
 function NewTabMenu() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const open = anchor !== null;
+
+  const toggle = () => {
+    if (open) {
+      setAnchor(null);
+      return;
+    }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - NEW_TAB_MENU_WIDTH - 8));
+    setAnchor({ left, top: rect.bottom + 4 });
+  };
+
   useEffect(() => {
     if (!open) return;
-    const onDown = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    const close = () => setAnchor(null);
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) close();
     };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // 전역 Esc(선택 해제 등)까지 가지 않게
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      triggerRef.current?.querySelector('button')?.focus();
+    };
+    // 버튼 위치가 바뀌면(창 크기·탭 줄 가로 스크롤) 메뉴가 엉뚱한 곳에 남지 않게 닫는다
+    const strip = triggerRef.current?.closest('[role="tablist"]');
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    strip?.addEventListener('scroll', close);
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+      strip?.removeEventListener('scroll', close);
+    };
   }, [open]);
 
+  const choose = (action: () => void) => () => {
+    setAnchor(null);
+    action();
+  };
+
   return (
-    <div ref={ref} className="relative self-center">
-      <IconButton icon={Plus} label="새로 열기" onClick={() => setOpen((v) => !v)} />
-      {open && (
-        <div className="absolute top-8 left-0 z-40 w-56 rounded-md border border-line bg-panel py-1 text-sm shadow-lg">
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-hover"
-            onClick={() => {
-              setOpen(false);
-              void openFilesFromDisk();
+    <div ref={triggerRef} className="shrink-0 self-center">
+      <IconButton icon={Plus} label="새로 열기" aria-haspopup="menu" aria-expanded={open} onClick={toggle} />
+      {anchor &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label="새로 열기"
+            className="fixed z-40 rounded-md border border-line bg-panel py-1 text-sm text-fg shadow-lg"
+            style={{ left: anchor.left, top: anchor.top, width: NEW_TAB_MENU_WIDTH }}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+              event.preventDefault();
+              const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+              const index = items.indexOf(document.activeElement as HTMLButtonElement);
+              const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+              items[next]?.focus();
             }}
           >
-            <FolderOpen className="size-4" /> 파일 열기 <span className="ml-auto text-xs text-fg-muted">Ctrl+O</span>
-          </button>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-hover"
-            onClick={() => {
-              setOpen(false);
-              showOpenUrlDialog();
-            }}
-          >
-            <Globe className="size-4" /> URL에서 열기 <span className="ml-auto text-xs text-fg-muted">Ctrl+Shift+O</span>
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-1.5 outline-none hover:bg-hover focus-visible:bg-hover"
+              onClick={choose(() => void openFilesFromDisk())}
+            >
+              <FolderOpen className="size-4" /> 파일 열기 <span className="ml-auto text-xs text-fg-muted">Ctrl+O</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 px-3 py-1.5 outline-none hover:bg-hover focus-visible:bg-hover"
+              onClick={choose(showOpenUrlDialog)}
+            >
+              <Globe className="size-4" /> URL에서 열기 <span className="ml-auto text-xs text-fg-muted">Ctrl+Shift+O</span>
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

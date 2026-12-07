@@ -7,6 +7,7 @@ import {
   Maximize2,
   MousePointer2,
   MoveHorizontal,
+  Presentation,
   RotateCcw,
   RotateCw,
   Scaling,
@@ -16,6 +17,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import { shortcutLabel } from '../../app/keymap';
 import {
   actualSize,
   fitPage,
@@ -31,13 +33,18 @@ import {
 } from '../../app/commands';
 import { IconButton, RibbonButton, RibbonGroup } from '../../components/ui/buttons';
 import { cn } from '../../lib/cn';
+import { startPresentation } from '../presentation/presentation';
+import { detectPlatformKind } from '../../services/platform';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import { RIBBON_GROUPS, RIBBON_TABS } from './ribbonSpec';
 import { ZoomSelect } from './ZoomSelect';
 
+const PLATFORM = detectPlatformKind();
+
 function HomeTab() {
   const tool = useUiStore((s) => s.activeTool);
+  const spaceHand = useUiStore((s) => s.spaceHand);
   const view = useDocumentsStore(
     useShallow((s) => {
       const tab = s.activeTabId ? s.tabs[s.activeTabId] : undefined;
@@ -54,7 +61,7 @@ function HomeTab() {
     <>
       <RibbonGroup label="도구">
         <RibbonButton icon={MousePointer2} label="선택" shortcut="V" active={tool === 'select'} onClick={() => setTool('select')} />
-        <RibbonButton icon={Hand} label="손" shortcut="H · Space" active={tool === 'hand'} onClick={() => setTool('hand')} />
+        <RibbonButton icon={Hand} label="손" shortcut="H · Space" active={tool === 'hand' || spaceHand} onClick={() => setTool('hand')} />
       </RibbonGroup>
 
       <RibbonGroup label="확대/축소">
@@ -68,7 +75,7 @@ function HomeTab() {
             <IconButton
               icon={MoveHorizontal}
               label="너비 맞춤"
-              shortcut="Ctrl+2"
+              shortcut={shortcutLabel('fitWidth', PLATFORM)}
               showLabel
               active={view.fitMode === 'width'}
               disabled={disabled}
@@ -77,13 +84,13 @@ function HomeTab() {
             <IconButton
               icon={Maximize2}
               label="페이지 맞춤"
-              shortcut="Ctrl+0"
+              shortcut={shortcutLabel('fitPage', PLATFORM)}
               showLabel
               active={view.fitMode === 'page'}
               disabled={disabled}
               onClick={fitPage}
             />
-            <IconButton icon={Scaling} label="100%" shortcut="Ctrl+1" showLabel disabled={disabled} onClick={actualSize} />
+            <IconButton icon={Scaling} label="100%" shortcut={shortcutLabel('actualSize', PLATFORM)} showLabel disabled={disabled} onClick={actualSize} />
           </div>
         </div>
       </RibbonGroup>
@@ -96,6 +103,16 @@ function HomeTab() {
           <IconButton icon={RotateCcw} label="왼쪽으로 회전 (보기)" disabled={disabled} onClick={() => rotateView(-90)} />
           <IconButton icon={RotateCw} label="오른쪽으로 회전 (보기)" disabled={disabled} onClick={() => rotateView(90)} />
         </div>
+      </RibbonGroup>
+
+      <RibbonGroup label="발표">
+        <RibbonButton
+          icon={Presentation}
+          label="발표"
+          shortcut={shortcutLabel('present', PLATFORM)}
+          disabled={disabled}
+          onClick={startPresentation}
+        />
       </RibbonGroup>
 
       <RibbonGroup label="찾기">

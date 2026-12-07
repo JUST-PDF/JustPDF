@@ -7,7 +7,7 @@
  */
 import type { Components } from 'react-markdown';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS, normalizeMathDelimiters } from '../../lib/markdown/plugins';
 import type { CSSProperties, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { editorKeyAction } from '../../lib/annotations/pure';
@@ -329,8 +329,14 @@ export function NotePopup({ tabId, note, transform }: { tabId: TabId; note: Note
     >
       <div className="note-markdown">
         {note.content ? (
-          <Markdown remarkPlugins={[remarkGfm]} components={NOTE_MARKDOWN_COMPONENTS} disallowedElements={['img']} unwrapDisallowed>
-            {note.content}
+          <Markdown
+            remarkPlugins={MARKDOWN_REMARK_PLUGINS}
+            rehypePlugins={MARKDOWN_REHYPE_PLUGINS}
+            components={NOTE_MARKDOWN_COMPONENTS}
+            disallowedElements={['img']}
+            unwrapDisallowed
+          >
+            {normalizeMathDelimiters(note.content)}
           </Markdown>
         ) : (
           <span className="text-gray-500">(빈 메모)</span>

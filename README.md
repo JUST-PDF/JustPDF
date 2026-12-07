@@ -44,17 +44,35 @@ AI 기능은 사용자의 API 키(BYOK)를 씁니다. 키는 앱 안의 **API �
 ```bash
 npm run desktop:dev    # 개발 실행 (Vite 개발 서버 + 네이티브 창, 코드 변경 즉시 반영)
 npm run desktop:build  # 설치 파일 빌드 (처음엔 Rust 의존성 컴파일로 수 분)
-npm run test:desktop   # 빌드한 실행 파일로 자동 검증 (27개 항목)
+npm run test:desktop   # 빌드한 실행 파일로 자동 검증 (42개 항목)
 ```
 
-설치 파일: `src-tauri/target/release/bundle/nsis/PDF Studio_0.6.0_x64-setup.exe` (현재 사용자 설치, 관리자 권한 불필요).
+설치 파일: `src-tauri/target/release/bundle/nsis/PDF Studio_0.6.1_x64-setup.exe` (현재 사용자 설치, 관리자 권한 불필요).
 설치하면 `.pdf` 파일의 "연결 프로그램"에 PDF Studio가 추가됩니다.
 
 데스크톱 앱이 웹과 다른 점:
 - 웹 URL PDF와 AI·Vision API 요청은 앱 내부(Rust)에서 직접 보냅니다. 그래서 프록시·CORS 설정이 필요 없고, API 설정의 "로컬 프록시 경유"는 무시됩니다.
 - 연 파일의 경로를 기억합니다. Ctrl+S는 대화상자 없이 원본에 덮어씁니다.
 - 앱이 켜져 있을 때 다른 PDF를 열면 새 창이 아니라 기존 창의 새 탭으로 열립니다.
-- 폰트·CMap·OCR 모델·WASM이 모두 설치본에 들어 있어 인터넷 없이 동작합니다.
+- 폰트·CMap·OCR 모델·WASM·수식(KaTeX) 글꼴이 모두 설치본에 들어 있어 인터넷 없이 동작합니다.
+- 탭 단축키가 일반 문서 앱과 같습니다(아래 표).
+
+## 단축키
+
+자주 쓰는 키입니다. 전체 목록은 [docs/DESIGN.md §11](docs/DESIGN.md#11-단축키)에 있습니다.
+
+| 기능 | 웹 | 데스크톱 |
+|---|---|---|
+| 탭 닫기 | Alt+W | Ctrl+W |
+| 다음 / 이전 탭 | — | Ctrl+Tab / Ctrl+Shift+Tab |
+| 탭 직접 전환 (9 = 마지막) | Alt+1~9 | Ctrl+1~9 |
+| 100% / 너비 맞춤 | Ctrl+1 / Ctrl+2 | Ctrl+Shift+1 / Ctrl+Shift+2 |
+| 페이지 맞춤 | Ctrl+0 | Ctrl+0 |
+| 발표 시작 | F5 · Ctrl+L | F5 · Ctrl+L |
+| 임시 손 도구 | Space 누르는 동안 | Space 누르는 동안 |
+
+데스크톱에서도 Alt+W·Alt+1~9와 Ctrl+Shift+1/2가 그대로 동작합니다.
+**발표 중**: → ↓ PageDown Space Enter·클릭·휠로 다음 쪽, ← ↑ PageUp Backspace·우클릭으로 이전 쪽, Home/End, 숫자 + Enter로 그 쪽, L 레이저 포인터, B 검은 화면, W 흰 화면, Esc 종료.
 
 ## 스크립트
 
@@ -71,7 +89,7 @@ npm run test:desktop   # 빌드한 실행 파일로 자동 검증 (27개 항목)
 | `npm run mock:ai` | OpenAI 호환 모의 AI 서버 (http://localhost:8787/v1, 키는 `mock-key-`로 시작) — 스트리밍·취소·비용 확인을 실제 API 비용 없이 확인 |
 | `npm run desktop:dev` | 데스크톱 앱 개발 실행 (`tauri dev`) |
 | `npm run desktop:build` | 데스크톱 설치 파일 빌드 (`tauri build` → NSIS `*-setup.exe`) |
-| `npm run test:desktop` | 빌드한 `pdf-studio.exe`를 실제로 띄워 자동 검증 — 오프라인 자산·CSP·로컬 OCR·SSE 무버퍼링·즉시 취소·키 비노출·URL PDF·Ctrl+S 덮어쓰기·단일 인스턴스·인쇄 머리글·닫기 확인. `--keep`이면 결과 폴더(인쇄 PDF 등)를 남김. 먼저 `npm run fixtures` 필요 |
+| `npm run test:desktop` | 빌드한 `pdf-studio.exe`를 실제로 띄워 자동 검증 — 오프라인 자산·CSP·로컬 OCR·SSE 무버퍼링·즉시 취소·키 비노출·URL PDF·Ctrl+S 덮어쓰기·단일 인스턴스·인쇄 머리글·닫기 확인·Space 임시 손·탭 단축키·발표 모드·KaTeX·ORT 번들(42개). 설치본이 켜져 있어도 데이터 폴더가 달라 따로 실행된다. `--keep`이면 결과 폴더(인쇄 PDF 등)를 남김. 먼저 `npm run fixtures` 필요 |
 
 ## 수동 검증 (Phase 1)
 
@@ -152,9 +170,9 @@ npm run test:desktop   # 빌드한 실행 파일로 자동 검증 (27개 항목)
 
 ## 수동 검증 (Phase 6)
 
-`npm run fixtures` 후 `npm run desktop:build`. 자동 검증은 `npm run test:desktop`(27개 항목). 아래는 사람이 직접 확인할 부분이다.
+`npm run fixtures` 후 `npm run desktop:build`. 자동 검증은 `npm run test:desktop`. 아래는 사람이 직접 확인할 부분이다.
 
-1. **설치·파일 연결** — `src-tauri/target/release/bundle/nsis/PDF Studio_0.6.0_x64-setup.exe` 실행
+1. **설치·파일 연결** — `src-tauri/target/release/bundle/nsis/PDF Studio_0.6.1_x64-setup.exe` 실행
    - 설치 후 탐색기에서 PDF를 오른쪽 클릭 → 연결 프로그램 → PDF Studio로 열면 탭으로 열려야 한다.
    - 기본 앱으로 지정하면 더블클릭으로도 열린다.
 2. **단일 인스턴스** — 앱이 켜진 채로 탐색기에서 다른 PDF를 PDF Studio로 연다.
@@ -179,6 +197,39 @@ npm run test:desktop   # 빌드한 실행 파일로 자동 검증 (27개 항목)
    - [취소]하면 그대로 남는다.
    - [저장하지 않고 닫기] 후 다시 실행하면 "저장하지 않은 작업 복구"가 떠야 한다.
 
+## 수동 검증 (v0.6.1 폴리싱)
+
+`npm run fixtures` 후 웹은 `npm run dev`, 데스크톱은 `npm run desktop:build`로 만든 앱에서 확인한다. 자동 검증은 `npm test`(Space·단축키·발표 조작·수식 단위 테스트)와 `npm run test:desktop`(실제 WebView2에서 아래 1~5번의 핵심을 확인)이다.
+
+1. **Space 임시 손** — 긴 문서(`large-300p.pdf`)를 열고 펜(P)을 고른다.
+   - 문서를 한 번 클릭한 뒤 Space를 **2초 이상 누르고 있는다**. 화면이 아래로 내려가지 않아야 하고, 커서는 손 모양, 리본의 손 버튼이 켜져야 한다.
+   - 누른 채로 끌면 화면이 움직이고, 글자가 파랗게 선택되지 않아야 한다.
+   - 떼면 펜 도구로 돌아와야 한다. 누른 채로 Alt+Tab 해서 다른 창으로 갔다 와도 펜이어야 한다.
+   - 리본의 [확대] 버튼을 클릭한 직후 Space를 눌렀다 떼도 확대가 한 번 더 되지 않아야 한다.
+   - 검색창(Ctrl+F)이나 메모 입력 중에는 Space가 그대로 띄어쓰기여야 한다.
+2. **발표 모드** — 쪽에 형광펜·텍스트 박스를 넣고, 마스킹 하나와 워터마크를 걸고, 한 쪽을 회전한다. 줌 150%·양면 보기·오른쪽 패널을 켜 둔다.
+   - 홈 탭 **[발표]**(또는 F5·Ctrl+L)를 누르면 전체 화면 검은 배경에 현재 쪽이 화면에 맞게 보여야 한다. 리본·탭·사이드바가 보이지 않아야 한다.
+   - 주석·텍스트 박스·워터마크가 보이고, 마스킹 자리는 검게 채워져 있고, 회전한 쪽은 회전된 방향이어야 한다(저장본과 같음).
+   - → / PageDown / Space / 클릭 / 휠 아래로 다음 쪽, ← / PageUp / 우클릭 / 휠 위로 이전 쪽, Home·End, `3` → Enter로 3쪽.
+   - 마우스를 화면 아래로 옮기면 조작 막대가 나타난다.
+   - L → 마우스를 움직이면 빨간 점과 꼬리가 보인다. B → 검은 화면, 다시 B → 원래 쪽. W → 흰 화면.
+   - Esc → 전체 화면이 풀리고 줌 150%·양면 보기·오른쪽 패널·이전 도구가 그대로여야 한다. 마지막으로 본 쪽으로 이동해 있어야 한다.
+   - (웹) 다시 발표를 시작한 뒤 F11처럼 브라우저 쪽에서 전체 화면을 빠져나오면 발표도 같이 끝나야 한다. 데스크톱은 `npm run test:desktop`이 앱 밖에서 창 전체 화면을 끄는 경우를 확인한다.
+   - 직선 도구 단축키 L은 발표 밖에서는 그대로 직선 도구여야 한다.
+3. **데스크톱 탭 단축키** — 데스크톱 앱에서 PDF를 3개 이상 연다.
+   - Ctrl+Tab / Ctrl+Shift+Tab으로 다음·이전 탭(끝에서 처음으로 순환), Ctrl+1 첫 탭, Ctrl+9 마지막 탭, Ctrl+W 현재 탭 닫기.
+   - Ctrl+Shift+1 → 100%, Ctrl+Shift+2 → 너비 맞춤. 탭 닫기·확대 버튼 툴팁에 데스크톱 조합이 보여야 한다.
+   - 웹에서는 Alt+W·Alt+1~9·Ctrl+1/2가 그대로여야 한다.
+4. **수식** — AI 어시스턴트(`npm run mock:ai` 또는 실제 공급자)에게 "이차방정식 근의 공식을 LaTeX로" 같은 질문을 하거나, 메모(N)에 아래를 붙여 넣는다.
+   ```
+   인라인 $E = mc^2$ 와 블록:
+   $$\int_0^1 x^2\,dx = \frac{1}{3}$$
+   ```
+   - 인라인 수식은 문장 안에, 블록 수식은 가운데 정렬된 별도 줄로 보여야 한다. 코드 블록 안의 `$`는 그대로여야 한다.
+   - 데스크톱 앱에서 네트워크를 끊고 같은 메모를 열어도 수식 글꼴이 깨지지 않아야 한다(설치본에 포함).
+5. **OCR(번들 정리 후)** — 데스크톱 앱에서 `scan-ko-en.pdf` → 로컬 OCR → 한글 결과가 나와야 한다(ORT wasm은 `vendor/ort` 한 벌만 설치됨).
+6. **새로 열기** — 제목 표시줄의 [+] → 메뉴가 탭 줄 아래로 완전히 보여야 하고(스크롤 막대 없음), 파일 열기·URL 열기가 동작해야 한다. 바깥 클릭·Esc로 닫힌다.
+
 ## 진행 상황
 
 - [x] 1단계 설계
@@ -188,3 +239,4 @@ npm run test:desktop   # 빌드한 실행 파일로 자동 검증 (27개 항목)
 - [x] Phase 4 — 네이티브 주석 /AP + 재편집 round-trip, 영구 마스킹(250 DPI 재구성·Leak Guard), 한글 AcroForm 입력·저장, pdf.js·PDFium 교차 엔진 테스트, 최종본 인쇄(Ctrl+P), 용량 줄이기(전·후 크기·%)
 - [x] Phase 5 — 로컬 OCR(PP-OCRv5 · onnxruntime-web, WebGPU→WASM 자동 폴백) + Vision OCR, Searchable PDF(레드액션 이후 기준), AI 어시스턴트(BYOK · 실시간 SSE · 실행 전 비용 안내 · 즉시 취소 · 마스킹 반영 문맥)
 - [x] Phase 6 — Tauri v2 설치형 데스크톱 앱(NSIS): 네이티브 HTTP(SSE 무버퍼링·즉시 취소·키 비노출), 경로 기억 Ctrl+S 덮어쓰기, 파일 연결 + 단일 인스턴스 새 탭, 완전 오프라인 번들(CSP·WASM·COOP/COEP 검증), 인쇄 머리글·바닥글 제거, 닫기 확인, 실행 파일 E2E 27개
+- [x] v0.6.1 폴리싱 — Space 임시 손(스크롤·버튼 재클릭 없음), 발표 모드(최종본·전체 화면·레이저·화면 가림), 데스크톱 탭 단축키(Ctrl+W·Ctrl+Tab·Ctrl+1~9), KaTeX 수식(로컬 번들), ORT wasm 중복 제거, "새로 열기" 메뉴 수정, 설계 문서 동기화

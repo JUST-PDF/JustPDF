@@ -131,6 +131,12 @@ body {
 .viewer-hand.panning {
   cursor: grabbing;
 }
+/* 손 도구(H·Space)로 끄는 동안 본문·주석 글자가 선택되지 않게 */
+.viewer-hand,
+.viewer-hand * {
+  -webkit-user-select: none;
+  user-select: none;
+}
 
 /* 본문 드래그 선택 중에는 주석이 포인터를 가로채지 않게 (features/viewer/textSelectionGuard.ts) */
 .text-selecting .annotation-layer,
@@ -215,6 +221,19 @@ body {
 .note-markdown,
 .ai-markdown {
   overflow-wrap: anywhere;
+}
+/* 수식(KaTeX): 좁은 패널·메모에서 긴 블록 수식은 가로 스크롤, 인라인 수식은 줄바꿈 안 함 */
+.note-markdown .katex-display,
+.ai-markdown .katex-display {
+  margin: 0.5em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.15em 0;
+}
+.note-markdown .katex,
+.ai-markdown .katex {
+  font-size: 1.08em;
+  overflow-wrap: normal;
 }
 .note-markdown :where(p, ul, ol, table, pre, blockquote),
 .ai-markdown :where(p, ul, ol, table, pre, blockquote) {

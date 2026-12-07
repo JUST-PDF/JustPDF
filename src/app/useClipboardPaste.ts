@@ -7,6 +7,7 @@
  * (권한 팝업이 없는 copy/paste 이벤트를 쓰므로 단축키로 따로 묶지 않는다)
  */
 import { useEffect } from 'react';
+import { isPresenting } from '../features/presentation/presentationStore';
 import { isEditingContext } from '../lib/dom/editable';
 import { copySelectedAnnotations, pasteAnnotations } from '../services/annotations/objectClipboard';
 import { imageFilesFromClipboard, insertImageIntoActivePage } from '../services/images/insertImage';
@@ -23,6 +24,8 @@ function hasTextSelection(): boolean {
 function blocked(event: ClipboardEvent): boolean {
   const target = event.target instanceof Element ? event.target : null;
   if (isEditingContext(document.activeElement, target)) return true;
+  // 발표 중에는 편집 불가 (붙여넣기·복사로 문서가 바뀌지 않게)
+  if (isPresenting()) return true;
   return useUiStore.getState().dialog !== null || useUiStore.getState().organizeGridOpen;
 }
 

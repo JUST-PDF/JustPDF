@@ -160,6 +160,17 @@ function PropControls({ values, set }: { values: Partial<PropValues>; set: <K ex
           B
         </button>
       )}
+      {values.italic !== undefined && (
+        <button
+          type="button"
+          aria-pressed={values.italic}
+          onClick={() => set('italic', !values.italic)}
+          className={cn('h-6 w-6 rounded font-serif text-xs italic', values.italic ? 'bg-accent-soft text-accent' : 'hover:bg-hover')}
+          title="기울임"
+        >
+          I
+        </button>
+      )}
       {values.width !== undefined && (
         <Group label="굵기">
           <Range label="선 굵기" value={values.width} min={0.5} max={20} step={0.5} onChange={(v) => set('width', v)} format={(v) => `${v}pt`} />
@@ -184,6 +195,20 @@ function PropControls({ values, set }: { values: Partial<PropValues>; set: <K ex
         <Group label="여백">
           <Range label="덮개 여백" value={values.maskPadding} min={0} max={8} step={0.5} onChange={(v) => set('maskPadding', v)} format={(v) => `${v}pt`} />
         </Group>
+      )}
+      {values.removeOriginal !== undefined && (
+        <button
+          type="button"
+          aria-pressed={values.removeOriginal}
+          onClick={() => set('removeOriginal', !values.removeOriginal)}
+          className={cn(
+            'h-6 rounded border px-2 text-[11px]',
+            values.removeOriginal ? 'border-red-600 bg-red-600/10 font-medium text-red-600' : 'border-line text-fg-muted hover:bg-hover',
+          )}
+          title="켜면 저장할 때 덮개 아래 원문 글자를 영구 제거하고, 그 페이지를 고해상도(250 DPI) 이미지 + 검색용 숨은 글자로 다시 만듭니다. 꺼 두면 원문은 덮개 아래에 그대로 남습니다."
+        >
+          {values.removeOriginal ? '원문 완전 제거 켬' : '원문 완전 제거'}
+        </button>
       )}
       {values.overlayText !== undefined && (
         <Group label="표시 문구">
@@ -278,9 +303,7 @@ export function PropertyBar({ tabId }: { tabId: TabId }) {
           <IconButton icon={Link2} label="링크 대상 편집" showLabel onClick={() => useUiStore.getState().openDialog({ id: 'link', annotationId: single.id })} />
         )}
         {single?.type === 'smartTextEdit' && (
-          <span className="text-[11px] text-fg-muted" title="원문 영구 제거는 Phase 4 내보내기(레드액션 경로)에서 적용됩니다">
-            덮개 모서리를 끌어 크기 조정 · 원문 제거 P4
-          </span>
+          <span className="text-[11px] text-fg-muted">덮개 모서리를 끌어 크기 조정</span>
         )}
         <span className="flex items-center gap-0.5 border-l border-line pl-2">
           <IconButton icon={BringToFront} label="맨 앞으로" onClick={() => annotationActions.bringToFront(tabId, ids)} />

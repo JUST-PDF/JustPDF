@@ -181,6 +181,7 @@ function TextBoxEditor({ state, transform }: { state: Extract<EditingState, { ki
           fontFamily: draft.content ? previewFontFamily(draft.content) : PREVIEW_KR_FAMILY,
           fontSize: draft.style.fontSize * s,
           fontWeight: draft.style.bold ? 700 : 400,
+          fontStyle: draft.style.italic ? 'italic' : 'normal',
           lineHeight: draft.style.lineHeight,
           textAlign: draft.style.align,
           whiteSpace: 'pre-wrap',
@@ -237,6 +238,7 @@ function SmartEditEditor({ state, transform }: { state: Extract<EditingState, { 
           fontFamily: previewFontFamily(draft.newText),
           fontSize: draft.style.fontSize * s,
           fontWeight: draft.style.bold ? 700 : 400,
+          fontStyle: draft.style.italic ? 'italic' : 'normal',
           lineHeight: `${frame.height}px`,
         }}
       />

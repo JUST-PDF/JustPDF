@@ -1,8 +1,10 @@
 import { useActiveTab } from '../../store/documents/selectors';
 import { useUiStore } from '../../store/ui';
+import { CompressDialog } from './CompressDialog';
 import { ImagesToPdfDialog, PdfToImagesDialog } from './ConvertDialogs';
 import { HeaderFooterDialog, WatermarkDialog } from './DecorationDialogs';
 import { LinkDialog, MetadataDialog, RecoveryDialog } from './DocumentDialogs';
+import { LeakGuardDialog } from './LeakGuardDialog';
 import { OpenUrlDialog } from './OpenUrlDialog';
 import { MergeDialog, SplitDialog } from './OrganizeDialogs';
 import { PasswordDialog } from './PasswordDialog';
@@ -52,6 +54,12 @@ export function DialogHost() {
       break;
     case 'recovery':
       content = <RecoveryDialog sessionIds={dialog.sessionIds} />;
+      break;
+    case 'leakGuard':
+      content = <LeakGuardDialog tabId={dialog.tabId} then={dialog.then} occurrences={dialog.occurrences} />;
+      break;
+    case 'compress':
+      content = readyTab && <CompressDialog key={readyTab.id} tab={readyTab} />;
       break;
     default:
       // 나머지 대화상자는 이후 Phase에서 추가

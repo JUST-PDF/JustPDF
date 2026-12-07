@@ -103,7 +103,11 @@ export interface DocumentMetadata {
   stripAll: boolean;
 }
 
-/** AcroForm 필드 값. 키 = 정규화된 필드 전체 이름 */
+/**
+ * AcroForm 필드 값 (사용자가 채운 것만). 키 = formValueKey(sourceId, 필드 전체 이름) — lib/forms/formFields.ts
+ *  - 텍스트: string · 체크박스: boolean · 라디오: 고른 버튼의 내보내기 값(string) · 선택 목록: string[]
+ * 원본 PDF의 값은 여기 없고, 바꾼 필드만 내보내기 때 V + 외관(/AP)으로 반영한다.
+ */
 export type FormValue = string | boolean | string[];
 
 /* ── OCR 결과 (Searchable PDF 내보내기에 사용) ─────────────────── */

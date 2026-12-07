@@ -3,7 +3,7 @@
  * 글자는 scale(1 -1)로 다시 뒤집어 바로 세운다. 내보내기(pdf-lib)와 같은 배치 함수를 써 결과가 일치한다.
  */
 import type { ReactNode } from 'react';
-import { layoutLines } from '../../lib/annotations/pure';
+import { ITALIC_SKEW_DEG, layoutLines, smartEditScaleX } from '../../lib/annotations/pure';
 import { arrowHead, dashPattern, inkPathD, shortenTo } from '../../lib/annotations/shapes';
 import { localToPdf, rectCenter } from '../../lib/geometry/box';
 import { assetStore } from '../../services/assets/AssetStore';
@@ -33,7 +33,7 @@ function TextLines({ rect, rotation, text, style, padding }: { rect: PdfRect; ro
         return (
           <text
             key={i}
-            transform={`translate(${p.x} ${p.y}) rotate(${rotation}) scale(1 -1)`}
+            transform={`translate(${p.x} ${p.y}) rotate(${rotation}) scale(1 -1)${style.italic ? ` skewX(${-ITALIC_SKEW_DEG})` : ''}`}
             fontSize={style.fontSize}
             fontWeight={style.bold ? 700 : 400}
             fontFamily={previewFontFamily(line)}
@@ -93,11 +93,14 @@ export function renderAnnotation(a: Annotation, ctx: RenderContext): ReactNode {
     case 'smartTextEdit': {
       const m = a.originalRect;
       const pad = a.maskPadding;
+      // 내보내기(annotationWriters.drawStyledText)와 같은 순서: 가로 배율 → 기울임 → 위아래 뒤집기 → 회전·이동
+      const scaleX = smartEditScaleX(a, measureInBrowser);
+      const extra = `${a.style.italic ? ` skewX(${-ITALIC_SKEW_DEG})` : ''}${scaleX !== 1 ? ` scale(${scaleX} 1)` : ''}`;
       return (
         <g>
           <rect x={m.x - pad} y={m.y - pad} width={m.width + pad * 2} height={m.height + pad * 2} fill={a.maskColor} />
           <text
-            transform={`translate(${a.baseline.x} ${a.baseline.y}) rotate(${a.textAngle}) scale(1 -1)`}
+            transform={`translate(${a.baseline.x} ${a.baseline.y}) rotate(${a.textAngle}) scale(1 -1)${extra}`}
             fontSize={a.style.fontSize}
             fontWeight={a.style.bold ? 700 : 400}
             fontFamily={previewFontFamily(a.newText)}

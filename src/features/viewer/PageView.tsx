@@ -1,5 +1,5 @@
 /**
- * 한 페이지: 캔버스(HiDPI) + 검색 하이라이트 + pdf.js 텍스트 레이어 + 주석 레이어 + 워터마크/머리글 미리보기.
+ * 한 페이지: 캔버스(HiDPI) + 검색 하이라이트 + pdf.js 텍스트 레이어 + 양식 입력 + 주석 레이어 + 워터마크/머리글 미리보기.
  * - 화면 근처에 올 때만 렌더하고, 멀어지면 캔버스를 해제한다.
  * - 줌 변경 시 이전 캔버스를 CSS로 늘려 보여 주다가(즉시 피드백) 150ms 뒤 새 해상도로 교체한다.
  */
@@ -23,6 +23,7 @@ import { EditingOverlay, NotePopup } from '../annotations/EditingOverlay';
 import { useEditingStore } from '../../store/editing';
 import type { PageDecorations } from './DecorationLayer';
 import { DecorationLayer } from './DecorationLayer';
+import { FormLayer } from './FormLayer';
 import type { PageObservers, Visibility } from './pageObservers';
 import { SnapshotOverlay } from './SnapshotOverlay';
 
@@ -237,6 +238,9 @@ export const PageView = memo(function PageView({
         </div>
       )}
       {content.kind === 'pdf' && <div ref={textRef} className="textLayer" />}
+      {content.kind === 'pdf' && active && renderedKey !== null && (
+        <FormLayer tabId={tabId} sourceId={content.sourceId} pageIndex={content.pageIndex} transform={transform} interactive={tool === 'select'} />
+      )}
       {!maskHandles && annotationLayer}
       {CREATION_TOOLS.has(tool) && (
         <CreationLayer tabId={tabId} pageId={pageId} transform={transform} tool={tool} documentRotation={documentRotation} />

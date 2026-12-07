@@ -12,10 +12,12 @@ export interface PropValues {
   opacity: number;
   fontSize: number;
   bold: boolean;
+  italic: boolean;
   dash: 'solid' | 'dashed' | 'dotted';
   heads: 'end' | 'both';
   overlayText: string | null;
   maskPadding: number;
+  removeOriginal: boolean;
 }
 
 export type PropKey = keyof PropValues;
@@ -59,6 +61,8 @@ function readAny(a: Annotation, key: PropKey): unknown {
       return a.type === 'text' || a.type === 'smartTextEdit' ? a.style.fontSize : undefined;
     case 'bold':
       return a.type === 'text' || a.type === 'smartTextEdit' ? a.style.bold : undefined;
+    case 'italic':
+      return a.type === 'text' || a.type === 'smartTextEdit' ? a.style.italic : undefined;
     case 'dash':
       return a.type === 'shape' ? a.stroke.dash : undefined;
     case 'heads':
@@ -67,6 +71,8 @@ function readAny(a: Annotation, key: PropKey): unknown {
       return a.type === 'redaction' ? a.overlayText : undefined;
     case 'maskPadding':
       return a.type === 'smartTextEdit' ? a.maskPadding : undefined;
+    case 'removeOriginal':
+      return a.type === 'smartTextEdit' ? a.removeOriginal : undefined;
   }
 }
 
@@ -109,6 +115,8 @@ export function withProp<K extends PropKey>(a: Annotation, key: K, value: PropVa
       return a.type === 'text' || a.type === 'smartTextEdit' ? { ...a, style: { ...a.style, fontSize: v as number } } : a;
     case 'bold':
       return a.type === 'text' || a.type === 'smartTextEdit' ? { ...a, style: { ...a.style, bold: v as boolean } } : a;
+    case 'italic':
+      return a.type === 'text' || a.type === 'smartTextEdit' ? { ...a, style: { ...a.style, italic: v as boolean } } : a;
     case 'dash':
       return a.type === 'shape' ? { ...a, stroke: { ...a.stroke, dash: v as PropValues['dash'] } } : a;
     case 'heads':
@@ -117,13 +125,15 @@ export function withProp<K extends PropKey>(a: Annotation, key: K, value: PropVa
       return a.type === 'redaction' ? { ...a, overlayText: (v as string | null) || null } : a;
     case 'maskPadding':
       return a.type === 'smartTextEdit' ? { ...a, maskPadding: v as number } : a;
+    case 'removeOriginal':
+      return a.type === 'smartTextEdit' ? { ...a, removeOriginal: v as boolean } : a;
   }
   return a;
 }
 
 /** 선택한 모든 객체가 가진 속성과 (첫 객체 기준) 값 */
 export function commonProps(items: readonly Annotation[]): Partial<PropValues> {
-  const keys: PropKey[] = ['color', 'fill', 'width', 'opacity', 'fontSize', 'bold', 'dash', 'heads', 'overlayText', 'maskPadding'];
+  const keys: PropKey[] = ['color', 'fill', 'width', 'opacity', 'fontSize', 'bold', 'italic', 'dash', 'heads', 'overlayText', 'maskPadding', 'removeOriginal'];
   const result: Partial<Record<PropKey, unknown>> = {};
   if (items.length === 0) return {};
   for (const key of keys) {

@@ -147,7 +147,7 @@ export function TitleBar() {
         <IconButton icon={Save} label="저장" shortcut="Ctrl+S" disabled={!flags.ready} onClick={() => saveActive(false)} />
         <IconButton icon={Undo2} label="실행 취소" shortcut="Ctrl+Z" disabled={!flags.canUndo} onClick={undo} />
         <IconButton icon={Redo2} label="다시 실행" shortcut="Ctrl+Y" disabled={!flags.canRedo} onClick={redo} />
-        <IconButton icon={Printer} label="인쇄" shortcut="Ctrl+P" phase={4} disabled={!flags.ready} onClick={printDocument} />
+        <IconButton icon={Printer} label="인쇄" shortcut="Ctrl+P" disabled={!flags.ready} onClick={printDocument} />
       </div>
 
       <div role="tablist" aria-label="열린 문서" className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto thin-scroll">

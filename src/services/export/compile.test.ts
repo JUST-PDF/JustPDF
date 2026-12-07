@@ -7,6 +7,7 @@ import { concatTransformationMatrix, degrees, PDFDict, PDFDocument, PDFName, Sta
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import { describe, expect, it } from 'vitest';
+import { FIT_SCALE_RANGE, ITALIC_SKEW_DEG } from '../../lib/annotations/pure';
 import { createEmptyModel } from '../../store/documents/model';
 import type { Annotation, ImageAnnotation } from '../../types/annotations';
 import type { AnnotationId, AssetId, PageId, SourceId } from '../../types/brand';
@@ -285,7 +286,8 @@ describe('compileDocument — Phase 3 주석 평탄화', () => {
       { ...meta('h1'), type: 'highlight', markup: 'highlight', rects: [pdfRect(48, 395, 30, 28)], color: '#ffd43b', selectedText: 'A1', comment: null, opacity: 0.4 },
       { ...meta('u1'), type: 'highlight', markup: 'underline', rects: [pdfRect(48, 395, 30, 28)], color: '#1c7ed6', selectedText: 'A1', comment: null },
     ];
-    const bytes = await compileDocument(modelWith(annotations), deps({ [srcA]: a }));
+    // 평탄화 모드: 형광펜·펜·도형도 페이지 콘텐츠로 (기본은 네이티브 주석 — roundtrip.test.ts)
+    const bytes = await compileDocument(modelWith(annotations), deps({ [srcA]: a }), { annotationMode: 'flatten' });
     const out = await inspect(bytes);
     expect(out[0]?.text).toContain('First line');
     expect(out[0]?.text).toContain('Second line');
@@ -304,6 +306,39 @@ describe('compileDocument — Phase 3 주석 평탄화', () => {
     const modes = (gsDict?.entries() ?? []).map(([, v]) => String((doc.context.lookup(v) as PDFDict).get(PDFName.of('BM'))));
     expect(modes).toContain('/Multiply');
     expect(out[1]?.text).toBe('A2'); // 다른 페이지는 영향 없음
+  });
+
+  it('기울임·원문 폭 맞춤: 글자 행렬이 화면 SVG와 같은 [배율·기울임]→[이동] 순서', async () => {
+    const a = await makeSource(['Hello world']);
+    const annotations: Annotation[] = [
+      {
+        ...meta('s1'),
+        type: 'smartTextEdit',
+        originalRect: pdfRect(49, 394, 70, 26),
+        originalText: 'Hello',
+        baseline: pdfPoint(50, 400),
+        textAngle: 0,
+        newText: 'Hello',
+        style: { ...style(24, true), italic: true },
+        maskColor: '#ffffff',
+        maskPadding: 0.5,
+        fit: { width: 60, fontSize: 24 },
+        removeOriginal: false,
+      },
+    ];
+    const out = await inspect(await compileDocument(modelWith(annotations, 1), deps({ [srcA]: a })));
+    const item = out[0]!.items.find((it) => it.str === 'Hello' && it.fontName !== out[0]!.items[0]!.fontName)!;
+    expect(item).toBeDefined();
+    const [sx, , skew, sy, x, y] = item.transform;
+    // Helvetica-Bold 'Hello' 자연 폭 = 24 × 2.5 = 60.0pt → 원문 폭 60pt에 맞춰 배율 ≈ 1
+    const scale = sx! / 24;
+    expect(scale).toBeGreaterThan(FIT_SCALE_RANGE.min);
+    expect(scale).toBeLessThan(FIT_SCALE_RANGE.max);
+    expect(item.width).toBeCloseTo(60, 0);
+    // 기울임: 세로 성분이 가로로 tan(12°)만큼 (c = tan × 글자 크기)
+    expect(skew! / sy!).toBeCloseTo(Math.tan((ITALIC_SKEW_DEG * Math.PI) / 180), 3);
+    expect(x).toBeCloseTo(50, 3);
+    expect(y).toBeCloseTo(400, 3);
   });
 
   it.skipIf(!hasKoreanFont)('한글 텍스트 상자와 본문 수정은 서브셋 폰트로 텍스트 추출 가능', async () => {

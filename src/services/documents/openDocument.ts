@@ -1,6 +1,9 @@
 /**
  * 문서 열기 파이프라인: 파일/URL → (다운로드) → sha256 → pdf.js 로드 → 페이지 기하 → 문서 모델 → 탭 준비 완료
  * 병합(Phase 2)도 같은 loadSourceForTab()으로 소스를 불러온다.
+ *
+ * 앱이 저장한 PDF(Info에 /PDFStudioAnnotations 표식)는 pdf.js로 연 직후 앱 주석을 떼어 내고(roundtripImport),
+ * 떼어 낸 바이트를 이 문서의 원본으로 삼는다 → 화면에는 앱 레이어 하나만 그려져 이중 렌더링이 없다.
  */
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes, hasPdfSignature, sha256Hex } from '../../lib/bytes';
@@ -9,20 +12,23 @@ import { ensurePdfExtension, filenameFromUrl } from '../../lib/http/contentDispo
 import { newId } from '../../lib/id';
 import { parsePdfDate } from '../../lib/pdfDate';
 import { normalizePdfUrl } from '../../lib/url/normalizePdfUrl';
-import { createEmptyModel, createModelFromSource, EMPTY_METADATA, FALLBACK_GEOMETRY } from '../../store/documents/model';
+import { createEmptyModel, createModelFromSource, EMPTY_METADATA, FALLBACK_GEOMETRY, restoredToAnnotations } from '../../store/documents/model';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
+import type { RestoredAnnotation } from '../../types/annotations';
 import type { SourceId, TabId } from '../../types/brand';
 import type { DocumentMetadata, PdfSource, SourceOrigin } from '../../types/document';
 import type { PageGeometry } from '../../types/geometry';
 import { AppErrorException, makeAppError, toAppError } from '../errors/toAppError';
+import { INFO_MARKER_KEY } from '../export/roundtrip';
 import { documentRegistry } from '../pdf/DocumentRegistry';
 import { requestPassword } from '../pdf/passwordBroker';
 import { loadPdf } from '../pdf/pdfjs';
 import { getPlatform } from '../platform/current';
 import type { OpenedFile } from '../platform/StorageAdapter';
 import { rememberSource } from '../persistence';
+import { extractAppAnnotations } from './roundtripImport';
 
 /** 처음에 즉시 읽는 페이지 수. 나머지는 백그라운드에서 배치로 읽는다 */
 const INITIAL_GEOMETRY_PAGES = 20;
@@ -85,6 +91,18 @@ async function readMetadata(doc: PDFDocumentProxy): Promise<DocumentMetadata> {
   }
 }
 
+/** Info에 앱 주석 왕복 표식이 있는가 (pdf.js는 비표준 키를 info.Custom에 Map으로 넘긴다) */
+async function hasRoundTripMarker(doc: PDFDocumentProxy): Promise<boolean> {
+  try {
+    const { info } = await doc.getMetadata();
+    const custom = (info as { Custom?: unknown } | null)?.Custom;
+    if (custom instanceof Map) return custom.has(INFO_MARKER_KEY);
+    return typeof custom === 'object' && custom !== null && INFO_MARKER_KEY in custom;
+  } catch {
+    return false;
+  }
+}
+
 async function readGeometry(doc: PDFDocumentProxy, pageIndex: number): Promise<PageGeometry> {
   const page = await doc.getPage(pageIndex + 1);
   const [x0 = 0, y0 = 0, x1 = 612, y1 = 792] = page.view;
@@ -123,6 +141,8 @@ export interface LoadInput {
 export interface LoadedSource {
   readonly source: PdfSource;
   readonly metadata: DocumentMetadata;
+  /** 앱이 저장한 PDF에서 복원한 앱 주석 (표식이 없거나 떼어 낼 것이 없으면 null) */
+  readonly roundTrip: { readonly restored: readonly RestoredAnnotation[]; readonly mismatched: number } | null;
 }
 
 /**
@@ -140,18 +160,36 @@ export async function loadSourceForTab(tabId: TabId, input: LoadInput, options: 
   if (!hasPdfSignature(input.bytes)) {
     throw new AppErrorException(makeAppError('not_pdf', { detail: `${input.name} (${formatBytes(input.bytes.length)})` }));
   }
-  const [sha256, loaded] = await Promise.all([
-    sha256Hex(input.bytes),
-    loadPdf(input.bytes, { onPassword: (retry) => requestPassword(input.name, retry) }),
-  ]);
+  const onPassword = (retry: boolean) => requestPassword(input.name, retry);
+  let [sha256, loaded] = await Promise.all([sha256Hex(input.bytes), loadPdf(input.bytes, { onPassword })]);
+  let bytes = input.bytes;
+  let roundTrip: LoadedSource['roundTrip'] = null;
+
+  // 앱이 저장한 PDF: 앱 주석을 떼어 낸 바이트로 다시 연다 (암호 PDF는 pdf-lib가 다시 쓸 수 없으므로 그대로)
+  if (!loaded.usedPassword && (await hasRoundTripMarker(loaded.doc))) {
+    try {
+      const extracted = await extractAppAnnotations(bytes);
+      if (extracted) {
+        const clean = await loadPdf(extracted.bytes, { onPassword });
+        await loaded.task.destroy();
+        loaded = clean;
+        bytes = extracted.bytes;
+        sha256 = await sha256Hex(bytes);
+        roundTrip = { restored: extracted.restored, mismatched: extracted.mismatched };
+      }
+    } catch (error) {
+      // 복원에 실패해도 문서는 연다: 원본 그대로 (PDF 주석이 pdf.js로 보이며, 앱 객체로는 편집 불가)
+      console.warn('[roundtrip] 앱 주석 복원 실패, 원본 그대로 엽니다.', error);
+    }
+  }
   if (!tabExists(tabId)) {
     await loaded.task.destroy();
     return null;
   }
   const id = options.sourceId ?? newId.source();
-  documentRegistry.register(id, loaded.task, loaded.doc, input.bytes);
+  documentRegistry.register(id, loaded.task, loaded.doc, bytes);
   // 원본 바이너리는 문서를 열 때 한 번만 IndexedDB에 저장 (자동 저장은 이후 JSON만)
-  if (options.remember !== false) rememberSource(sha256, input.bytes, input.name);
+  if (options.remember !== false) rememberSource(sha256, bytes, input.name);
   const owned = tabSources.get(tabId) ?? new Set<SourceId>();
   owned.add(id);
   tabSources.set(tabId, owned);
@@ -173,14 +211,26 @@ export async function loadSourceForTab(tabId: TabId, input: LoadInput, options: 
     source: {
       id,
       name: input.name,
-      byteLength: input.bytes.byteLength,
+      byteLength: bytes.byteLength,
       sha256,
       pageCount,
       origin: input.origin,
       encrypted: loaded.usedPassword,
     },
     metadata,
+    roundTrip,
   };
+}
+
+/** 앱 주석 복원 결과 알림 */
+export function reportRoundTrip(roundTrip: LoadedSource['roundTrip'], restoredCount: number): void {
+  if (!roundTrip) return;
+  const parts: string[] = [];
+  if (restoredCount > 0) parts.push(`앱 주석 ${restoredCount}개를 편집 가능한 상태로 복원했습니다.`);
+  if (roundTrip.mismatched > 0) {
+    parts.push(`${roundTrip.mismatched}개는 다른 프로그램에서 바뀌어 일반 PDF 주석으로 남겼습니다.`);
+  }
+  if (parts.length > 0) useUiStore.getState().pushToast({ level: 'info', message: parts.join(' ') });
 }
 
 async function loadIntoTab(tabId: TabId, input: LoadInput): Promise<void> {
@@ -189,8 +239,12 @@ async function loadIntoTab(tabId: TabId, input: LoadInput): Promise<void> {
   try {
     const loaded = await loadSourceForTab(tabId, input);
     if (!loaded || !tabExists(tabId)) return;
-    const model = createModelFromSource(loaded.source, loaded.metadata);
-    store.initializeModel(tabId, model, { pristineBase: true });
+    const base = createModelFromSource(loaded.source, loaded.metadata);
+    const restored = restoredToAnnotations(loaded.roundTrip?.restored ?? [], (i) => base.pages[i]?.id, {});
+    const model = { ...base, annotations: Object.fromEntries(restored.map((a) => [a.id, a])) };
+    // 앱 주석을 떼어 낸 바이트는 원본과 다르므로 '원본 그대로 저장'을 쓰지 않는다 (복원한 주석을 다시 써 넣어야 함)
+    store.initializeModel(tabId, model, { pristineBase: restored.length === 0 });
+    reportRoundTrip(loaded.roundTrip, restored.length);
     store.setView(tabId, { currentPageId: model.pages[0]?.id ?? null });
     store.setTabStatus(tabId, { kind: 'ready' });
     retriers.delete(tabId);

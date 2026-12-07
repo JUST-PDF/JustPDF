@@ -7,6 +7,7 @@ import { stepZoom } from '../lib/layout/pageLayout';
 import { closeTab } from '../services/documents/closeDocument';
 import { openPdfFile, openPdfUrl } from '../services/documents/openDocument';
 import { saveTab } from '../services/documents/saveDocument';
+import { printTab } from '../services/print/printDocument';
 import { toAppError } from '../services/errors/toAppError';
 import { getPlatform } from '../services/platform/current';
 import { IMAGE_FILTER, PDF_FILTER, PNG_FILTER } from '../services/platform/StorageAdapter';
@@ -108,8 +109,17 @@ export function activateTabByOrder(position: number): void {
   if (id) setActiveTab(id);
 }
 
+/** 인쇄 (Ctrl+P) — 저장본과 같은 최종 PDF를 인쇄 */
 export function printDocument(): void {
-  notImplemented('인쇄', 4);
+  const tab = getActiveTab();
+  if (tab && tab.status.kind === 'ready') void printTab(tab.id);
+}
+
+/** 용량 줄이기 대화상자 */
+export function showCompressDialog(): void {
+  flushEditing();
+  const tab = getActiveTab();
+  if (tab && tab.status.kind === 'ready') useUiStore.getState().openDialog({ id: 'compress' });
 }
 
 /* ── 편집 히스토리 ─────────────────────────────────────────────── */

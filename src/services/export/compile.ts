@@ -5,32 +5,81 @@
  *              워터마크, 머리글/바닥글·페이지 번호 (한글은 서브셋 폰트 임베딩)
  * Phase 3 범위: 텍스트 상자·본문 수정·도형·펜·마크업·서명 평탄화, 메모(/Text+/AP)·링크(/Link) 네이티브 주석,
  *              문서 속성(메타데이터) 적용·전체 제거
- * Phase 4에서 추가: 마크업·펜·도형의 네이티브 주석(/AP) 옵션, 양식 값, 레드액션 2차 패스, GC, Leak Guard
+ * Phase 4 범위: 마크업·펜·도형·노트·링크를 /AP 네이티브 주석으로 (+ 왕복 데이터), 양식 값, 레드액션 2차 패스, GC, Leak Guard
  *
  * 모드
  *  - inPlace : 주 소스를 열어 제자리 수정 (목차·양식·메타데이터 보존) → 저장(Ctrl+S)
  *  - fresh   : 빈 문서에 페이지를 복사 → 분할·스냅샷 등 일부 페이지만 뽑을 때
  */
 import type { PDFImage, PDFRef } from 'pdf-lib';
-import { degrees, PDFDict, PDFDocument, PDFName, PDFPage, rgb } from 'pdf-lib';
+import { degrees, PDFDict, PDFDocument, PDFHexString, PDFName, PDFPage, PDFString, rgb } from 'pdf-lib';
 import { normalizeRotation } from '../../lib/coords/viewport';
 import type { HeaderFooterContext, TextPlacement } from '../../lib/decorations/placements';
 import { expandTokens, headerFooterPlacements, hexToRgb01, watermarkPlacements } from '../../lib/decorations/placements';
 import { resolvePageSelector } from '../../lib/pages/selector';
+import type { TextItemLike } from '../../lib/text/search';
+import { buildTextLines } from '../../lib/text/textLines';
 import type { Annotation } from '../../types/annotations';
 import type { AssetId, PageId, SourceId } from '../../types/brand';
-import type { DocModel, DocumentMetadata, PageRef } from '../../types/document';
-import type { PageGeometry } from '../../types/geometry';
+import type { DocModel, DocumentMetadata, HeaderFooterSpec, PageRef, WatermarkSpec } from '../../types/document';
+import type { PageGeometry, PdfRect } from '../../types/geometry';
 import { AppErrorException, makeAppError } from '../errors/toAppError';
 import type { WriterContext } from './annotationWriters';
 import { textNeedsOf, writeAnnotation } from './annotationWriters';
 import type { FontBytesLoader, TextNeed } from './fonts';
 import { ExportFonts } from './fonts';
+import { applyFormValues } from './formFill';
+import { collectGarbage } from './gc';
+import type { LeakOccurrence, OutputTextItem } from './leakGuard';
+import { leakBlockedError, LeakGuardError, inspectOutputText, scanStructure } from './leakGuard';
+import type { InvisibleRun, PageRedactionPlan, Secret } from './redaction';
+import {
+  invisibleRuns,
+  mergeSecrets,
+  phrasesUnder,
+  planPageRedaction,
+  prepareAnnotationsForRedaction,
+  REDACTION_DPI,
+  scrubText,
+} from './redaction';
+import { rebuildAsRaster, removePdfAnnotations, sanitizeForRedaction } from './redactionPdf';
+import type { RasterImage, RasterRequest } from './redactionRaster';
+import { INFO_MARKER_KEY, isRoundTripAnnotation } from './roundtrip';
+
+/** 레드액션 2차 패스에 필요한 렌더러 (브라우저: pdf.js + canvas, 테스트: pdf.js legacy + @napi-rs/canvas) */
+export interface RedactionDeps {
+  /** 원본 페이지 글자 (pdf.js getTextContent) */
+  readonly pageText: (sourceId: SourceId, pageIndex: number) => Promise<readonly TextItemLike[]>;
+  /** 원본 페이지 → 비트맵 (주석 제외, fills는 픽셀 단계에서 칠함) */
+  readonly rasterize: (sourceId: SourceId, pageIndex: number, request: RasterRequest) => Promise<RasterImage>;
+  /** 결과 PDF의 페이지별 글자 (보이지 않는 텍스트 층 표시 포함) — Leak Guard */
+  readonly readOutputText: (bytes: Uint8Array) => Promise<readonly (readonly OutputTextItem[])[]>;
+}
 
 export interface CompileDeps {
   readonly sourceBytes: (id: SourceId) => Uint8Array | undefined;
   readonly assetBytes: (id: AssetId) => Promise<{ bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' }>;
   readonly loadFont: FontBytesLoader;
+  /** 없으면 레드액션이 있는 문서는 저장하지 않는다 (가짜 마스킹 방지) */
+  readonly redaction?: RedactionDeps;
+}
+
+/** 저장 결과 요약 (UI 알림용) */
+export interface CompileReport {
+  /** 비트맵으로 다시 만든 페이지 수 */
+  readonly rasterizedPages: number;
+  /** 마스킹 영역과 겹쳐 결과에서 뺀 앱 주석 수 */
+  readonly droppedAnnotations: number;
+  /** 마스킹 영역과 겹치거나 비밀 문구가 들어 있어 뺀 원본 PDF 주석·양식 위젯 수 */
+  readonly removedPdfAnnotations: number;
+  /** 비밀 문구를 지운 항목 수 (메타데이터·목차·주석 글·워터마크 등) */
+  readonly scrubbedItems: number;
+  /** GC로 지운 객체 수 */
+  readonly garbageObjects: number;
+  /** 값을 반영한 양식 필드 수 */
+  readonly filledFormFields: number;
+  /** 값을 반영하지 못한 양식 필드 이름 */
+  readonly failedFormFields: readonly string[];
 }
 
 export interface CompileOptions {
@@ -42,31 +91,47 @@ export interface CompileOptions {
   /** {title}·{filename} 토큰과 fresh 모드 제목 */
   readonly info?: { readonly title: string; readonly fileName: string };
   readonly now?: Date;
+  /**
+   * native(기본): 형광펜·펜·도형·노트·링크를 /AP 네이티브 주석으로 (다시 열면 앱 객체로 복원)
+   * flatten     : 형광펜·펜·도형을 페이지 콘텐츠로 굽는다 (노트·링크는 항상 네이티브)
+   */
+  readonly annotationMode?: 'native' | 'flatten';
+  readonly onReport?: (report: CompileReport) => void;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new DOMException('내보내기를 취소했습니다.', 'AbortError');
 }
 
-/**
- * 마스킹 표시·원문 제거는 Phase 4 영구 마스킹(콘텐츠 제거 + 래스터화)으로만 저장한다.
- * 검은 상자만 그려 저장하면 아래 글자가 그대로 남아 '가린 것처럼 보이는' 위험한 파일이 되므로 차단한다.
- */
-function assertNoPendingRedaction(annotations: readonly Annotation[]): void {
-  const marks = annotations.filter((a) => a.type === 'redaction' && !a.hidden).length;
-  const removals = annotations.filter((a) => a.type === 'smartTextEdit' && a.removeOriginal && !a.hidden).length;
-  if (marks === 0 && removals === 0) return;
-  throw new AppErrorException(
-    makeAppError('unknown', {
-      message:
-        `영구 마스킹 ${marks + removals}건이 아직 적용되지 않아 저장할 수 없습니다. ` +
-        '검은 상자만 그려 저장하면 아래 글자가 그대로 남기 때문입니다. 실제 내용 제거는 Phase 4에서 제공되니, 지금은 마스킹 표시를 지운 뒤 저장하세요.',
-    }),
-  );
+/** 레드액션이 있는 문서에서 Info에 남겨도 되는 키 (나머지 사용자 정의 키는 지운다) */
+const SAFE_INFO_KEYS = new Set(['Title', 'Author', 'Subject', 'Keywords', 'Creator', 'Producer', 'CreationDate', 'ModDate', 'Trapped', INFO_MARKER_KEY]);
+
+function scrubMetadata(meta: DocumentMetadata, secrets: readonly Secret[]): { meta: DocumentMetadata; scrubbed: number } {
+  if (secrets.length === 0) return { meta, scrubbed: 0 };
+  const title = scrubText(meta.title, secrets);
+  const author = scrubText(meta.author, secrets);
+  const subject = scrubText(meta.subject, secrets);
+  const keywords = meta.keywords.map((k) => scrubText(k, secrets));
+  const scrubbed =
+    Number(title !== meta.title.normalize('NFC')) +
+    Number(author !== meta.author.normalize('NFC')) +
+    Number(subject !== meta.subject.normalize('NFC')) +
+    keywords.filter((k, i) => k !== meta.keywords[i]!.normalize('NFC')).length;
+  return { meta: { ...meta, title, author, subject, keywords }, scrubbed };
 }
 
-/** 문서 속성 적용. stripAll이면 Info 사전과 XMP 메타데이터 스트림을 파일에서 완전히 지운다 */
-function applyMetadata(out: PDFDocument, meta: DocumentMetadata, fallbackTitle: string, now: Date): void {
+/**
+ * 문서 속성 적용. stripAll이면 Info 사전과 XMP 메타데이터 스트림을 파일에서 완전히 지운다.
+ * appAnnotations > 0이면 Info에 왕복 표식(/PDFStudioAnnotations)을 남겨 다시 열 때 앱 주석을 복원한다.
+ */
+function applyMetadata(
+  out: PDFDocument,
+  meta: DocumentMetadata,
+  fallbackTitle: string,
+  now: Date,
+  appAnnotations: number,
+  sanitize: { readonly secrets: readonly Secret[] } | null,
+): number {
   const context = out.context;
   const infoRef = context.trailerInfo.Info;
   const metadataRef = out.catalog.get(PDFName.of('Metadata'));
@@ -76,7 +141,7 @@ function applyMetadata(out: PDFDocument, meta: DocumentMetadata, fallbackTitle: 
     context.trailerInfo.Info = undefined;
     if (metadataRef && 'objectNumber' in metadataRef) context.delete(metadataRef as PDFRef);
     out.catalog.delete(PDFName.of('Metadata'));
-    return;
+    return 0;
   }
   const info = infoRef ? context.lookupMaybe(infoRef, PDFDict) : undefined;
   // 사용자가 속성을 바꿨는지 (바꿨으면 예전 XMP가 Info와 어긋나므로 XMP를 지운다)
@@ -97,11 +162,37 @@ function applyMetadata(out: PDFDocument, meta: DocumentMetadata, fallbackTitle: 
   out.setProducer('PDF Studio');
   if (!out.getCreationDate()) out.setCreationDate(now);
   out.setModificationDate(now);
-  // 속성을 바꿨으면 예전 XMP는 Info와 어긋나므로 제거 (일부 뷰어는 XMP를 우선 표시)
-  if (changed && metadataRef) {
+  const infoDict = context.lookupMaybe(context.trailerInfo.Info, PDFDict);
+  if (infoDict) {
+    if (appAnnotations > 0) infoDict.set(PDFName.of(INFO_MARKER_KEY), PDFString.of(String(appAnnotations)));
+    else infoDict.delete(PDFName.of(INFO_MARKER_KEY));
+  }
+  let scrubbed = 0;
+  if (sanitize && infoDict) {
+    // 레드액션 문서: 사용자 정의 키는 지우고, 남은 글(Creator 등)에서도 비밀 문구를 지운다
+    for (const [key, value] of infoDict.entries()) {
+      const name = key.decodeText();
+      if (!SAFE_INFO_KEYS.has(name)) {
+        infoDict.delete(key);
+        scrubbed++;
+        continue;
+      }
+      if (value instanceof PDFString || value instanceof PDFHexString) {
+        const text = value.decodeText();
+        const clean = scrubText(text, sanitize.secrets);
+        if (clean !== text.normalize('NFC')) {
+          infoDict.set(key, PDFHexString.fromText(clean));
+          scrubbed++;
+        }
+      }
+    }
+  }
+  // 속성을 바꿨거나 레드액션 문서면 예전 XMP를 제거 (XMP는 Info와 어긋나거나 원문을 담고 있을 수 있음)
+  if ((changed || sanitize) && metadataRef) {
     if ('objectNumber' in metadataRef) context.delete(metadataRef as PDFRef);
     out.catalog.delete(PDFName.of('Metadata'));
   }
+  return scrubbed;
 }
 
 /** 상위 Pages 노드에서 상속받던 속성을 페이지에 직접 기록 (재정렬로 부모가 바뀌어도 유지되도록) */
@@ -155,8 +246,49 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
   };
 
   const exportedIds = new Set(pages.map((p) => p.id));
-  const exportedAnnotations = Object.values(model.annotations).filter((a) => exportedIds.has(a.pageId));
-  assertNoPendingRedaction(exportedAnnotations);
+  const modelAnnotations = Object.values(model.annotations).filter((a) => exportedIds.has(a.pageId));
+
+  /* ── 0. 레드액션 계획: 칠할 영역·비밀 문구·보이지 않는 텍스트 ───────── */
+  const plans = new Map<PageId, PageRedactionPlan>();
+  for (const ref of pages) {
+    const plan = planPageRedaction(modelAnnotations.filter((a) => a.pageId === ref.id));
+    if (plan) plans.set(ref.id, plan);
+  }
+  const redacting = plans.size > 0;
+  const redaction = deps.redaction;
+  if (redacting && !redaction) {
+    throw new AppErrorException(
+      makeAppError('unknown', { message: '이 환경에서는 영구 마스킹을 적용할 수 없어 저장하지 않았습니다. (가린 글자가 파일에 남는 것을 막기 위함)' }),
+    );
+  }
+  const rawSecrets: Secret[] = [];
+  const runsByPage = new Map<PageId, InvisibleRun[]>();
+  if (redacting && redaction) {
+    for (const ref of pages) {
+      const plan = plans.get(ref.id);
+      if (!plan) continue;
+      throwIfAborted(signal);
+      for (const r of plan.redactions) if (r.matchedText) rawSecrets.push({ text: r.matchedText, scope: 'everywhere' });
+      for (const e of plan.removals) rawSecrets.push({ text: e.originalText, scope: 'structure' });
+      if (ref.content.kind !== 'pdf') continue;
+      const lines = buildTextLines(await redaction.pageText(ref.content.sourceId, ref.content.pageIndex));
+      for (const text of phrasesUnder(lines, plan.redactRects)) rawSecrets.push({ text, scope: 'everywhere' });
+      for (const text of phrasesUnder(lines, plan.removeRects)) rawSecrets.push({ text, scope: 'structure' });
+      runsByPage.set(
+        ref.id,
+        invisibleRuns(
+          lines,
+          plan.fills.map((f) => f.rect),
+        ),
+      );
+    }
+  }
+  const secrets = mergeSecrets(rawSecrets);
+  const clean = (text: string) => (secrets.length > 0 ? scrubText(text, secrets) : text);
+  const prepared = prepareAnnotationsForRedaction(modelAnnotations, plans, secrets);
+  const exportedAnnotations = prepared.annotations;
+  let scrubbedItems = prepared.scrubbed;
+  let removedPdfAnnotations = 0;
 
   const primaryId = Object.keys(model.sources)[0] as SourceId | undefined;
   const inPlace = (options.mode ?? 'inPlace') === 'inPlace' && primaryId !== undefined && usedSources.includes(primaryId);
@@ -169,7 +301,7 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
   originals.forEach(materializeInherited);
   const reused = new Set<number>();
   const copyRequests = new Map<SourceId, number[]>();
-  const plans: Plan[] = pages.map((ref) => {
+  const plansOfPages: Plan[] = pages.map((ref) => {
     if (ref.content.kind === 'blank') return { kind: 'blank', width: ref.content.width, height: ref.content.height };
     const { sourceId, pageIndex } = ref.content;
     if (inPlace && sourceId === primaryId && !reused.has(pageIndex) && pageIndex < originals.length) {
@@ -190,7 +322,7 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     copied.set(sourceId, await out.copyPages(source, indices));
   }
 
-  const finalPages: { page: PDFPage; intrinsic: number }[] = plans.map((plan) => {
+  const finalPages: { page: PDFPage; intrinsic: number }[] = plansOfPages.map((plan) => {
     switch (plan.kind) {
       case 'reuse': {
         const page = originals[plan.pageIndex];
@@ -223,15 +355,26 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
 
   /* ── 4. 폰트 준비 (그릴 텍스트를 먼저 모아 필요한 폰트만 임베딩) ───── */
   const allIds = model.pages.map((p) => p.id);
-  const watermarkTargets = model.watermarks.map((spec) => ({ spec, pages: resolvePageSelector(spec.pages, allIds) }));
-  const headerFooter = model.headerFooter;
+  // 레드액션 문서: 워터마크·머리글/바닥글·문서 제목·파일 이름의 비밀 문구도 지운다
+  const watermarks: WatermarkSpec[] = model.watermarks.map((spec) => ({ ...spec, text: clean(spec.text) }));
+  scrubbedItems += watermarks.filter((spec, i) => spec.text !== model.watermarks[i]!.text).length;
+  const headerFooter: HeaderFooterSpec | null = model.headerFooter
+    ? {
+        ...model.headerFooter,
+        header: { left: clean(model.headerFooter.header.left), center: clean(model.headerFooter.header.center), right: clean(model.headerFooter.header.right) },
+        footer: { left: clean(model.headerFooter.footer.left), center: clean(model.headerFooter.footer.center), right: clean(model.headerFooter.footer.right) },
+      }
+    : null;
+  const { meta: metadata, scrubbed: metadataScrubbed } = scrubMetadata(model.metadata, secrets);
+  scrubbedItems += metadataScrubbed;
+  const watermarkTargets = watermarks.map((spec) => ({ spec, pages: resolvePageSelector(spec.pages, allIds) }));
   const headerFooterTargets = headerFooter ? resolvePageSelector(headerFooter.pages, allIds) : new Set<PageId>();
-  const info = options.info ?? { title: model.metadata.title, fileName: '' };
+  const info = options.info ?? { title: metadata.title, fileName: '' };
   const contextFor = (pageId: PageId): HeaderFooterContext => ({
     pageIndex: Math.max(0, allIds.indexOf(pageId)),
     pageCount: allIds.length,
-    title: model.metadata.title || info.title,
-    fileName: info.fileName,
+    title: clean(metadata.title || info.title),
+    fileName: clean(info.fileName),
     date: now,
   });
 
@@ -242,16 +385,33 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     }
     if (headerFooter && headerFooterTargets.has(ref.id)) {
       for (const template of [...Object.values(headerFooter.header), ...Object.values(headerFooter.footer)]) {
-        const text = expandTokens(template, headerFooter, contextFor(ref.id)).trim();
+        const text = clean(expandTokens(template, headerFooter, contextFor(ref.id))).trim();
         if (text) needs.push({ text, bold: false });
       }
+    }
+    for (const run of runsByPage.get(ref.id) ?? []) needs.push({ text: run.text, bold: false });
+    for (const r of plans.get(ref.id)?.redactions ?? []) {
+      const overlay = r.overlayText ? clean(r.overlayText) : '';
+      if (overlay) needs.push({ text: overlay, bold: false });
     }
   }
   for (const annotation of exportedAnnotations) needs.push(...textNeedsOf(annotation));
   const fonts = new ExportFonts(out, deps.loadFont);
   if (needs.length > 0) await fonts.prepare(needs);
 
-  /* ── 5. 페이지별 그리기: 주석(zIndex 순) → 워터마크 → 머리글/바닥글 ── */
+  /* ── 4b. 양식 값 (레드액션 검사·주석 제거보다 먼저 — 값에 든 비밀 문구도 같은 규칙으로 걸러진다) ── */
+  const formFill = await applyFormValues(
+    out,
+    finalPages.map(({ page }, i) => {
+      const content = pages[i]?.content;
+      return { page, sourceId: content?.kind === 'pdf' ? content.sourceId : null };
+    }),
+    model.formValues,
+    fonts,
+  );
+  throwIfAborted(signal);
+
+  /* ── 5. 페이지별 그리기: (레드액션) → 주석(zIndex 순) → 워터마크 → 머리글/바닥글 ── */
   const annotationsByPage = new Map<PageId, Annotation[]>();
   for (const annotation of exportedAnnotations) {
     const list = annotationsByPage.get(annotation.pageId) ?? [];
@@ -260,10 +420,12 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
   }
   const images = new Map<AssetId, Promise<PDFImage>>();
   const pageRefs = new Map<PageId, PDFRef>(finalPages.map(({ page }, i) => [pages[i]!.id, page.ref]));
+  const annotationMode = options.annotationMode ?? 'native';
+  const embedData = !metadata.stripAll;
   const writer: WriterContext = {
     fonts,
-    now,
-    pageRef: (pageId) => pageRefs.get(pageId) ?? null,
+    annotationMode,
+    native: { pageRef: (pageId) => pageRefs.get(pageId) ?? null, embedData },
     image: (annotation) => {
       let pending = images.get(annotation.assetId);
       if (!pending) {
@@ -287,6 +449,9 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     });
   };
 
+  /** 결과 페이지 번호 → 칠한 영역 (Leak Guard 위치 검사) */
+  const redactedAreas = new Map<number, PdfRect[]>();
+  let rasterizedPages = 0;
   for (let i = 0; i < finalPages.length; i++) {
     throwIfAborted(signal);
     const entry = finalPages[i];
@@ -295,6 +460,43 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     const { page, intrinsic } = entry;
     const documentRotation = normalizeRotation(intrinsic + ref.rotation);
     const geom = geometryOf(page, intrinsic);
+    const plan = plans.get(ref.id);
+
+    // 원본에서 온 PDF 주석·양식: 마스킹 영역과 겹치거나 비밀 문구가 들었으면 뺀다 (앱 주석을 쓰기 전)
+    if (redacting) removedPdfAnnotations += removePdfAnnotations(page, plan?.redactRects ?? [], secrets).removed;
+
+    if (plan) {
+      if (ref.content.kind === 'pdf' && redaction) {
+        const raster = await redaction.rasterize(ref.content.sourceId, ref.content.pageIndex, { fills: plan.fills, dpi: REDACTION_DPI });
+        throwIfAborted(signal);
+        const image = raster.mime === 'image/png' ? await out.embedPng(raster.bytes) : await out.embedJpg(raster.bytes);
+        rebuildAsRaster(page, { image, box: raster.box }, runsByPage.get(ref.id) ?? [], (text) => fonts.font(text, false));
+        rasterizedPages++;
+        redactedAreas.set(
+          i,
+          plan.fills.map((f) => f.rect),
+        );
+      } else {
+        // 빈 페이지: 아래에 원본 내용이 없으므로 칠하기만
+        for (const { rect, color } of plan.fills) {
+          const { r, g, b } = hexToRgb01(color);
+          page.drawRectangle({ x: rect.x, y: rect.y, width: rect.width, height: rect.height, color: rgb(r, g, b) });
+        }
+      }
+      // 덮어쓸 문구 (화면과 같은 위치·크기: 첫 사각형 왼쪽, 세로 가운데)
+      for (const r of plan.redactions) {
+        const first = r.rects[0];
+        const overlay = r.overlayText ? clean(r.overlayText) : '';
+        if (!first || !overlay) continue;
+        page.drawText(overlay, {
+          x: first.x + 2,
+          y: first.y + first.height / 2 - 3,
+          size: Math.min(10, first.height * 0.7),
+          font: fonts.font(overlay, false),
+          color: rgb(1, 1, 1),
+        });
+      }
+    }
 
     const annotations = (annotationsByPage.get(ref.id) ?? []).slice().sort((a, b) => a.zIndex - b.zIndex);
     for (const annotation of annotations) await writeAnnotation(page, annotation, writer);
@@ -305,14 +507,62 @@ export async function compileDocument(model: DocModel, deps: CompileDeps, option
     }
     if (headerFooter && headerFooterTargets.has(ref.id)) {
       for (const placement of headerFooterPlacements(headerFooter, geom, documentRotation, contextFor(ref.id), fonts.measure)) {
-        drawPlacement(page, placement);
+        drawPlacement(page, { ...placement, text: clean(placement.text) });
       }
     }
     options.onProgress?.(i + 1, finalPages.length);
   }
 
-  /* ── 6. 메타데이터 · 저장 ─────────────────────────────────────── */
-  applyMetadata(out, model.metadata, inPlace ? '' : info.title, now);
+  /* ── 6. 메타데이터 · 정리 · GC ───────────────────────────────── */
+  if (redacting) scrubbedItems += sanitizeForRedaction(out, secrets);
+  const appAnnotations = embedData
+    ? exportedAnnotations.filter((a) => isRoundTripAnnotation(a) && (annotationMode === 'native' || a.type === 'note' || a.type === 'link')).length
+    : 0;
+  scrubbedItems += applyMetadata(out, metadata, inPlace ? '' : info.title, now, appAnnotations, redacting ? { secrets } : null);
   throwIfAborted(signal);
-  return out.save({ useObjectStreams: true });
+  // 글꼴·이미지 객체를 실제로 만든 뒤(flush) 아무도 가리키지 않는 객체(지운 페이지·옛 콘텐츠·떼어 낸 주석)를 지운다
+  await out.flush();
+  const garbageObjects = collectGarbage(out);
+
+  /* ── 7. Leak Guard ─────────────────────────────────────────────── */
+  if (redacting) {
+    const structural = scanStructure(out, secrets);
+    if (structural.length > 0) {
+      throw leakBlockedError(
+        [...new Set(structural.map((h) => h.where))].slice(0, 3).join(', '),
+        structural.map((h) => `${h.where}: ${h.secret}`).join('\n'),
+      );
+    }
+  }
+  // 양식 외관은 4b에서 직접 만들었다 — save()가 Helvetica로 다시 만들거나 GC 뒤에 객체를 더 만들지 않게 끈다
+  const bytes = await out.save({ useObjectStreams: true, updateFieldAppearances: false });
+  if (redacting && redaction) {
+    throwIfAborted(signal);
+    const inspection = inspectOutputText(await redaction.readOutputText(bytes), redactedAreas, secrets);
+    if (inspection.positional.length > 0) {
+      throw leakBlockedError(
+        '가린 영역의 텍스트 층',
+        inspection.positional.map((h) => `${h.pageIndex + 1}쪽: ${h.text}`).join('\n'),
+      );
+    }
+    if (inspection.body.length > 0) {
+      const occurrences: LeakOccurrence[] = inspection.body.map((hit) => ({
+        pageId: pages[hit.pageIndex]!.id,
+        pageNumber: hit.pageIndex + 1,
+        secret: hit.secret,
+        rects: hit.rects,
+      }));
+      throw new LeakGuardError(occurrences);
+    }
+  }
+  options.onReport?.({
+    rasterizedPages,
+    droppedAnnotations: prepared.dropped,
+    removedPdfAnnotations,
+    scrubbedItems,
+    garbageObjects,
+    filledFormFields: formFill.filled,
+    failedFormFields: formFill.failed,
+  });
+  return bytes;
 }

@@ -13,6 +13,7 @@ import { firstPage, lastPage, stepPage } from '../../app/commands';
 import { useDevicePixelRatio } from '../../app/useAppGuards';
 import { registerViewer } from '../../app/viewerRegistry';
 import { cn } from '../../lib/cn';
+import { installTextSelectionGuard } from './textSelectionGuard';
 import { isTextEditingElement } from '../../lib/dom/editable';
 import {
   clampZoom,
@@ -108,6 +109,12 @@ export function Viewport({ tab }: { tab: DocTab }) {
   );
   const setView = useDocumentsStore((s) => s.setView);
   const dpr = useDevicePixelRatio();
+
+  // 본문 드래그 선택이 빈 곳·주석 위를 지날 때 문서 끝까지 튀지 않게
+  useEffect(() => {
+    const el = containerRef.current;
+    return el ? installTextSelectionGuard(el) : undefined;
+  }, []);
 
   const { view, model, geometry } = tab;
   const tabId = tab.id;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { pdfRect } from '../../types/geometry';
-import { alphaBounds, editorKeyAction, eraseStrokes, estimateTextColor, layoutLines, medianColor, mergeLineRects, normalizeLinkUrl, removeLightBackground, rgbToHex, simplifyPolyline } from './pure';
+import type { Annotation } from '../../types/annotations';
+import type { AnnotationId, PageId } from '../../types/brand';
+import { pdfPoint, pdfRect } from '../../types/geometry';
+import { alphaBounds, editorKeyAction, eraseStrokes, estimateTextColor, FIT_SCALE_RANGE, groupLinePieces, layoutLines, medianColor, mergeLineRects, normalizeLinkUrl, removeLightBackground, rgbToHex, selectionLinesWithEdits, simplifyPolyline, smartEditScaleX } from './pure';
 
 const key = (k: string, extra: Partial<{ isComposing: boolean; keyCode: number; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) => ({
   key: k,
@@ -119,7 +121,23 @@ describe('색 추정', () => {
     const ring = [250, 250, 245, 255, 250, 250, 245, 255, 0, 0, 0, 255, 250, 250, 245, 255];
     expect(rgbToHex(medianColor(ring))).toBe('#fafaf5');
     const inside = [250, 250, 245, 255, 250, 250, 245, 255, 20, 30, 200, 255, 250, 250, 245, 255, 22, 31, 198, 255];
-    expect(rgbToHex(estimateTextColor(inside, [250, 250, 245]))).toBe('#141ec8'); // 표본이 적으면 배경과 가장 다른 픽셀
+    expect(rgbToHex(estimateTextColor(inside, [250, 250, 245]))).toBe('#141ec6'); // 채널별로 배경에서 가장 먼 값
+  });
+
+  it('LCD 서브픽셀 색 번짐(채널마다 덮인 비율이 다름)이 있어도 글자색을 고른다', () => {
+    const text = [26, 26, 31] as const; // rgb(0.1, 0.1, 0.12)
+    // 배경(흰색) + 채널별 덮인 비율 × (글자색 − 배경)
+    const px = (coverage: [number, number, number], n: number) =>
+      Array.from({ length: n }, () => [...coverage.map((c, i) => Math.round(255 + c * (text[i]! - 255))), 255]).flat();
+    const thinStroke = [
+      ...px([0, 0, 0], 30), // 배경
+      ...px([1, 1, 1], 2), // 완전히 덮인 픽셀은 둘뿐 (가는 획)
+      ...px([0.85, 1, 1], 6), // 붉은 쪽 번짐 (R만 옅음)
+      ...px([1, 0.9, 0.6], 6), // 푸른 쪽 번짐
+      ...px([1, 0.6, 0.2], 4),
+      ...px([0.3, 0.7, 1], 4),
+    ];
+    expect(rgbToHex(estimateTextColor(thinStroke, [255, 255, 255]))).toBe('#1a1a1f');
   });
 });
 
@@ -150,5 +168,107 @@ describe('링크 URL 정리', () => {
     expect(normalizeLinkUrl('javascript:alert(1)')).toBeNull();
     expect(normalizeLinkUrl('https://')).toBeNull();
     expect(normalizeLinkUrl('   ')).toBeNull();
+  });
+});
+
+describe('groupLinePieces — 선택한 글자를 줄 단위로', () => {
+  it('글자 단위로 쪼개진 조각을 x 순서로 이어 붙이고, 간격이 벌어진 곳에만 공백', () => {
+    // 같은 줄(높이 12)인데 들어온 순서가 뒤섞여 있다. "AB" 다음 6pt 간격 후 "CD"
+    const pieces = [
+      { rect: pdfRect(24, 100, 6, 12), text: 'C' },
+      { rect: pdfRect(10, 100.05, 6, 12), text: 'A' },
+      { rect: pdfRect(30, 100, 6, 12.05), text: 'D' },
+      { rect: pdfRect(16, 100, 2, 12), text: 'B' },
+    ];
+    const lines = groupLinePieces(pieces);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.text).toBe('AB CD');
+    expect(lines[0]!.rect.x).toBeCloseTo(10);
+    expect(lines[0]!.rect.width).toBeCloseTo(26);
+  });
+
+  it('여러 줄은 위→아래 순서, 경계 공백이 있으면 공백을 더 넣지 않음', () => {
+    const lines = groupLinePieces([
+      { rect: pdfRect(10, 80, 40, 12), text: '둘째 줄' },
+      { rect: pdfRect(10, 100, 30, 12), text: '첫째 ' },
+      { rect: pdfRect(45, 100, 20, 12), text: '줄' },
+    ]);
+    expect(lines.map((l) => l.text)).toEqual(['첫째 줄', '둘째 줄']);
+  });
+
+  it('표처럼 멀리 떨어진 칸은 따로 남고 mergeLineRects와 같은 사각형', () => {
+    const pieces = [
+      { rect: pdfRect(10, 100, 30, 12), text: '이름' },
+      { rect: pdfRect(200, 100, 30, 12), text: '금액' },
+    ];
+    const lines = groupLinePieces(pieces);
+    expect(lines.map((l) => l.text)).toEqual(['이름', '금액']);
+    expect(lines.map((l) => l.rect)).toEqual(mergeLineRects(pieces.map((p) => p.rect)));
+  });
+});
+
+describe('selectionLinesWithEdits — 글자 단위 선택을 이미 수정한 글자 경계로 나누기', () => {
+  // "by 12 percent compared" 한 글자 = 폭 5pt, 높이 12pt, x=10부터
+  const text = 'by 12 percent compared';
+  const pieces = [...text].map((ch, i) => ({ rect: pdfRect(10 + i * 5, 100, 5, 12), text: ch }));
+  const pageId = 'p1' as PageId;
+  const edit: Annotation = {
+    id: 'e1' as AnnotationId,
+    type: 'smartTextEdit',
+    pageId,
+    zIndex: 0,
+    opacity: 1,
+    createdAt: 0,
+    updatedAt: 0,
+    // "12 percent" = 4번째~13번째 글자 (x 25 ~ 75)
+    originalRect: pdfRect(24.5, 99.5, 51, 13),
+    originalText: '12 percent',
+    baseline: pdfPoint(25, 102),
+    textAngle: 0,
+    newText: '12 percent',
+    style: { fontKey: 'noto-sans-kr', fontSize: 12, bold: true, italic: false, color: '#000000', align: 'left', lineHeight: 1.2 },
+    maskColor: '#ffffff',
+    maskPadding: 0.5,
+    removeOriginal: false,
+  };
+
+  it('공백은 글자에는 넣되 사각형에는 넣지 않고, 수정본과 겹친 글자는 그 수정본으로 분리', () => {
+    const lines = selectionLinesWithEdits([{ pageId, pieces }], [edit]);
+    expect(lines.map((l) => [l.text, l.editId])).toEqual([
+      ['by', null],
+      ['12 percent', 'e1'],
+      ['compared', null],
+    ]);
+    // "by"는 x 10~20 (뒤 공백 미포함), "compared"는 x 80부터 (앞 공백 미포함)
+    expect(lines[0]!.rect.x).toBeCloseTo(10);
+    expect(lines[0]!.rect.width).toBeCloseTo(10);
+    expect(lines[2]!.rect.x).toBeCloseTo(80);
+  });
+
+  it('수정본이 없으면 한 줄, 숨긴 수정본은 무시', () => {
+    expect(selectionLinesWithEdits([{ pageId, pieces }], []).map((l) => l.text)).toEqual([text]);
+    expect(selectionLinesWithEdits([{ pageId, pieces }], [{ ...edit, hidden: true }]).map((l) => l.text)).toEqual([text]);
+  });
+});
+
+describe('smartEditScaleX — 서식만 바꾼 본문 수정의 원문 폭 맞춤', () => {
+  // 글자당 0.6em 고정폭 측정기 (굵으면 0.7em)
+  const measure = (text: string, size: number, bold: boolean) => text.length * size * (bold ? 0.7 : 0.6);
+  const base = { newText: 'hello', originalText: 'hello', style: { fontSize: 10, bold: false } };
+
+  it('글자가 원문과 같으면 원문 폭에 맞춘다 (굵게로 넓어진 만큼 줄임)', () => {
+    expect(smartEditScaleX({ ...base, fit: { width: 30, fontSize: 10 } }, measure)).toBeCloseTo(1);
+    expect(smartEditScaleX({ ...base, style: { fontSize: 10, bold: true }, fit: { width: 30, fontSize: 10 } }, measure)).toBeCloseTo(30 / 35);
+  });
+
+  it('글자 크기를 키우면 허용 폭도 같은 비율로 커진다', () => {
+    expect(smartEditScaleX({ ...base, style: { fontSize: 20, bold: false }, fit: { width: 30, fontSize: 10 } }, measure)).toBeCloseTo(1);
+  });
+
+  it('글자를 바꿨거나 기준이 없으면 배율 1, 극단 값은 범위 안으로', () => {
+    expect(smartEditScaleX({ ...base, newText: 'hello world', fit: { width: 30, fontSize: 10 } }, measure)).toBe(1);
+    expect(smartEditScaleX(base, measure)).toBe(1);
+    expect(smartEditScaleX({ ...base, fit: { width: 1, fontSize: 10 } }, measure)).toBe(FIT_SCALE_RANGE.min);
+    expect(smartEditScaleX({ ...base, fit: { width: 300, fontSize: 10 } }, measure)).toBe(FIT_SCALE_RANGE.max);
   });
 });

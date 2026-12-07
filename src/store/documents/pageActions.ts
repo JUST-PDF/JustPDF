@@ -1,10 +1,13 @@
 /**
  * 페이지 구성 액션 (PageActions 계약 구현). 모두 commit()을 거쳐 Undo/Redo 대상이다.
  */
+import type { Draft } from 'immer';
+import type { Annotation } from '../../types/annotations';
 import type { PageId, TabId } from '../../types/brand';
 import type { PdfSource } from '../../types/document';
 import type { DocTab, PageActions } from '../contracts';
 import { useUiStore } from '../ui';
+import { restoredToAnnotations } from './model';
 import { addSourcePages, duplicatePages, insertBlankPage, movePages, removePages, rotatePages } from './operations';
 import { useDocumentsStore } from './store';
 
@@ -84,10 +87,13 @@ export const pageActions: PageActions = {
     return created;
   },
 
-  mergeSource(tabId, source: PdfSource, atIndex) {
+  mergeSource(tabId, source: PdfSource, atIndex, restored = []) {
     let created: PageId[] = [];
     useDocumentsStore.getState().commit(tabId, `"${source.name}" 병합 (${source.pageCount}쪽)`, (d) => {
       created = addSourcePages(d, source, atIndex);
+      for (const annotation of restoredToAnnotations(restored, (i) => created[i], d.annotations as Record<string, Annotation>)) {
+        d.annotations[annotation.id] = annotation as Draft<Annotation>;
+      }
     });
     invalidateSearch(tabId);
     return created;

@@ -87,7 +87,8 @@ function overlaps(a: PdfRect, b: PdfRect, epsilon = 0.05): boolean {
   return hit !== null && hit.width > epsilon && hit.height > epsilon;
 }
 
-function overlapsAny(box: PdfRect, areas: readonly PdfRect[]): boolean {
+/** 글자 상자가 영역 중 하나와 넓이 있게 겹치나 (레드액션·AI 문맥 공용 판정) */
+export function overlapsAny(box: PdfRect, areas: readonly PdfRect[]): boolean {
   return areas.some((area) => overlaps(box, area));
 }
 

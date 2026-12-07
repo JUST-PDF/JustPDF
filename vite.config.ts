@@ -1,10 +1,11 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { crossOriginIsolation } from './server/isolationPlugin.ts';
 import { pdfStudioProxy } from './server/proxyPlugin.ts';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pdfStudioProxy()],
+  plugins: [react(), tailwindcss(), crossOriginIsolation(), pdfStudioProxy()],
   server: {
     port: 5173,
     // DNS 리바인딩 방지: 로컬호스트 이름만 허용 (프록시 가드와 이중 방어)
@@ -16,6 +17,10 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+  },
+  optimizeDeps: {
+    // ORT는 런타임(.mjs/.wasm)을 env.wasm.wasmPaths(public/vendor/ort)에서 직접 불러온다 → 사전 번들하지 않는다
+    exclude: ['onnxruntime-web'],
   },
   build: {
     target: 'es2023',

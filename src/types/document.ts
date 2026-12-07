@@ -135,6 +135,13 @@ export interface OcrPageResult {
   markdown: string | null;
   /** 특정 영역만 OCR 한 경우 */
   region: PdfRect | null;
+  /** 글줄 진행 방향 (사용자 공간, 반시계 °) = OCR 당시 화면 표시 회전 */
+  rotation: Rotation;
+  /**
+   * OCR 입력 비트맵에 칠했던 마스킹·원문 제거 영역의 서명 (services/ocr/ocrResult.ts fillsSignature).
+   * 지금 페이지의 영역과 다르면(OCR 뒤에 마스킹을 추가) 위치 없는 마크다운은 쓰지 않는다.
+   */
+  redactionSignature: string;
   createdAt: number;
 }
 

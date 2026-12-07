@@ -1,10 +1,10 @@
 import { Copy, Download, ImagePlus, MessageSquareText, ScanText, X } from 'lucide-react';
-import { copySnapshotToClipboard, insertSnapshotAsImage, notImplemented, saveSnapshotAsPng } from '../../app/commands';
+import { askAiAboutSnapshot, copySnapshotToClipboard, insertSnapshotAsImage, runRegionOcr, saveSnapshotAsPng } from '../../app/commands';
 import { IconButton } from '../../components/ui/buttons';
 import type { TabId } from '../../types/brand';
 import { useUiStore } from '../../store/ui';
 
-/** 스냅샷 결과 플로팅 메뉴: 복사 · 저장 · 이미지로 붙이기 · 영역 OCR(P5) · AI 질문(P5) */
+/** 스냅샷 결과 플로팅 메뉴: 복사 · 저장 · 이미지로 붙이기 · 영역 OCR · AI 질문 */
 export function SnapshotMenu({ tabId }: { tabId: TabId }) {
   const snapshot = useUiStore((s) => s.snapshot);
   const setSnapshot = useUiStore((s) => s.setSnapshot);
@@ -21,8 +21,8 @@ export function SnapshotMenu({ tabId }: { tabId: TabId }) {
           <IconButton icon={Copy} label="클립보드에 복사" showLabel onClick={() => void copySnapshotToClipboard()} />
           <IconButton icon={Download} label="PNG로 저장" onClick={() => void saveSnapshotAsPng()} />
           <IconButton icon={ImagePlus} label="이미지로 붙이기" onClick={() => void insertSnapshotAsImage()} />
-          <IconButton icon={ScanText} label="영역 OCR" phase={5} onClick={() => notImplemented('영역 OCR', 5)} />
-          <IconButton icon={MessageSquareText} label="AI에게 이 영역 질문" phase={5} onClick={() => notImplemented('AI 영역 질문', 5)} />
+          <IconButton icon={ScanText} label="영역 OCR" onClick={runRegionOcr} />
+          <IconButton icon={MessageSquareText} label="AI에게 이 영역 질문" onClick={askAiAboutSnapshot} />
           <IconButton icon={X} label="닫기" shortcut="Esc" onClick={() => setSnapshot(null)} />
         </div>
       </div>

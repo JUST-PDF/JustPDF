@@ -7,11 +7,29 @@
 
 ```bash
 npm install          # postinstall이 pdf.js 자산(CMap·폰트·wasm)을 public/vendor로 복사
-npm run fetch-assets # 한글 폰트(나눔고딕) 다운로드 — 한글 워터마크·머리글 저장에 필요
+npm run fetch-assets # 한글 폰트(나눔고딕) + 로컬 OCR 모델(PP-OCRv5, 약 18 MB) 다운로드 (SHA-256 검증)
 npm run dev          # http://localhost:5173
 ```
 
 Node 22.13 이상이 필요합니다.
+
+### 배포 시 헤더 (로컬 OCR 멀티스레드)
+
+로컬 OCR의 WASM 멀티스레드는 `SharedArrayBuffer`가 필요해서, 페이지가 교차 출처 격리(`crossOriginIsolated`) 상태여야 합니다.
+`npm run dev`·`npm run preview`는 아래 두 헤더를 자동으로 보냅니다. 정적 호스팅에 배포할 때는 서버 설정에 같은 헤더를 넣으세요.
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: credentialless
+```
+
+헤더가 없거나 브라우저가 `credentialless`를 지원하지 않으면(Safari 등) OCR은 멈추지 않고 WASM 단일 스레드로 자동 전환됩니다(더 느릴 뿐 결과는 같음).
+개발 중에 이 전환 경로를 확인하려면 주소 끝에 `?coi=off`를 붙이세요.
+
+### API 키
+
+AI 기능은 사용자의 API 키(BYOK)를 씁니다. 키는 앱 안의 **API 설정**(제목 표시줄)에서 입력합니다. 키는 브라우저 localStorage의 키 보관소(옵션: 탭을 닫으면 지워지는 sessionStorage)에만 저장됩니다.
+코드·`.env`·문서 자동 저장(IndexedDB)·설정·대화 기록·콘솔·프록시 로그에는 남지 않습니다.
 
 ## 스크립트
 
@@ -23,7 +41,9 @@ Node 22.13 이상이 필요합니다.
 | `npm run typecheck` | 앱·서버 TypeScript strict 검사 |
 | `npm test` | 단위 테스트 (Vitest) |
 | `npm run fixtures` | 검증용 PDF 생성 → `public/fixtures/` (300쪽 대용량, 글자 단위 텍스트 `char-split.pdf`, 한글 양식 `form-ko.pdf`, 스캔 흉내 `scan-photo.pdf`) |
-| `npm run fetch-assets` | 한글 폰트 등 외부 자산 다운로드 (SHA-256 검증) → `public/fonts/` |
+| `npm run fetch-assets` | 외부 자산 다운로드 (SHA-256 검증): 한글 폰트 → `public/fonts/`, OCR 모델 → `public/models/ocr/`. 다시 받기: `npm run fetch-assets -- --force` |
+| `npm run test:ocr` | 로컬 OCR 통합 검증 — 실제 모델로 한글·영문·회전 스캔 픽스처를 읽어 글자 오류율·줄 상자 정렬 측정표 출력 (모델·픽스처가 없으면 건너뜀) |
+| `npm run mock:ai` | OpenAI 호환 모의 AI 서버 (http://localhost:8787/v1, 키는 `mock-key-`로 시작) — 스트리밍·취소·비용 확인을 실제 API 비용 없이 확인 |
 
 ## 수동 검증 (Phase 1)
 
@@ -67,6 +87,41 @@ Node 22.13 이상이 필요합니다.
 5. **인쇄** — 위 2·3번 문서에서 Ctrl+P → 인쇄 미리보기에 마스킹·양식 값이 들어간 **최종 결과**가 나오고, 숨긴 주석은 빠지며, `form-ko.pdf` 2쪽은 가로 용지. "PDF로 저장" 기본 이름이 문서 이름. 브라우저 메뉴로 인쇄하면 안내 문구만 나옴
 6. **압축** — `scan-photo.pdf`(10 MB) → 변환·OCR → **용량 압축** → 균형 → 압축 전·후 크기와 % 확인 → [새 탭에서 열기]로 화질 확인 → [저장…]. 무손실은 0%(원본 유지)와 안내, 최소 용량이 가장 작아야 함
 
+## 수동 검증 (Phase 5)
+
+`npm run fetch-assets`(OCR 모델)와 `npm run fixtures` 후 `npm run dev`. AI 확인용으로 다른 터미널에서 `npm run mock:ai`.
+
+1. **로컬 OCR·진행률·폴백** — Ctrl+Shift+O → `http://localhost:5173/fixtures/scan-ko-en.pdf` → 변환·OCR → **OCR** → 로컬, 문서 전체 → 실행
+   - 처음 한 번은 모델 받기 진행률이 보이고, 이어서 실행 공급자 준비와 쪽별 진행률이 나온다.
+   - 패널의 실행 환경 표시("WebGPU" 또는 "WASM · 스레드 N개")를 확인한다.
+   - `http://localhost:5173/?coi=off`로 다시 열어 같은 작업을 하면 (WebGPU가 없는 환경에서) "WASM · 스레드 1개"로 바뀌고 결과는 같아야 한다.
+   - 실행 중 **취소**를 누르면 즉시 멈추고, 끝난 쪽 결과만 남아야 한다.
+   - 측정표는 `npm run test:ocr`로 확인한다.
+2. **Searchable PDF** — 위 OCR 뒤
+   - Ctrl+F로 "정보보호팀"·"Quarterly"를 찾는다. 검색 강조가 스캔 글자 위에 정확히 겹쳐야 한다(3쪽 회전 페이지 포함).
+   - 글자를 드래그해 복사·형광펜을 걸어 본다.
+   - OCR 패널(또는 리본 변환·OCR)의 **검색 가능한 PDF로 저장** → 저장본을 Chrome·Acrobat에서 열어 Ctrl+F로 같은 단어를 찾는다.
+3. **마스킹 후 OCR** — 1쪽 담당자 이름("김하늘")을 영역 마스킹한 뒤 그 쪽을 다시 OCR한다.
+   - 패널 결과와 Ctrl+F에 "김하늘"이 없어야 한다.
+   - 마스킹 **전에** OCR했던 경우에도 저장본에 이름이 없어야 한다. 다른 쪽에 같은 이름이 있으면 Leak Guard가 저장을 막는다.
+4. **API 키 격리** — 제목 표시줄 **API 설정** → **공급자 추가** → Custom → Base URL `http://localhost:8787/v1`, 모델 `mock-1`, 전송 방식 **로컬 프록시 경유** → 키 `wrong-key-123` 저장 → **연결 테스트**
+   - 오류 문구에 키가 `[REDACTED]`로 보여야 한다.
+   - 키를 `mock-key-demo`로 바꾸면 "연결됨"이 나와야 한다.
+   - 개발자 도구에서 확인: localStorage `pdfstudio.settings.v1`, IndexedDB `pdf-studio`, 콘솔, 개발 서버 로그에 키 문자열이 없어야 한다. 키는 `pdfstudio.apiKeys.v1`에만 있다.
+5. **실시간 스트리밍·즉시 취소** — `large-300p.pdf` → AI 어시스턴트 → **페이지 요약**
+   - 답이 한 조각씩 120 ms 간격으로 나타나야 한다(모아서 한 번에 나오면 실패).
+   - **멈추기**를 누르면 즉시 "멈춤"이 표시되고, `mock:ai` 터미널에 "클라이언트가 끊음"이 찍혀야 한다.
+6. **비용 보호** — **전체 요약**
+   - 요청을 보내기 전에 계획 카드가 나와야 한다: 300쪽, 예상 입력 약 13만 토큰, Map-Reduce 청크 9개 + 합치기 = 10회 호출, 대량 호출 경고.
+   - [취소]하면 `mock:ai`에 요청이 0건이어야 한다.
+   - [실행] 뒤 **멈추기**를 누르면 동시에 나가던 2개 요청이 함께 끊기고, 새 요청이 없어야 한다.
+7. **마스킹된 문맥** — 1쪽의 "Sample" 하나를 영역 마스킹 → AI → **페이지 요약**
+   - 답변 아래에 "가린 자리 1곳은 보내지 않습니다…" 안내가 나와야 한다.
+   - `http://localhost:8787/__last`(마지막 요청 본문)에 "Sample"이 없고 `***`만 있어야 한다.
+8. **선택·영역 질문·메모** — 텍스트 드래그 → 메뉴 **AI 질문** / 스냅샷 → **AI에게 이 영역 질문** → 질문 입력 → 답변의 **메모로 붙이기** → 그 쪽 오른쪽 위에 보라색 AI 메모가 생겨야 한다.
+
+실제 공급자(Gemini·OpenAI 등)로 확인할 때도 같은 순서다. 키 발급 링크는 API 설정의 각 공급자 항목에 있다.
+
 ## 진행 상황
 
 - [x] 1단계 설계
@@ -74,5 +129,5 @@ Node 22.13 이상이 필요합니다.
 - [x] Phase 2 — 페이지 구성(그리드·재정렬·회전·삭제·복제·병합·분할), 워터마크·머리글·쪽 번호, Ctrl+V 이미지·스냅샷, PDF↔이미지, 저장 시 합성(한글 폰트)
 - [x] Phase 3 — 스마트 본문 수정(문구 단위·덮개 크기 조정), 주석(텍스트 박스·메모·펜·도형·형광펜), 속성 바, 객체 복사·복제, 서명·도장 보관함, 링크, 메타데이터, 마스킹 표시, 한글 IME 안전, IndexedDB 자동 복구, 히스토리 기준 미저장 표시
 - [x] Phase 4 — 네이티브 주석 /AP + 재편집 round-trip, 영구 마스킹(250 DPI 재구성·Leak Guard), 한글 AcroForm 입력·저장, pdf.js·PDFium 교차 엔진 테스트, 최종본 인쇄(Ctrl+P), 용량 줄이기(전·후 크기·%)
-- [ ] Phase 5 — 로컬 OCR(onnxruntime-web) + Vision OCR, AI 어시스턴트
+- [x] Phase 5 — 로컬 OCR(PP-OCRv5 · onnxruntime-web, WebGPU→WASM 자동 폴백) + Vision OCR, Searchable PDF(레드액션 이후 기준), AI 어시스턴트(BYOK · 실시간 SSE · 실행 전 비용 안내 · 즉시 취소 · 마스킹 반영 문맥)
 - [ ] Phase 6 — Tauri v2 데스크톱 앱 (선택)

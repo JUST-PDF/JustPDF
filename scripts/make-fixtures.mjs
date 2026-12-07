@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import {
   concatTransformationMatrix,
   degrees,
@@ -255,6 +255,182 @@ async function makeScan() {
   return doc.save();
 }
 
+/* ── OCR 통합 시험용 스캔 (한글·영문·회전) ─────────────────────────
+ * 글자를 200 DPI 비트맵으로 그려(2배 크기로 그린 뒤 축소 → 안티앨리어싱) 종이 색·잡티·미세 기울기·JPEG 압축을 더한
+ * "이미지만 있는" PDF. 텍스트 층이 없으므로 pdf.js 검색은 0건이고, OCR 정답(글자·사용자 공간 상자)은 JSON으로 함께 쓴다.
+ * 내용은 모두 시험용 가상 자료다.
+ */
+const OCR_DPI = 200;
+const A4 = { width: 595.28, height: 841.89 };
+const OCR_PAGES = [
+  {
+    lang: 'ko',
+    rotate: 0,
+    skewDeg: 0.35,
+    title: '2026년 하반기 문서 관리 개선 계획',
+    lines: [
+      '1. 목적: 종이 문서를 스캔한 PDF에서도 검색과 복사가 가능하도록 한다.',
+      '2. 대상: 계약서, 회의록, 견적서 등 약 3,500건 (2019~2025년 보관분)',
+      '3. 방법: 로컬 OCR 엔진으로 글자를 인식한 뒤 투명 텍스트 층을 넣는다.',
+      '4. 일정: 1단계 시범 적용 12월 15일, 2단계 전사 확대 2027년 2월',
+      '5. 담당: 정보보호팀 김하늘 (내선 4127), 문서관리팀 이준서',
+      '6. 비고: 개인정보가 들어 있는 페이지는 먼저 마스킹한 뒤 처리한다.',
+      'PDF Studio 0.5 기준 목표 처리 속도는 쪽당 3초 이하이다.',
+    ],
+    note: '※ 이 문서는 OCR 통합 시험용으로 만든 가상의 자료입니다.',
+  },
+  {
+    lang: 'en',
+    rotate: 0,
+    skewDeg: -0.3,
+    title: 'Quarterly Archive Digitization Report',
+    lines: [
+      'Scanned pages processed: 12,480 (98.6% success rate)',
+      'Average recognition time per page was 2.7 seconds.',
+      'The invisible text layer keeps the original image intact.',
+      'Contact the records team at extension 4127 for access.',
+      'Next review meeting: Monday, January 12, 2027 at 10:30 AM.',
+    ],
+    note: 'Note: all figures in this report are fictional test data.',
+  },
+  {
+    lang: 'ko',
+    rotate: 90,
+    skewDeg: 0.2,
+    title: '회전된 스캔 페이지',
+    lines: [
+      '이 페이지는 가로로 스캔되어 90도 회전 정보가 붙어 있다.',
+      '화면에서는 바로 서 보이며 OCR도 같은 방향으로 읽어야 한다.',
+      '검색 결과 상자는 원래 글자 위치와 정확히 겹쳐야 한다.',
+    ],
+    note: null,
+  },
+];
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 표시(바로 선) 방향 스캔 이미지 + 표시 좌표(pt, 왼쪽 위 원점)의 글줄 정답 */
+function renderScanPage(spec, seed, fonts) {
+  const W = Math.round((A4.width / 72) * OCR_DPI);
+  const H = Math.round((A4.height / 72) * OCR_DPI);
+  const SS = 2;
+  const big = createCanvas(W * SS, H * SS);
+  const ctx = big.getContext('2d');
+  ctx.fillStyle = '#f5f3ee';
+  ctx.fillRect(0, 0, W * SS, H * SS);
+  const skew = (spec.skewDeg * Math.PI) / 180;
+  const cx = (W * SS) / 2;
+  const cy = (H * SS) / 2;
+  const rotatePoint = (x, y) => [cx + (x - cx) * Math.cos(skew) - (y - cy) * Math.sin(skew), cy + (x - cx) * Math.sin(skew) + (y - cy) * Math.cos(skew)];
+  ctx.translate(cx, cy);
+  ctx.rotate(skew);
+  ctx.translate(-cx, -cy);
+  const px = (pt) => (pt / 72) * OCR_DPI * SS;
+  const truth = [];
+  const draw = (text, xPt, baselinePt, sizePt, family, color) => {
+    ctx.font = `${px(sizePt)}px ${family}`;
+    ctx.fillStyle = color;
+    ctx.fillText(text, px(xPt), px(baselinePt));
+    const m = ctx.measureText(text);
+    const left = px(xPt) - (m.actualBoundingBoxLeft ?? 0);
+    const right = px(xPt) + (m.actualBoundingBoxRight ?? m.width);
+    const top = px(baselinePt) - m.actualBoundingBoxAscent;
+    const bottom = px(baselinePt) + m.actualBoundingBoxDescent;
+    const corners = [rotatePoint(left, top), rotatePoint(right, top), rotatePoint(right, bottom), rotatePoint(left, bottom)];
+    const xs = corners.map((c) => c[0]);
+    const ys = corners.map((c) => c[1]);
+    const toPt = (v) => (v / SS / OCR_DPI) * 72;
+    truth.push({
+      text,
+      // 표시 좌표 (pt, 왼쪽 위 원점)
+      box: { x: toPt(Math.min(...xs)), y: toPt(Math.min(...ys)), width: toPt(Math.max(...xs) - Math.min(...xs)), height: toPt(Math.max(...ys) - Math.min(...ys)) },
+      sizePt,
+    });
+  };
+  draw(spec.title, 70, 110, 17, fonts.bold, '#111114');
+  let baseline = 160;
+  for (const line of spec.lines) {
+    draw(line, 70, baseline, 11, fonts.regular, '#1d1d20');
+    baseline += 24;
+  }
+  if (spec.note) draw(spec.note, 70, baseline + 14, 9, fonts.regular, '#3a3a40');
+
+  // 2배 → 1배 축소 + 종이 잡티 + 점 얼룩
+  const canvas = createCanvas(W, H);
+  const small = canvas.getContext('2d');
+  small.imageSmoothingEnabled = true;
+  small.imageSmoothingQuality = 'high';
+  small.drawImage(big, 0, 0, W, H);
+  const rand = mulberry32(seed);
+  const image = small.getImageData(0, 0, W, H);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const n = (rand() - 0.5) * 22;
+    image.data[i] += n;
+    image.data[i + 1] += n;
+    image.data[i + 2] += n;
+  }
+  for (let k = 0; k < 260; k++) {
+    const x = Math.floor(rand() * W);
+    const y = Math.floor(rand() * H);
+    const v = 60 + rand() * 80;
+    const i = (y * W + x) * 4;
+    image.data[i] = v;
+    image.data[i + 1] = v;
+    image.data[i + 2] = v;
+  }
+  small.putImageData(image, 0, 0);
+  return { canvas, truth, width: W, height: H };
+}
+
+async function makeOcrScan() {
+  const regular = join(root, 'public', 'fonts', 'NanumGothic-Regular.ttf');
+  const bold = join(root, 'public', 'fonts', 'NanumGothic-Bold.ttf');
+  if (!existsSync(regular) || !existsSync(bold)) return null;
+  GlobalFonts.registerFromPath(regular, 'FixtureNanum');
+  GlobalFonts.registerFromPath(bold, 'FixtureNanumBold');
+  const fonts = { regular: 'FixtureNanum', bold: 'FixtureNanumBold' };
+
+  const doc = await PDFDocument.create();
+  doc.setTitle('OCR 통합 시험 스캔');
+  const pages = [];
+  for (const [index, spec] of OCR_PAGES.entries()) {
+    const { canvas, truth, width, height } = renderScanPage(spec, 101 + index, fonts);
+    let source = canvas;
+    if (spec.rotate === 90) {
+      // 표시 이미지를 반시계 90° 돌려 사용자 공간(가로 페이지)에 넣는다 → /Rotate 90으로 바로 서 보인다
+      source = createCanvas(height, width);
+      const r = source.getContext('2d');
+      r.translate(0, width);
+      r.rotate(-Math.PI / 2);
+      r.drawImage(canvas, 0, 0);
+    }
+    const jpeg = await doc.embedJpg(new Uint8Array(await source.encode('jpeg', 72)));
+    const sizeUser = spec.rotate === 90 ? [A4.height, A4.width] : [A4.width, A4.height];
+    const page = doc.addPage(sizeUser);
+    page.drawImage(jpeg, { x: 0, y: 0, width: sizeUser[0], height: sizeUser[1] });
+    if (spec.rotate) page.setRotation(degrees(spec.rotate));
+    // 표시 좌표 → 사용자 공간 (rotate 0: y 뒤집기, rotate 90: x = 표시 Y, y = 표시 X)
+    const lines = truth.map(({ text, box, sizePt }) => {
+      const rect =
+        spec.rotate === 90
+          ? { x: box.y, y: box.x, width: box.height, height: box.width }
+          : { x: box.x, y: A4.height - box.y - box.height, width: box.width, height: box.height };
+      return { text, rect, sizePt };
+    });
+    pages.push({ pageIndex: index, rotation: spec.rotate, lang: spec.lang, lines });
+  }
+  return { bytes: await doc.save(), truth: { dpi: OCR_DPI, note: '사용자 공간(pt) 글자 잉크 상자. 시험용 가상 자료.', pages } };
+}
+
 async function main() {
   await mkdir(outDir, { recursive: true });
   const large = await makeLarge();
@@ -266,6 +442,11 @@ async function main() {
   const scan = await makeScan();
   await writeFile(join(outDir, 'scan-photo.pdf'), scan);
   await writeFile(join(outDir, 'not-a-pdf.pdf'), '<!doctype html><title>Login required</title>');
+  const ocrScan = await makeOcrScan();
+  if (ocrScan) {
+    await writeFile(join(outDir, 'scan-ko-en.pdf'), ocrScan.bytes);
+    await writeFile(join(outDir, 'scan-ko-en.truth.json'), JSON.stringify(ocrScan.truth, null, 2));
+  }
   console.log(
     `[fixtures] ${outDir}\n  - large-300p.pdf (${(large.length / 1024).toFixed(0)} KB)\n` +
       `  - char-split.pdf (글자 단위 텍스트${split.korean ? ', 한글 포함' : ', 한글 폰트 없음 → npm run fetch-assets 후 다시'})\n` +
@@ -273,6 +454,7 @@ async function main() {
 ` +
       `  - scan-photo.pdf (${(scan.length / 1024 / 1024).toFixed(1)} MB, 용량 줄이기 확인용)
 ` +
+      `  - scan-ko-en.pdf ${ocrScan ? `(${(ocrScan.bytes.length / 1024).toFixed(0)} KB, 한글·영문·90° 회전 스캔 3쪽 + 정답 scan-ko-en.truth.json — OCR 통합 검증)` : '(한글 폰트 없음 → npm run fetch-assets 후 다시)'}\n` +
       '  - not-a-pdf.pdf (오류 처리 확인용)',
   );
 }

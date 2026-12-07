@@ -635,6 +635,7 @@ export function Viewport({ tab }: { tab: DocTab }) {
                 geometry={info.geom}
                 documentRotation={info.documentRotation}
                 decorations={decorationsByPage.get(info.page.id) ?? null}
+                ocr={model.ocr[info.page.id] ?? null}
               />
             );
           })}

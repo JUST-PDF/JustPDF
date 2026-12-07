@@ -1,7 +1,7 @@
 {
   "name": "pdf-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.6.0",
   "description": "로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기",
   "type": "module",
   "engines": {
@@ -19,13 +19,18 @@
     "postinstall": "node scripts/copy-vendor-assets.mjs",
     "fixtures": "node scripts/make-fixtures.mjs",
     "fetch-assets": "node scripts/fetch-assets.mjs",
-    "mock:ai": "node scripts/mock-ai-server.mjs"
+    "mock:ai": "node scripts/mock-ai-server.mjs",
+    "tauri": "tauri",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
+    "test:desktop": "node scripts/e2e-desktop.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@pdf-lib/fontkit": "^1.1.1",
+    "@tauri-apps/api": "2.13.0",
     "idb": "^8.0.4",
     "immer": "^11.2.14",
     "lucide-react": "^1.88.0",
@@ -41,6 +46,7 @@
   "devDependencies": {
     "@embedpdf/pdfium": "^2.15.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "2.13.0",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

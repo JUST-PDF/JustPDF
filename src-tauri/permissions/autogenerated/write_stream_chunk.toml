@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-stream-chunk"
+description = "Enables the write_stream_chunk command without any pre-configured scope."
+commands.allow = ["write_stream_chunk"]
+
+[[permission]]
+identifier = "deny-write-stream-chunk"
+description = "Denies the write_stream_chunk command without any pre-configured scope."
+commands.deny = ["write_stream_chunk"]

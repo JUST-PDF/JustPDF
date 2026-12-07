@@ -158,6 +158,14 @@ body {
 }
 
 @media print {
+  /*
+   * 여백 0 → 브라우저·WebView2가 인쇄물 위아래에 날짜·주소(localhost / tauri.localhost)·쪽 번호를 찍을 자리가 없다.
+   * 인쇄 버튼(Ctrl+P)은 쪽마다 용지 크기까지 정하는 @page 규칙을 따로 넣는다 (printDocument.ts printCss).
+   */
+  @page {
+    margin: 0;
+  }
+
   html,
   body {
     height: auto !important;

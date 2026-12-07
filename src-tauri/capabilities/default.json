@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "PDF Studio 메인 창: 기본 이벤트·창 권한 + 앱 명령(build.rs APP_COMMANDS). 대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다 (Rust 명령이 대신 띄우고 허용 목록으로 관리).",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-destroy",
+    "core:window:allow-set-title",
+    "allow-app-info",
+    "allow-take-launch-files",
+    "allow-confirm-close",
+    "allow-http-fetch",
+    "allow-http-cancel",
+    "allow-open-file-dialog",
+    "allow-save-file-dialog",
+    "allow-pick-folder-dialog",
+    "allow-stat-file",
+    "allow-read-file",
+    "allow-write-file",
+    "allow-write-file-in-dir",
+    "allow-write-stream-open",
+    "allow-write-stream-chunk",
+    "allow-write-stream-finish",
+    "allow-write-stream-abort"
+  ]
+}

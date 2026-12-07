@@ -57,6 +57,11 @@ export function startPersistence(): () => void {
   };
 }
 
+/** 지금까지의 편집을 복구 저장소에 즉시 기록 (데스크톱 창 닫기 직전 등) */
+export async function flushPersistence(): Promise<void> {
+  await autosaver?.flush().catch(() => undefined);
+}
+
 /** 문서를 열 때 원본 PDF를 한 번만 저장 (같은 sha256이면 건너뜀). 실패해도 편집에는 영향 없음 */
 export function rememberSource(sha256: string, bytes: Uint8Array, name: string): void {
   const repo = getRepository();

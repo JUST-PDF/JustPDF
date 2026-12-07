@@ -8,6 +8,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { FileImage, ImagePlus, Images, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { notifyError } from '../../app/commands';
+import { useFileDropTarget } from '../../app/fileDropTargets';
 import { Dialog } from '../../components/ui/Dialog';
 import { TextButton } from '../../components/ui/buttons';
 import { Field, NumberInput, Segmented, Slider, TextInput } from '../../components/ui/form';
@@ -164,6 +165,12 @@ export function ImagesToPdfDialog() {
     setItems((prev) => [...prev, ...images.map((e) => ({ id: crypto.randomUUID(), blob: e.blob, name: e.name, url: URL.createObjectURL(e.blob) }))]);
   };
 
+  // 데스크톱 탐색기 드롭(네이티브)도 이 목록에 추가 (앱 전체 드롭 처리로 가지 않게)
+  const dropZoneRef = useRef<HTMLDivElement>(null);
+  useFileDropTarget(dropZoneRef, {
+    onDrop: (files) => addBlobs(files.map((f) => ({ blob: new Blob([toArrayBufferView(f.bytes)], { type: f.mime }), name: f.name }))),
+  });
+
   const pick = async () => {
     try {
       const files = await getPlatform().storage.pickFiles({ multiple: true, filters: [IMAGE_FILTER] });
@@ -207,6 +214,7 @@ export function ImagesToPdfDialog() {
       }
     >
       <div
+        ref={dropZoneRef}
         className="mb-3 min-h-36 rounded-md border-2 border-dashed border-line p-2"
         onDragOver={(e) => {
           if (Array.from(e.dataTransfer.types).includes('Files')) {

@@ -14,7 +14,7 @@ import {
   SquareDashed,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import {
   deleteSelectedPages,
@@ -28,10 +28,12 @@ import {
   showSplitDialog,
   toggleOrganizeGrid,
 } from '../../app/commands';
+import { useFileDropTarget } from '../../app/fileDropTargets';
 import { IconButton } from '../../components/ui/buttons';
 import { hasPdfSignature } from '../../lib/bytes';
 import { mergeFilesIntoTab } from '../../services/documents/organizeDocument';
 import { getPlatform } from '../../services/platform/current';
+import type { OpenedFile } from '../../services/platform/StorageAdapter';
 import type { DocTab } from '../../store/contracts';
 import { useDocumentsStore } from '../../store/documents/store';
 import { SortablePageList } from './SortablePageList';
@@ -43,9 +45,17 @@ export function PageGrid({ tab }: { tab: DocTab }) {
   const scope = selectedCount > 0 ? `선택한 ${selectedCount}쪽` : '현재 페이지';
 
   const isFileDrag = (event: DragEvent) => Array.from(event.dataTransfer.types).includes('Files');
+  const mergeDropped = (files: readonly OpenedFile[]) => {
+    const pdfs = files.filter((f) => hasPdfSignature(f.bytes));
+    if (pdfs.length > 0) void mergeFilesIntoTab(tab.id, pdfs, 'end');
+  };
+  // 데스크톱 탐색기 드롭(네이티브)도 앱 전체 드롭(새 탭) 대신 이 문서에 병합
+  const rootRef = useRef<HTMLDivElement>(null);
+  useFileDropTarget(rootRef, { onDrop: mergeDropped, onHover: setDropping });
 
   return (
     <div
+      ref={rootRef}
       className="relative flex h-full flex-col bg-viewer"
       onDragOver={(event) => {
         if (!isFileDrag(event)) return;
@@ -60,13 +70,7 @@ export function PageGrid({ tab }: { tab: DocTab }) {
         event.preventDefault();
         event.stopPropagation();
         setDropping(false);
-        getPlatform()
-          .storage.readDropped(event.dataTransfer)
-          .then((files) => {
-            const pdfs = files.filter((f) => hasPdfSignature(f.bytes));
-            if (pdfs.length > 0) void mergeFilesIntoTab(tab.id, pdfs, 'end');
-          })
-          .catch(notifyError);
+        getPlatform().storage.readDropped(event.dataTransfer).then(mergeDropped).catch(notifyError);
       }}
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line bg-panel px-2 py-1.5">

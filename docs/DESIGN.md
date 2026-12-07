@@ -222,6 +222,68 @@
 - 리본의 빠른 실행(페이지 요약·전체 요약 등)은 AI 패널 입력창의 범위 선택을 바꾸지 않는다.
 - 같은 쪽에 마스킹한 문구가 남아 있으면 Leak Guard가 스냅샷을 막는다(Phase 4 동작). 그래서 그 쪽에서는 "영역 질문"을 시작할 수 없다. 먼저 [모두 마스킹]으로 정리해야 한다.
 
+### 구현 중 확정한 변경 (Phase 6)
+**Rust 백엔드 구조** (`src-tauri/src/`, Phase 7 확장 대비 — 구현은 하지 않음)
+- `lib.rs`는 조립만 한다: 플러그인(single-instance → dialog 순서), 앱 상태, 창 생성, 창·페이지 이벤트, 명령 등록.
+- `commands/`(`app.rs`·`http.rs`·`files.rs`)는 웹뷰 `invoke` 진입점이다. 입력 검증과 IPC 변환만 한다.
+- `services/`(`http.rs`·`file_grants.rs`·`file_io.rs`·`launch.rs`)는 Tauri에 의존하지 않는 로직이다. `cargo test` 19개로 검증한다(SSE 조각 즉시 전달, 금지 헤더, 연결 오류 문구에 URL·헤더 없음, 원자적 쓰기, 허용 목록 영속 등).
+- `error.rs`는 명령 오류를 `{ kind, message }`로만 돌려준다. 비밀값을 담지 않는다.
+- `state.rs`는 진행 중 HTTP 요청, 스트리밍 저장, 파일 허용 목록, 실행 인자 대기열을 가진다.
+- Phase 7(로컬 CLI 에이전트 브리지·내장 로컬 MCP 서버)은 `services/agents/`·`services/mcp/`에 로직을, `commands/agents.rs` 등에 얇은 명령을 둔다. 명령 이름은 `build.rs`의 `APP_COMMANDS`와 `capabilities/default.json`에 등록한다.
+
+**보안 모델**
+- **명령 허용 목록**: `build.rs`가 앱 명령 16개의 권한을 만들고, `capabilities/default.json`이 main 창에만 준다. 창 권한은 `core:default` + `destroy`·`set-title`뿐이다.
+- **대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다.** 열기·저장·폴더 대화상자는 Rust 명령이 띄운다. 웹뷰 코드가 임의 경로(예: `C:\Windows\…`)를 읽거나 쓰려 하면 `not_granted`로 거부한다.
+- **파일 허용 목록** (`services/file_grants.rs`): 웹뷰는 사용자가 직접 고른 파일만 읽고 쓴다. 대상은 대화상자에서 고른 파일, 탐색기에서 끌어다 놓은 파일, 실행 인자(파일 연결·두 번째 실행)로 받은 파일, 폴더 대화상자로 고른 폴더의 바로 아래다. 자동 복구가 원본 경로를 다시 열 수 있도록 목록을 앱 데이터 폴더에 보관한다(최근 파일 1,000개·폴더 100개).
+- **로그 없음**: Rust는 아무것도 출력하지 않는다. E2E가 프로세스 출력 0자를 확인한다.
+- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/0.6.0 (Windows; desktop)`이다. 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
+
+**조건별 구현**
+- **조건 1 — 네이티브 NetworkAdapter** (`platform/tauri/TauriNetworkAdapter.ts`)
+  - `http_fetch` 명령에 Tauri `Channel`을 넘긴다. Rust는 응답 머리(상태·헤더·최종 URL)를 먼저 보내고, 본문은 받은 조각을 그대로 raw 메시지로 보낸다. Channel 메시지는 순서가 보장된다.
+  - `request()`(AI·Vision)는 `coalesceBytes: 0`이라 조각을 모으지 않는다. `fetchBinary()`(URL PDF)는 IPC 횟수를 줄이려고 256 KB 또는 50 ms까지 모아 보낸다.
+  - **취소**: `AbortSignal` → `http_cancel(id)` → Rust가 reqwest 연결을 끊는다. 요청 id가 오기 전에 취소하면 id를 받는 즉시 끊는다. 스트림을 `cancel()`해도 끊는다. 창을 닫거나 새로고침해도 진행 중인 요청을 모두 끊는다.
+  - **키 비노출**: 키는 웹뷰(localStorage)에서 요청 헤더로만 Rust에 넘어간다. Rust는 저장·로그하지 않는다. 오류 본문은 기존 `apiHttpError` + `redactSecrets`로 가린다.
+  - 오류 분류·크기 제한·PDF 서명 검사는 웹과 같은 코드(`platform/httpCommon.ts`)를 쓴다. 같은 출처·`blob:`·`data:` URL은 웹 어댑터에 맡긴다.
+  - 프로덕션 앱에는 Vite 프록시가 없으므로 Provider의 `transport: 'proxy'` 설정은 무시한다(CORS 제약 자체가 없음).
+- **조건 2 — 네이티브 StorageAdapter·단일 인스턴스** (`platform/tauri/TauriStorageAdapter.ts`)
+  - 연 파일은 `{ kind: 'tauri-path', path }`를 기억한다. `Ctrl+S`는 대화상자 없이 같은 폴더의 임시 파일에 쓰고 `sync_all` → 교체(rename)한다. 쓰다가 실패해도 원본이 깨지지 않는다. 큰 내보내기는 `write_stream_*`로 조각을 이어 쓴다.
+  - **탐색기 드롭**: 웹뷰 HTML5 드롭 대신 Tauri의 네이티브 드래그 이벤트를 쓴다. 경로를 알아야 덮어쓰기가 되기 때문이다. Rust가 경로를 허용 목록에 넣은 뒤 `pdfstudio://files-dropped`(물리 좌표 포함)를 보낸다. 웹뷰는 `devicePixelRatio`로 좌표를 바꾸고, `app/fileDropTargets.ts`가 그 자리의 드롭 영역에 넘긴다(페이지 구성 그리드에 끼워 넣기, 이미지→PDF 목록). 드롭 영역이 아니면 PDF는 새 탭으로, 이미지는 현재 페이지에 넣는다.
+  - **파일 연결·단일 인스턴스**: NSIS 설치 파일이 `.pdf`를 "PDF Studio"(Editor 역할)로 연결한다. 이미 실행 중일 때 다른 PDF를 열면 `tauri-plugin-single-instance`가 두 번째 프로세스의 argv를 기존 프로세스로 넘긴다. 두 번째 프로세스는 바로 끝난다. 기존 창은 앞으로 나오고 `pdfstudio://open-files` → `take_launch_files`로 새 탭을 연다. 이미 열린 경로면 탭을 늘리지 않고 그 탭을 활성화한다(`isSamePath`: 구분자·대소문자 무시).
+  - **닫기 확인**: 저장하지 않은 탭이 있으면 창을 닫기 전에 네이티브 확인창(TaskDialog, [저장하지 않고 닫기]/[취소])을 띄운다. 닫을 때는 자동 복구 저장을 마저 끝내고(`flushPersistence`) 창을 없앤다. 그래서 다음 실행 때 복구 대화상자로 되살릴 수 있다.
+  - 창 제목은 `문서 이름 • — PDF Studio`(•는 저장 안 됨)로 활성 탭을 따라간다.
+- **조건 3 — 오프라인 번들·CSP·WASM**
+  - **필수 자산 검사** (`server/desktopBundlePlugin.ts`): 데스크톱 빌드(`TAURI_ENV_PLATFORM`)는 나눔고딕, pdf.js CMap·표준 폰트·wasm·ICC, PP-OCRv5 모델 3개(최소 크기 포함), ORT mjs/wasm이 `public/`에 없으면 빌드를 실패시킨다. 검증용 `fixtures/`는 설치본에서 뺀다. 소스맵도 만들지 않는다.
+  - **CSP** (`tauri.conf.json`): `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self' blob:`, `connect-src 'self' ipc: http://ipc.localhost blob: data:`. 외부 출처는 하나도 없다(모든 외부 통신은 Rust를 거친다). `style-src`만 Tauri의 nonce 주입을 끈다(`'unsafe-inline'`이 무시되지 않게).
+  - **교차 출처 격리**: Tauri `security.headers`로 COOP `same-origin` + COEP `require-corp`를 보낸다. 그래서 `SharedArrayBuffer`와 WASM 멀티스레드가 동작한다. 외부 하위 리소스가 없으므로 `credentialless`가 필요 없다.
+  - **Tauri 자산 MIME 특이점**: Tauri는 모르는 확장자(`.onnx`·`.bcmap`·`.pfb`·`.icc`)를 `text/html`로 보낸다. 그래서 OCR 모델 로더의 content-type 검사를 없애고, 받은 바이트가 HTML(SPA 폴백 `index.html`)인지 내용으로 판단한다(`looksLikeHtml`). `.wasm`은 `application/wasm`이라 `instantiateStreaming`이 그대로 동작한다.
+- **조건 4 — 인쇄 머리글·바닥글 제거**: 인쇄 CSS에 `@page { margin: 0; }`을 넣었다. 여백이 없으면 Chromium·WebView2가 날짜·제목·주소·쪽 번호를 찍을 자리가 없다. 웹(Chrome·Edge)과 데스크톱 모두에 적용된다. 쪽 여백은 각 인쇄 페이지 이미지가 이미 갖고 있다.
+- **조건 5 — 웹 타깃 유지**: `createPlatform()`만 비동기로 바뀌었다. Tauri 어댑터는 `detectPlatformKind() === 'tauri'`일 때만 동적 import한다. 그래서 웹 번들에는 `@tauri-apps/api`가 들어가지 않는다. 웹 어댑터·Vite 프록시는 그대로이고, 오류 처리 공통부만 `httpCommon.ts`로 옮겼다.
+
+**실측 (실제 빌드한 `pdf-studio.exe`, `npm run test:desktop` 27개 검사)**
+- 자산 12종(50 MB)을 앱에서 제공하고, wasm은 `application/wasm`으로 온다. `crossOriginIsolated`와 `SharedArrayBuffer`가 켜진다.
+- **로컬 OCR**: WebGPU로 6.5초, 쪽별 CER 0.74% / 0% / 0%. CSP 위반은 0건이다.
+- **SSE**: 서버가 150 ms 간격으로 보낸 6개 조각이 141~153 ms 간격으로 도착했다(버퍼링 없음). 멈추면 4 ms 안에 서버 쪽 연결이 끊겼다.
+- **키 비노출**: 401 응답 본문이 키를 되돌려 줘도 앱 오류·콘솔·프로세스 출력에 키가 없다. Rust 요청에는 Origin·Cookie·Referer·Accept-Encoding이 없다.
+- **URL PDF**: CORS 헤더가 없는 서버, 리다이렉트, `filename*` 한글 파일 이름이 모두 동작한다. HTML 응답은 `not_pdf`로 거른다.
+- **Ctrl+S**: 대화상자 없이 원본에 덮어쓰는 데 133~174 ms가 걸렸다.
+- **단일 인스턴스**: 두 번째 프로세스는 종료 코드 0으로 끝나고, 탭이 2개에서 3개가 됐다. 창은 1개다. 이미 연 파일은 탭을 늘리지 않는다.
+- **인쇄**: `@page margin 0`으로 만든 PDF에서는 추출 글자가 0자다. 대조군(여백 1.5 cm)에는 날짜와 `http://tauri.localhost/`가 찍힌다.
+- **네트워크**: 웹뷰 요청은 모두 앱 자산과 IPC였다. Rust HTTP 대상은 테스트 서버뿐이었다.
+- **창 닫기**: 저장 안 한 탭이 있으면 확인창이 뜬다. [취소]하면 창이 남고, [저장하지 않고 닫기]하면 종료된 뒤 다음 실행에서 복구 대화상자가 뜬다. 저장할 것이 없으면 확인 없이 닫힌다.
+
+**검증 중 발견해 고친 결함**
+- **OCR 모델 누락 오판**: 설치본에서 OCR이 "모델 없음"으로 실패했다. Tauri가 `.onnx`를 `text/html`로 보내는데 로더가 content-type으로 SPA 폴백을 판별했기 때문이다. 내용 기반 판별로 고쳤다.
+- **닫기 확인창 버튼 문구**: 사용자 지정 버튼이 "확인/취소"로 나왔다. rfd의 MessageBox 경로가 문구를 무시했기 때문이다. rfd의 `common-controls-v6` 기능을 켜서 TaskDialog 경로로 바꿨다. tauri-build 기본 매니페스트에 Common-Controls v6이 이미 들어 있다.
+- **pdf.js 6 문서 정리**: 문서 객체의 `destroy()` 대신 `loadingTask.destroy()`를 쓴다(E2E 스크립트).
+
+**남은 제약**
+- 브라우저에서 링크(URL)를 끌어다 놓는 것은 데스크톱 네이티브 드롭에서 받지 않는다. 파일만 받는다. URL은 Ctrl+Shift+O로 연다.
+- Windows만 빌드·검증했다(NSIS, 현재 사용자 설치). 코드 서명이 없어 처음 실행할 때 SmartScreen 경고가 뜰 수 있다.
+- WebView2 런타임이 필요하다. Windows 11에는 기본으로 있고, 없으면 설치 파일이 부트스트래퍼로 내려받는다.
+- 자동 업데이트는 없다.
+- ORT wasm(29.5 MB)이 설치본에 두 번 들어간다. 하나는 Vite가 onnxruntime-web의 `new URL(…wasm, import.meta.url)` 참조를 보고 내보낸 `dist/assets/` 사본이고, 다른 하나는 `vendor/ort/`다. 앱은 `vendor/ort/`만 쓴다. 설치 파일 크기는 22.5 MiB(LZMA 압축)이고, 설치 후 실행 파일은 약 26 MB다.
+
 ---
 
 ## 1. 기술 스택 (2026-12 기준 최신 안정 버전 확인)
@@ -494,13 +556,16 @@ interface StorageAdapter {
 type FileHandleRef = { kind: 'web-fsa'; handle } | { kind: 'web-blob'; name } | { kind: 'tauri-path'; path };
 ```
 
-| 동작 | 웹 (Phase 1) | Tauri (Phase 6) |
+| 동작 | 웹 (Phase 1) | Tauri (Phase 6, [코드](../src/services/platform/tauri/TauriStorageAdapter.ts)) |
 |---|---|---|
-| 열기 | `showOpenFilePicker`, 없으면 `<input type=file>` | `plugin-dialog open()` + `plugin-fs readFile` |
-| 드롭 | `item.getAsFileSystemHandle()`(덮어쓰기 가능), 없으면 `getAsFile()` | 웹뷰 drag-drop 이벤트 경로 |
-| 덮어쓰기 | `handle.requestPermission({mode:'readwrite'})` → `createWritable()` | `plugin-fs writeFile(path)` |
-| 다른 이름 | `showSaveFilePicker`, 없으면 `<a download>` | `plugin-dialog save()` |
-| 복구 재열기 | IndexedDB에 저장한 `FileSystemFileHandle` + 권한 재요청 | 경로 재읽기 |
+| 열기 | `showOpenFilePicker`, 없으면 `<input type=file>` | Rust `open_file_dialog`(고른 경로를 허용 목록에 넣음) + `read_file`(raw 바이트) |
+| 드롭 | `item.getAsFileSystemHandle()`(덮어쓰기 가능), 없으면 `getAsFile()` | Tauri 네이티브 드래그 이벤트 → `pdfstudio://files-dropped`(경로·좌표) → 드롭 영역 |
+| 덮어쓰기 | `handle.requestPermission({mode:'readwrite'})` → `createWritable()` | `write_file(path)`: 같은 폴더 임시 파일 → `sync_all` → 교체 (대화상자 없음) |
+| 다른 이름 | `showSaveFilePicker`, 없으면 `<a download>` | Rust `save_file_dialog` |
+| 여러 파일 | `showDirectoryPicker`, 없으면 파일마다 다운로드 | `pick_folder_dialog` + `write_file_in_dir` |
+| 복구 재열기 | IndexedDB에 저장한 `FileSystemFileHandle` + 권한 재요청 | `stat_file` + 경로 재읽기 (허용 목록은 앱 데이터 폴더에 영속) |
+
+웹뷰에는 dialog·fs 플러그인 권한을 주지 않는다. 모든 파일 접근은 사용자가 고른 경로만 허용하는 Rust 명령을 거친다(Phase 6 변경 참고).
 
 ### 8.2 NetworkAdapter ([코드](../src/services/platform/NetworkAdapter.ts))
 
@@ -514,7 +579,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 - `fetchBinary`(웹)는 같은 출처·`blob:`·`data:` URL이면 직접 fetch하고, 그 밖의 URL은 **처음부터 `/api/proxy-pdf`를 경유**한다. 외부 PDF 서버는 대부분 CORS 헤더가 없어서, 직접 시도하면 실패 요청과 콘솔 에러만 남기 때문이다. `Content-Length`로 진행률을 계산하고, 앞 1KB에서 `%PDF-`를 확인해 HTML 오류 페이지를 걸러낸다.
 - `request`는 AI/OCR API용이다. Provider 설정의 `transport: 'proxy'`일 때만 `/api/proxy`를 경유한다. CORS 헤더를 주지 않는 API나 `OLLAMA_ORIGINS`를 설정하지 않은 로컬 서버에 쓴다.
 - 에러 분류는 `classifyHttpStatus` 순수 함수가 맡는다(401→auth, 403→forbidden, 429→rate_limit + `Retry-After`, 5xx→server). 브라우저는 CORS 실패와 네트워크 실패를 구분하지 못한다(둘 다 `TypeError`). 그래서 직접 요청이 `TypeError`로 실패하고 `navigator.onLine`이 true이면 `cors`로 분류하고 "프록시 경유로 다시 시도" 버튼을 보여준다.
-- Tauri에서는 `@tauri-apps/plugin-http`의 `fetch`를 쓴다. CORS가 없으므로 `transport`는 무시한다.
+- Tauri에서는 플러그인 대신 직접 만든 `http_fetch` 명령(reqwest)을 쓴다([코드](../src/services/platform/tauri/TauriNetworkAdapter.ts)). 응답 본문을 `Channel` raw 메시지로 조각마다 바로 넘기고(SSE 무버퍼링), `http_cancel`로 즉시 끊는다. CORS가 없으므로 `transport`는 무시한다. Vite 프록시(8.3)는 웹 타깃 전용이다.
 
 ### 8.3 Vite 프록시 미들웨어 명세 (`server/`)
 

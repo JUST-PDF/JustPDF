@@ -1,0 +1,7 @@
+# 이 프로젝트(src-tauri)에서만 쓰는 Rust 버전 — 전역 기본 툴체인은 바꾸지 않는다.
+# tauri 2.13 / tauri-plugin-dialog 2.9 가 rust-version 1.92~1.94 이상을 요구한다.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-msvc"]

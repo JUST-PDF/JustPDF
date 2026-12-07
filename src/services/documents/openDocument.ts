@@ -10,6 +10,7 @@ import { formatBytes, hasPdfSignature, sha256Hex } from '../../lib/bytes';
 import { normalizeRotation } from '../../lib/coords/viewport';
 import { ensurePdfExtension, filenameFromUrl } from '../../lib/http/contentDisposition';
 import { newId } from '../../lib/id';
+import { isSamePath } from '../../lib/paths';
 import { parsePdfDate } from '../../lib/pdfDate';
 import { normalizePdfUrl } from '../../lib/url/normalizePdfUrl';
 import { createEmptyModel, createModelFromSource, EMPTY_METADATA, FALLBACK_GEOMETRY, restoredToAnnotations } from '../../store/documents/model';
@@ -254,12 +255,30 @@ async function loadIntoTab(tabId: TabId, input: LoadInput): Promise<void> {
 }
 
 export function openPdfFile(file: OpenedFile): TabId {
+  // 데스크톱: 같은 경로의 파일이 이미 열려 있으면 새 탭 대신 그 탭으로 (탐색기에서 다시 열기·두 번째 실행)
+  if (file.ref.kind === 'tauri-path') {
+    const existing = findTabByPath(file.ref.path);
+    if (existing) {
+      useDocumentsStore.getState().setActiveTab(existing);
+      return existing;
+    }
+  }
   const saveTarget = file.ref.kind === 'web-blob' ? null : file.ref;
   const tabId = useDocumentsStore.getState().openTab({ title: file.name, saveTarget, model: createEmptyModel() });
   const run = () => void loadIntoTab(tabId, { name: file.name, bytes: file.bytes, origin: { kind: 'file', ref: file.ref } });
   retriers.set(tabId, run);
   run();
   return tabId;
+}
+
+/** 경로로 연(또는 그 경로에 저장한) 탭 — Windows 경로는 대소문자·구분자를 가리지 않는다 */
+export function findTabByPath(path: string): TabId | null {
+  const { tabs, tabOrder } = useDocumentsStore.getState();
+  for (const id of tabOrder) {
+    const target = tabs[id]?.saveTarget;
+    if (target?.kind === 'tauri-path' && isSamePath(target.path, path)) return id;
+  }
+  return null;
 }
 
 /** 앱이 만든 PDF(이미지→PDF 등)를 새 탭으로 연다. 저장 시 "다른 이름으로 저장" */

@@ -12,7 +12,27 @@ JustPDF는 리본 UI 기반의 로컬 PDF 뷰어·편집기입니다. 회원 가
 
 - 저장소: <https://github.com/JUST-PDF/JustPDF>
 - 버그 신고·제안: <https://github.com/JUST-PDF/JustPDF/issues>
-- 설치 파일: [Releases](https://github.com/JUST-PDF/JustPDF/releases) (또는 아래 방법으로 직접 빌드)
+
+## 바로 사용하기
+
+명령어나 개발 도구 없이 바로 쓸 수 있습니다. 둘 다 무료이고 회원 가입이 없습니다.
+
+### Windows 앱 설치
+
+1. [최신 릴리스](https://github.com/JUST-PDF/JustPDF/releases/latest)에서 **`JustPDF_0.7.0_x64-setup.exe`** 를 내려받습니다.
+2. 내려받은 파일을 실행합니다. 관리자 권한 없이 현재 사용자 계정에 설치되고, PDF 파일의 "연결 프로그램"에 JustPDF가 추가됩니다.
+3. **"Windows의 PC 보호"** 창이 뜨면 **[추가 정보] → [실행]** 을 누릅니다.
+   코드 서명 인증서가 없는 개인 오픈소스 프로그램이라 뜨는 SmartScreen 경고입니다. 이 저장소의 릴리스에서 받은 파일일 때만 진행하세요.
+
+Windows 10/11 64비트에서 동작하며, 설치 후에는 인터넷 없이도 씁니다.
+받은 파일이 릴리스와 같은지 확인하려면 PowerShell에서 `Get-FileHash .\JustPDF_0.7.0_x64-setup.exe`를 실행해 릴리스 본문의 SHA-256 값과 비교하세요.
+
+### 설치 없이 웹에서 쓰기
+
+**<https://just-pdf.github.io/JustPDF/>** 를 열면 바로 씁니다.
+
+- 문서는 서버로 올라가지 않고 브라우저 안에서 처리됩니다. 밖으로 나가는 것은 직접 켠 AI 요청(고른 공급자로)뿐입니다.
+- 로컬 CLI 에이전트와 내장 MCP 서버만 데스크톱 앱 전용입니다. 웹에서는 URL로 PDF 열기가 외부 요청을 허용하는 사이트에서만 되고, 로컬 OCR이 조금 느립니다([웹 배포](#웹-배포-github-pages--정적-호스팅) 참고).
 
 ## 핵심 기능
 
@@ -27,7 +47,7 @@ JustPDF는 리본 UI 기반의 로컬 PDF 뷰어·편집기입니다. 회원 가
 | **내장 MCP 서버** (데스크톱) | 외부 AI 클라이언트가 지금 열린 문서만 읽고 편집을 제안. 기본 꺼짐, `127.0.0.1` 전용, 토큰 필수 |
 | **AI 편집 권한** | 읽기 전용 / 확인 후 적용(기본) / 자동 적용. AI는 메모리의 문서만 바꾸고, 디스크 저장과 영구 마스킹 확정은 항상 사용자가 합니다 |
 
-## 빠른 시작 (웹)
+## 소스에서 실행 (개발자용 · 웹)
 
 > [!IMPORTANT]
 > `npm install` 다음에 **`npm run fetch-assets`를 반드시 실행하세요.**
@@ -44,9 +64,9 @@ npm run dev          # http://localhost:5173
 
 Node.js 22.13 이상이 필요합니다.
 
-## 데스크톱 앱 (Windows)
+## 데스크톱 앱 직접 빌드 (개발자용 · Windows)
 
-같은 코드로 설치형 데스크톱 앱(Tauri v2, NSIS 설치 파일)을 만듭니다.
+같은 코드로 설치형 데스크톱 앱(Tauri v2, NSIS 설치 파일)을 만듭니다. 그냥 쓰려면 위 [바로 사용하기](#바로-사용하기)의 설치 파일을 받으세요.
 
 **준비물**
 - Rust: `src-tauri/rust-toolchain.toml`이 1.100.1을 고정합니다. rustup이 있으면 처음 빌드할 때 자동으로 받으며, 전역 기본 툴체인은 바뀌지 않습니다.
@@ -172,10 +192,29 @@ Claude Code·Codex·Cursor·Antigravity 같은 MCP 클라이언트가 **지금 J
 
 사람이 직접 확인하는 단계별 체크리스트는 [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md)에 있습니다.
 
-## 웹 배포 시 헤더 (로컬 OCR 멀티스레드)
+## 웹 배포 (GitHub Pages · 정적 호스팅)
+
+`main`에 push하면 [`.github/workflows/deploy-web.yml`](.github/workflows/deploy-web.yml)이 웹 버전을 빌드해 <https://just-pdf.github.io/JustPDF/>에 올립니다. Actions 탭에서 수동 실행(Run workflow)도 됩니다.
+처음 한 번만 저장소 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 바꿔 두면 됩니다.
+
+빌드 순서는 `npm ci` → `npm run fetch-assets` → `npm run build`이고, 두 환경 변수를 씁니다.
+
+| 변수 | 뜻 |
+|---|---|
+| `VITE_BASE_PATH=/JustPDF/` | 하위 경로 배포. 폰트·OCR 모델·pdf.js·ONNX Runtime 자산을 모두 이 경로 아래에서 읽습니다. 없으면 기존과 같은 `/`(개발 서버·데스크톱 빌드는 영향 없음) |
+| `VITE_HOSTED_WEB=1` | 정적 호스팅 표시. 같은 출처 프록시(`/api/proxy-pdf`·`/api/proxy`)가 없으므로 URL PDF는 브라우저가 직접 받고(사이트가 CORS를 허용할 때만 열림), AI 연결 방식 "로컬 프록시 경유"는 요청 전에 "브라우저 직접"·데스크톱 앱을 안내합니다 |
+
+로컬에서 같은 결과물을 만들려면(PowerShell):
+
+```powershell
+$env:VITE_BASE_PATH='/JustPDF/'; $env:VITE_HOSTED_WEB='1'; npm run build; Remove-Item Env:VITE_BASE_PATH, Env:VITE_HOSTED_WEB
+```
+
+### 교차 출처 격리 헤더 (로컬 OCR 멀티스레드)
 
 로컬 OCR의 WASM 멀티스레드는 `SharedArrayBuffer`가 필요해서, 페이지가 교차 출처 격리(`crossOriginIsolated`) 상태여야 합니다.
-`npm run dev`·`npm run preview`는 아래 두 헤더를 자동으로 보냅니다. 정적 호스팅에 배포할 때는 서버 설정에 같은 헤더를 넣으세요.
+`npm run dev`·`npm run preview`는 아래 두 헤더를 자동으로 보냅니다. 헤더를 설정할 수 있는 정적 호스팅에 배포할 때는 서버 설정에 같은 헤더를 넣으세요.
+GitHub Pages는 응답 헤더를 바꿀 수 없어서 웹 버전의 OCR은 단일 스레드로 동작합니다.
 
 ```
 Cross-Origin-Opener-Policy: same-origin

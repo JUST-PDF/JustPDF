@@ -17,6 +17,7 @@ import { aiAppError, testConnection } from '../../services/ai/openaiCompatible';
 import type { ConnectionTestResult } from '../../services/ai/openaiCompatible';
 import { CLI_PRESET_ORDER, cliAvailable, isCliPreset, PROVIDER_PRESET_ORDER, PROVIDER_PRESETS, providerFromPreset, providerReady, visionModelOf } from '../../services/ai/providers';
 import { formatTokens } from '../../services/ai/tokens';
+import { isHostedWeb } from '../../services/platform/web/hostedWeb';
 import { keyVault } from '../../services/security/keyVault';
 import type { AiProviderConfig, AiProviderPreset, SettingsSection } from '../../store/contracts';
 import { useSettingsStore } from '../../store/settings';
@@ -140,7 +141,13 @@ function ProviderEditor({ provider, active }: { provider: AiProviderConfig; acti
       </div>
       <Field
         label="연결 방식"
-        hint={provider.transport === 'proxy' ? '같은 출처의 로컬 프록시(/api/proxy)가 대신 요청합니다. 스트리밍은 버퍼링 없이 그대로 전달됩니다.' : '브라우저가 공급자에 직접 요청합니다 (CORS 허용 공급자).'}
+        hint={
+          provider.transport === 'proxy'
+            ? isHostedWeb()
+              ? '웹 버전에는 로컬 프록시가 없어 이 방식은 데스크톱 앱이나 npm run dev 에서만 동작합니다. 여기서는 "브라우저 직접"을 고르세요.'
+              : '같은 출처의 로컬 프록시(/api/proxy)가 대신 요청합니다. 스트리밍은 버퍼링 없이 그대로 전달됩니다.'
+            : '브라우저가 공급자에 직접 요청합니다 (CORS 허용 공급자).'
+        }
       >
         <Segmented<'direct' | 'proxy'>
           value={provider.transport}

@@ -2,7 +2,7 @@
 
 > 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기
 > Vite 로컬 웹앱과 Tauri v2 설치형 데스크톱 앱(Windows)을 같은 코드로 제공한다
-> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~7 완료 + v0.6.1 폴리싱 + v0.6.2 단축키 사용자 지정 + 공개 정비(JustPDF, Apache-2.0)**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
+> 작성일: 2026-12-06 · 최종 갱신: 2026-12-09 · 상태: **Phase 1~7 완료 + v0.6.1 폴리싱 + v0.6.2 단축키 사용자 지정 + 공개 정비(JustPDF, Apache-2.0) + 배포 정비(GitHub Pages)**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
 > 아래 §1~§15는 1단계 설계안을 바탕으로 하되, 구현하면서 바뀐 내용을 반영해 두었다. 단계별 확정 사항은 각 Phase 메모에 있다.
 
 이 문서는 설명과 결정 사항을 담고, **핵심 계약(타입·인터페이스·좌표 변환)은 실제 컴파일되는 코드로 작성**해 두었다. 문서와 코드가 어긋나지 않도록 코드 파일이 단일 진실 공급원(Single Source of Truth)이다.
@@ -1096,6 +1096,7 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | 단축키 | v0.6.2 (`feature/v0.6.2-shortcuts`) | 선언형 명령 레지스트리, 사용자 지정 단축키(바꾼 항목만 저장), 물리 키 정규화(한글 입력 상태), 설정 > 단축키 탭(치트시트·녹화·충돌 처리), 툴팁 즉시 갱신, Ctrl+. AI 패널·Ctrl+/ 단축키 — §11, 위 "구현 중 확정한 변경 (v0.6.2 …)" |
 | Phase 7 | v0.7.0 (`phase-7/agents-mcp`) | 통합 AI 편집 엔진·권한 3단계, 로컬 CLI 에이전트 브리지(Claude Code·Codex·Gemini·사용자 지정), 내장 로컬 MCP 서버(Streamable HTTP·127.0.0.1·Bearer·도구 15개), 모의 CLI 자동 검증 — 위 "Phase 7 착수 전 확정 사양"·"구현 중 확정한 변경 (Phase 7)" |
 | 공개 정비 | v0.7.0 (`chore/public-release-justpdf`) | JustPDF로 이름·내부 식별자 통일, Apache-2.0 `LICENSE`·`NOTICE`·`THIRD_PARTY_NOTICES.md`, 추적 파일·이력 감사, 공개용 README·`docs/MANUAL_TESTING.md` 분리 — 아래 "공개 정비 메모" |
+| 배포 정비 | v0.7.0 이후 (`chore/release-web-installer`) | GitHub Pages 웹 자동 배포(`deploy-web.yml`), `VITE_BASE_PATH` 하위 경로 빌드, 정적 호스팅 모드(`VITE_HOSTED_WEB`), README "바로 사용하기" — 아래 "배포 정비 메모" |
 
 **버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.7.0)을 쓴다. 데스크톱 UA(`JustPDF/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
 
@@ -1116,4 +1117,14 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
   - 안정판 cargo(1.100.1)는 `trim-paths`를 지원하지 않는다. 그래서 `npm run desktop:build`(`scripts/desktop-build.mjs`)가 `CARGO_ENCODED_RUSTFLAGS`에 `--remap-path-prefix`를 넣는다: `<CARGO_HOME>` → `/cargo`, `<RUSTUP_HOME>` → `/rustup`, 프로젝트 루트 → `/justpdf`. 그 뒤 `tauri build`를 실행한다.
   - 배포용 빌드는 `npx tauri build`를 직접 부르지 말고 이 명령을 쓴다.
 - **테스트 입력 경로**: 경로 비노출 검사에 쓰는 가짜 절대 경로를 사용자 프로필 형태(`C:\Users\…`)가 아닌 `D:\…`로 바꿨다(의미 동일).
-- **비공개 정보 감사**: 추적 파일·새 파일·커밋 이력 19개 모두에서 실제 API 키·토큰, 로컬 절대 경로, 개인 아이디, PDF·로그·빌드 산출물을 찾지 못했다. 공개 시 드러나는 것은 커밋 작성자 이름·이메일(git 메타데이터)뿐이다.
+- **비공개 정보 감사**: 추적 파일·새 파일·커밋 이력 19개 모두에서 실제 API 키·토큰, 로컬 절대 경로, 개인 아이디, PDF·로그·빌드 산출물을 찾지 못했다. 공개 전에 커밋 작성자·커미터와 태그 작성자도 이력 전체에서 공개용 이름과 GitHub noreply 주소로 다시 썼다(트리·날짜·메시지는 그대로).
+
+**배포 정비 메모** (v0.7.0 이후, 명령어 없이 쓰는 배포 경로)
+- **웹 (GitHub Pages)**: `.github/workflows/deploy-web.yml`이 `main` push·수동 실행 때 `npm ci` → `npm run fetch-assets` → `npm run build`로 빌드해 공식 Pages 액션(`configure-pages` → `upload-pages-artifact` → `deploy-pages`)으로 올린다. 저장소 Settings → Pages의 Source를 "GitHub Actions"로 한 번 바꿔야 한다.
+- **하위 경로**: `VITE_BASE_PATH`가 있을 때만 Vite `base`로 쓴다(`server/basePath.ts`, 앞뒤 `/` 보정). 값이 없으면 기존과 같은 `/`이고, Tauri 빌드(`TAURI_ENV_PLATFORM`)에서는 값이 있어도 무시한다. 앱 자산 경로(폰트·OCR 모델·pdf.js·ORT)는 이미 모두 `import.meta.env.BASE_URL` 기준이었다.
+- **정적 호스팅 모드** (`VITE_HOSTED_WEB=1`, `src/services/platform/web/hostedWeb.ts`): 정적 호스팅에는 같은 출처 프록시가 없다.
+  - `WebNetworkAdapter`는 다른 출처 PDF를 브라우저가 직접 받는다. 실패하면 CORS로 보고 "파일을 내려받아 열기·데스크톱 앱"을 안내한다.
+  - AI의 `proxy` 전송은 요청을 보내지 않고 `proxy_unavailable`("브라우저 직접"·데스크톱 앱 안내, 재시도 불가)로 끝낸다.
+  - URL 열기 대화상자와 AI 연결 방식 안내 문구도 웹 버전용으로 바뀐다. 개발 서버·미리보기·데스크톱 동작은 그대로다.
+- **알려진 제약**: GitHub Pages는 응답 헤더(COOP/COEP)를 설정할 수 없어 웹 버전의 로컬 OCR은 WASM 단일 스레드로 동작한다(결과 동일, 더 느림).
+- **설치 파일 릴리스**: 지금은 로컬에서 `npm run desktop:build`로 만든 `JustPDF_<버전>_x64-setup.exe`를 GitHub Release에 직접 올리고, 본문에 SHA-256을 적는다.

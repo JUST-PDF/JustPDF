@@ -41,6 +41,88 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe('정적 호스팅 웹 버전(프록시 없음)', () => {
+  const PDF_BYTES = '%PDF-1.7\n%test\n';
+
+  it('개발 서버(프록시 있음)는 다른 출처 PDF를 /api/proxy-pdf로 받고, 실패는 network', async () => {
+    const calls: string[] = [];
+    mockFetch((url) => {
+      calls.push(url);
+      return new Response(PDF_BYTES, { status: 200, headers: { 'content-type': 'application/pdf' } });
+    });
+    const adapter = new WebNetworkAdapter(ORIGIN);
+    await adapter.fetchBinary('https://files.example.com/a.pdf', { expect: 'pdf' });
+    expect(calls[0]).toBe(`/api/proxy-pdf?url=${encodeURIComponent('https://files.example.com/a.pdf')}`);
+
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    await expect(adapter.fetchBinary('https://files.example.com/a.pdf')).rejects.toMatchObject({ kind: 'network' });
+  });
+
+  it('프록시가 없으면 다른 출처 PDF를 브라우저가 직접 받는다', async () => {
+    const calls: string[] = [];
+    mockFetch((url) => {
+      calls.push(url);
+      return new Response(PDF_BYTES, { status: 200, headers: { 'content-type': 'application/pdf' } });
+    });
+    const adapter = new WebNetworkAdapter(ORIGIN, { proxy: false });
+    const result = await adapter.fetchBinary('https://files.example.com/a.pdf', { expect: 'pdf' });
+    expect(calls).toEqual(['https://files.example.com/a.pdf']);
+    expect(new TextDecoder().decode(result.bytes)).toBe(PDF_BYTES);
+    expect(result.fileName).toBe('a.pdf');
+  });
+
+  it('프록시 없이 직접 받다 막히면(CORS) cors 오류와 웹 버전 안내', async () => {
+    vi.stubEnv('VITE_HOSTED_WEB', '1');
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    const adapter = new WebNetworkAdapter(ORIGIN, { proxy: false });
+    const error = await adapter.fetchBinary('https://files.example.com/a.pdf').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).kind).toBe('cors');
+    const app = toAppError(error);
+    expect(app.hint).toContain('파일을 내려받은 뒤');
+    expect(app.hint).not.toContain('로컬 프록시 경유');
+  });
+
+  it('같은 출처 주소는 프록시 여부와 상관없이 직접 받고, 실패는 network', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    const adapter = new WebNetworkAdapter(ORIGIN, { proxy: false });
+    await expect(adapter.fetchBinary(`${ORIGIN}/JustPDF/sample.pdf`)).rejects.toMatchObject({ kind: 'network' });
+  });
+
+  it("프록시가 없으면 'proxy' 전송은 요청을 보내지 않고 proxy_unavailable", async () => {
+    const fetchFn = mockFetch(() => new Response('{}', { status: 200 }));
+    const adapter = new WebNetworkAdapter(ORIGIN, { proxy: false });
+    await expect(adapter.request({ url: 'https://api.example.com/v1/chat', transport: 'proxy' })).rejects.toMatchObject({
+      kind: 'proxy_unavailable',
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+    await adapter.request({ url: 'https://api.example.com/v1/chat', transport: 'direct' });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('기본값은 빌드 플래그(VITE_HOSTED_WEB)를 따르고, 오류 안내도 웹 버전용으로 바뀐다', async () => {
+    const fetchFn = mockFetch(() => new Response('{}', { status: 200 }));
+    const devError = await new WebNetworkAdapter(ORIGIN)
+      .request({ url: 'https://api.example.com/v1/chat', transport: 'proxy' })
+      .then(() => null);
+    expect(devError).toBeNull();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(toAppError(new NetworkError('proxy_unavailable', 'x')).hint).toContain('npm run dev');
+
+    vi.stubEnv('VITE_HOSTED_WEB', '1');
+    const hostedError = await new WebNetworkAdapter(ORIGIN)
+      .request({ url: 'https://api.example.com/v1/chat', transport: 'proxy' })
+      .catch((e: unknown) => e);
+    expect(hostedError).toMatchObject({ kind: 'proxy_unavailable' });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const app = toAppError(hostedError);
+    expect(app.message).toContain('웹 버전');
+    expect(app.hint).toContain('브라우저 직접');
+    expect(app.retryable).toBe(false);
+  });
 });
 
 describe('WebNetworkAdapter.request 스트리밍', () => {

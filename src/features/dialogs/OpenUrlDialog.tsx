@@ -4,6 +4,7 @@ import { openUrl } from '../../app/commands';
 import { Dialog } from '../../components/ui/Dialog';
 import { TextButton } from '../../components/ui/buttons';
 import { normalizePdfUrl } from '../../lib/url/normalizePdfUrl';
+import { isHostedWeb } from '../../services/platform/web/hostedWeb';
 import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
 
@@ -75,8 +76,17 @@ export function OpenUrlDialog() {
       </div>
 
       <p className="mt-2 rounded-md bg-panel-muted px-2.5 py-2 text-[11px] leading-relaxed text-fg-muted">
-        웹 PDF는 로컬 개발 서버 프록시(<code>/api/proxy-pdf</code>)가 대신 받아 오므로 CORS 오류 없이 열립니다. 파일은
-        디스크에 저장되지 않고 새 탭에서 바로 열립니다.
+        {isHostedWeb() ? (
+          <>
+            웹 버전은 브라우저가 주소에서 PDF를 직접 받아 옵니다. 사이트가 외부 요청을 막으면(CORS) 열리지 않으니, 그때는 파일을
+            내려받아 열거나 데스크톱 앱을 쓰세요. 파일은 디스크에 저장되지 않고 새 탭에서 바로 열립니다.
+          </>
+        ) : (
+          <>
+            웹 PDF는 로컬 개발 서버 프록시(<code>/api/proxy-pdf</code>)가 대신 받아 오므로 CORS 오류 없이 열립니다. 파일은
+            디스크에 저장되지 않고 새 탭에서 바로 열립니다.
+          </>
+        )}
       </p>
 
       {recentUrls.length > 0 && (

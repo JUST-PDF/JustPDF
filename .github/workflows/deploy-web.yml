@@ -1,0 +1,78 @@
+# 웹 버전 자동 배포 — https://just-pdf.github.io/JustPDF/
+#
+# main에 push하거나 Actions 탭에서 수동 실행(Run workflow)하면 빌드해서 GitHub Pages에 올린다.
+# 처음 한 번만: 저장소 Settings → Pages → Build and deployment → Source를 "GitHub Actions"로 바꿔 둔다.
+#
+# 빌드 순서: npm ci → npm run fetch-assets(나눔고딕 · PP-OCRv5 모델, SHA-256 검증) → npm run build
+#  - VITE_BASE_PATH=/JustPDF/ : 하위 경로 배포 (vite.config.ts → server/basePath.ts)
+#  - VITE_HOSTED_WEB=1        : 정적 호스팅이라 같은 출처 프록시가 없음 → 웹 PDF는 브라우저가 직접 받고,
+#                               '로컬 프록시 경유' AI 연결은 바로 안내 (src/services/platform/web/hostedWeb.ts)
+# GitHub Pages는 COOP/COEP 헤더를 보낼 수 없어 로컬 OCR은 WASM 단일 스레드로 자동 전환된다 (결과는 같고 더 느릴 뿐).
+
+name: Deploy web (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 배포는 한 번에 하나씩, 진행 중인 배포는 끊지 않는다
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check Pages settings
+        uses: actions/configure-pages@v6
+
+      # 내려받는 자산(약 22 MB)을 캐시 — fetch-assets는 체크섬이 맞는 파일은 다시 받지 않는다
+      - name: Cache downloaded assets (fonts, OCR models)
+        uses: actions/cache@v6
+        with:
+          path: |
+            public/fonts/*.ttf
+            public/fonts/*.txt
+            public/models
+          key: web-assets-${{ hashFiles('scripts/fetch-assets.mjs') }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch runtime assets (NanumGothic, PP-OCRv5)
+        run: npm run fetch-assets
+
+      - name: Build (typecheck + vite build)
+        run: npm run build
+        env:
+          VITE_BASE_PATH: /JustPDF/
+          VITE_HOSTED_WEB: '1'
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

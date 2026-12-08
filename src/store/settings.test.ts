@@ -60,3 +60,23 @@ describe('AI 편집 권한 모드 (Phase 7)', () => {
     }
   });
 });
+
+describe('예전 기본 공급자 이름 바꾸기', () => {
+  const current = useSettingsStore.getState();
+  const cli = (label: string, preset: 'gemini-cli' | 'custom-cli' = 'gemini-cli') => ({
+    id: `p_${label}`,
+    preset,
+    label,
+    baseUrl: '',
+    model: '',
+    visionModel: null,
+    contextWindowTokens: 1000,
+    transport: 'direct' as const,
+    cli: { path: null, args: [] },
+  });
+
+  it("'Gemini CLI (미검증)' 기본 이름만 새 이름으로 바꾸고 사용자가 지은 이름은 둔다", () => {
+    const merged = mergeSettings({ ai: { providers: [cli('Gemini CLI (미검증)'), cli('내 Gemini'), cli('Gemini CLI (미검증)', 'custom-cli')] } }, current);
+    expect(merged.ai.providers.map((p) => p.label)).toEqual(['Gemini CLI (로컬 CLI)', '내 Gemini', 'Gemini CLI (미검증)']);
+  });
+});

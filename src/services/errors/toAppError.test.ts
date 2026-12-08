@@ -13,7 +13,7 @@ describe('toAppError', () => {
     expect(rate.kind).toBe('rate_limit');
     expect(rate.hint).toContain('30초');
     expect(rate.retryable).toBe(true);
-    expect(toAppError(new NetworkError('cors', 'x')).hint).toContain('프록시');
+    expect(toAppError(new NetworkError('cors', 'x')).hint).toContain('로컬 중계 서버 경유');
     expect(toAppError(new NetworkError('not_pdf', 'x')).message).toContain('PDF가 아닙니다');
   });
 

@@ -38,12 +38,25 @@ export function persistedSettings(s: SettingsStore): Pick<SettingsStore, 'ai' | 
   };
 }
 
+/** 예전 버전이 공급자 이름으로 넣어 둔 기본 이름 → 지금 기본 이름 (사용자가 바꾼 이름은 그대로) */
+const RETIRED_PROVIDER_LABELS: Readonly<Record<string, { preset: AiProviderConfig['preset']; label: string }>> = {
+  'Gemini CLI (미검증)': { preset: 'gemini-cli', label: 'Gemini CLI (로컬 CLI)' },
+};
+
+function renameRetiredLabels(providers: readonly AiProviderConfig[]): AiProviderConfig[] {
+  return providers.map((p) => {
+    const next = RETIRED_PROVIDER_LABELS[p.label];
+    return next && next.preset === p.preset ? { ...p, label: next.label } : p;
+  });
+}
+
 /** 저장된 설정 + 현재(기본) 상태. 단축키 변경분은 형식을 검사해 틀린 항목만 버린다 (직접 고친 값·다른 버전 값) */
 export function mergeSettings(persisted: unknown, current: SettingsStore): SettingsStore {
   if (!persisted || typeof persisted !== 'object') return current;
   const saved = persisted as Partial<SettingsStore> & { shortcuts?: unknown };
   const ai = saved.ai && typeof saved.ai === 'object' ? { ...current.ai, ...saved.ai } : current.ai;
-  return { ...current, ...saved, ai: { ...ai, editMode: sanitizeEditMode(ai.editMode) }, shortcuts: sanitizeOverrides(saved.shortcuts) };
+  const providers = Array.isArray(ai.providers) ? renameRetiredLabels(ai.providers) : current.ai.providers;
+  return { ...current, ...saved, ai: { ...ai, providers, editMode: sanitizeEditMode(ai.editMode) }, shortcuts: sanitizeOverrides(saved.shortcuts) };
 }
 
 /** 저장된 설정 이전: v1의 providers[].apiKey → 키 보관소 */

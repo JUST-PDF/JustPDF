@@ -2,6 +2,7 @@
  * 로컬 CLI 에이전트 Rust 명령 래퍼 (데스크톱 전용, Phase 7) — src-tauri/src/commands/agents.rs
  *
  *  - agent_detect / agent_pick_executable : 실행 파일 찾기·고르기(+버전). 고른 파일만 Rust 허용 목록에 들어간다
+ *  - agent_allow_executable : 경로를 직접 입력 → 자동으로 찾은 파일이 아니면 Windows 확인 창에서 [허용]해야 허용 목록에
  *  - agent_run : 시작 → 실행 ID. Channel로 stdout 조각(ArrayBuffer)들 → {type:'exit'} | {type:'error'}
  *  - agent_cancel : 프로세스 트리 전체 종료
  *  웹 빌드에서는 Tauri IPC 모듈을 동적 import 뒤에만 둔다 (첫 화면 번들에 넣지 않음).
@@ -54,6 +55,12 @@ export async function detectAgent(preset: AiCliPreset, path: string | null): Pro
 export async function pickAgentExecutable(): Promise<AgentExecutableInfo | null> {
   const ipc = await cliBridgeDeps.ipc();
   return ipc.invoke<AgentExecutableInfo | null>('agent_pick_executable');
+}
+
+/** 입력한 경로의 실행 파일 쓰기 — 사용자가 확인 창에서 취소하면 null */
+export async function allowAgentExecutable(path: string): Promise<AgentExecutableInfo | null> {
+  const ipc = await cliBridgeDeps.ipc();
+  return ipc.invoke<AgentExecutableInfo | null>('agent_allow_executable', { path });
 }
 
 export interface AgentRun {

@@ -5,6 +5,8 @@
  *  - 로컬 CLI(kind 'cli', 데스크톱 전용 · Phase 7): 설치된 에이전트 CLI를 도구를 모두 끈 채 실행한다.
  *    인자는 Rust가 프리셋별로 정하고, 웹뷰는 프롬프트(stdin)·모델 이름·이미지만 넘긴다. API 키를 쓰지 않는다.
  *  - 모델 이름은 2026-12 기준 각 공급자 문서의 현행 이름 (사용자가 바꿀 수 있음). CLI는 비우면 CLI 기본 모델.
+ *    API 공급자는 [연결 테스트]·[목록 새로고침] 때 서버의 실제 목록으로 바뀐다 (services/ai/modelList.ts).
+ *  - CLI 설치 위치·로그인 명령은 2026-12 각 CLI 공식 문서 기준 (설정 화면의 3단계 안내에 쓴다).
  *  - contextWindowTokens는 실행 계획(청킹) 계산에만 쓰는 보수적인 값.
  */
 import { detectPlatformKind } from '../platform';
@@ -30,6 +32,25 @@ export interface ProviderPresetInfo {
   readonly note: string;
   /** CLI: 영역 스냅샷 이미지를 보낼 수 있는가 (Custom은 인자에 {image}가 있을 때만) */
   readonly cliImage: boolean;
+  /** 모델 목록에 붙일 짧은 설명 (모델 이름 → 설명) */
+  readonly modelNotes?: Readonly<Record<string, string>>;
+  /** CLI 도구 안내 (설치·로그인 명령 — 설정 화면의 3단계 안내) */
+  readonly cliTool?: CliToolInfo;
+}
+
+export interface CliToolInfo {
+  /** 사람이 읽는 도구 이름 ("설치된 Claude Code를 찾지 못했습니다") */
+  readonly name: string;
+  /** 목적격 조사 ('을' | '를') */
+  readonly particle: '을' | '를';
+  /** PowerShell 설치 명령 (대표 1개) */
+  readonly install: string;
+  /** 로그인 명령 (터미널) */
+  readonly login: string;
+  /** 로그인 방법 한 줄 */
+  readonly loginNote: string;
+  /** 공식 설치 문서 */
+  readonly docsUrl: string;
 }
 
 export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
@@ -94,7 +115,7 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
     keyOptional: false,
     streamUsage: false,
     keyUrl: 'https://console.upstage.ai/api-keys',
-    note: '한국어에 강합니다. 브라우저 직접 요청(CORS)을 막을 수 있어 기본으로 로컬 프록시를 경유합니다. 이미지 입력은 지원하지 않습니다.',
+    note: '한국어에 강합니다. 브라우저에서 바로 보내는 요청을 막을 수 있어(CORS) 기본으로 로컬 중계 서버를 거칩니다 (데스크톱 앱은 상관없음). 이미지 입력은 지원하지 않습니다.',
     cliImage: false,
   },
   custom: {
@@ -110,7 +131,7 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
     keyOptional: true,
     streamUsage: false,
     keyUrl: null,
-    note: 'OpenAI 호환 /chat/completions 주소. Ollama는 localhost 출처를 기본 허용합니다.',
+    note: 'OpenAI 호환 API를 주는 서버(Ollama·LM Studio 등)의 주소를 넣으세요. Ollama는 이 PC(localhost)에서 여는 웹 페이지의 요청을 기본으로 허용합니다.',
     cliImage: false,
   },
   'claude-cli': {
@@ -119,7 +140,8 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
     label: 'Claude Code (로컬 CLI)',
     baseUrl: '',
     model: '',
-    models: ['sonnet', 'opus', 'haiku'],
+    models: ['opus', 'sonnet', 'haiku', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+    modelNotes: { opus: '가장 강력 (기본값)', sonnet: '빠르고 균형', haiku: '가장 빠름', fable: 'Fable 최신' },
     visionModel: null,
     contextWindowTokens: 200_000,
     transport: 'direct',
@@ -128,6 +150,14 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
     keyUrl: null,
     note: '설치된 Claude Code의 로그인(구독)으로 실행합니다. 내장 도구·MCP·훅·슬래시 명령을 모두 끈 채 빈 임시 폴더에서 실행합니다.',
     cliImage: true,
+    cliTool: {
+      name: 'Claude Code',
+      particle: '를',
+      install: 'irm https://claude.ai/install.ps1 | iex',
+      login: 'claude',
+      loginNote: '처음 한 번 실행하면 브라우저가 열립니다. Claude Pro·Max·Team·Enterprise 계정이나 Console(API) 계정으로 로그인하세요.',
+      docsUrl: 'https://code.claude.com/docs/en/setup',
+    },
   },
   'codex-cli': {
     preset: 'codex-cli',
@@ -135,7 +165,8 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
     label: 'Codex (로컬 CLI)',
     baseUrl: '',
     model: '',
-    models: [],
+    models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-luna'],
+    modelNotes: { 'gpt-6.2-sol': '일상 작업 권장', 'gpt-6.2-astra': '어려운 작업' },
     visionModel: null,
     contextWindowTokens: 128_000,
     transport: 'direct',
@@ -144,22 +175,39 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
     keyUrl: null,
     note: '설치된 Codex의 로그인으로 실행합니다. 읽기 전용 샌드박스·셸 도구 끔·사용자 설정 무시·빈 임시 폴더로 실행합니다. 답은 글자 단위가 아니라 메시지 단위로 옵니다.',
     cliImage: true,
+    cliTool: {
+      name: 'Codex CLI',
+      particle: '를',
+      install: 'npm install -g @openai/codex',
+      login: 'codex login',
+      loginNote: '브라우저에서 ChatGPT 계정(Plus·Pro·Business 등)으로 로그인합니다. API 키로 쓰려면 codex login --with-api-key.',
+      docsUrl: 'https://github.com/openai/codex',
+    },
   },
   'gemini-cli': {
     preset: 'gemini-cli',
     kind: 'cli',
-    label: 'Gemini CLI (미검증)',
+    label: 'Gemini CLI (로컬 CLI)',
     baseUrl: '',
     model: '',
-    models: [],
+    models: ['auto', 'pro', 'flash', 'flash-lite'],
+    modelNotes: { auto: '자동 선택', pro: '고성능', flash: '빠름', 'flash-lite': '가장 가벼움' },
     visionModel: null,
     contextWindowTokens: 1_000_000,
     transport: 'direct',
     keyOptional: true,
     streamUsage: false,
     keyUrl: null,
-    note: '공식 문서 기준 사양입니다 (이 PC에서 확인하지 못함). 읽기 전용 계획 모드로 실행하고 이미지는 보내지 않습니다. 맞지 않으면 사용자 지정 CLI를 쓰세요.',
+    note: '설치된 Gemini CLI를 읽기 전용 계획 모드로 실행하고 이미지는 보내지 않습니다. 2026년 6월부터 개인 Google 계정(무료·Pro·Ultra)은 Gemini CLI 대신 Antigravity CLI(agy)를 쓰므로, 그 계정이라면 [Google Gemini] API 키 연결을 쓰세요.',
     cliImage: false,
+    cliTool: {
+      name: 'Gemini CLI',
+      particle: '를',
+      install: 'npm install -g @google/gemini-cli',
+      login: 'gemini',
+      loginNote: 'Gemini Code Assist 라이선스로 로그인하거나, 환경 변수 GEMINI_API_KEY에 Gemini API 키를 넣으세요 (Node.js 20 이상 필요).',
+      docsUrl: 'https://github.com/google-gemini/gemini-cli',
+    },
   },
   'custom-cli': {
     preset: 'custom-cli',
@@ -230,12 +278,12 @@ export function providerReady(provider: AiProviderConfig | null): boolean {
 
 /** 준비되지 않은 이유 (안내 문구) */
 export function providerNotReadyReason(provider: AiProviderConfig | null): { message: string; detail: string } {
-  if (!provider) return { message: 'AI 공급자가 설정되지 않았습니다.', detail: '제목 표시줄의 [API 설정]에서 공급자와 API 키를 등록하세요.' };
+  if (!provider) return { message: 'AI 공급자가 설정되지 않았습니다.', detail: '설정(제목 표시줄 톱니바퀴) > AI 공급자·API 키에서 공급자와 API 키를 등록하세요.' };
   if (isCliPreset(provider.preset)) {
     if (!cliAvailable()) return { message: `${provider.label}는 데스크톱 설치본 전용 기능입니다.`, detail: '웹에서는 API 공급자를 쓰세요.' };
-    return { message: `${provider.label}의 실행 파일을 고르지 않았습니다.`, detail: '설정 > AI 공급자에서 [직접 선택]으로 실행 파일을 고르세요.' };
+    return { message: `${provider.label}의 실행 파일을 고르지 않았습니다.`, detail: '설정 > AI 공급자·API 키에서 [다시 찾기] 또는 [실행 파일 직접 선택]으로 실행 파일을 고르세요.' };
   }
-  return { message: `${provider.label}의 API 키가 없습니다.`, detail: '제목 표시줄의 [API 설정]에서 공급자와 API 키를 등록하세요.' };
+  return { message: `${provider.label}의 API 키가 없습니다.`, detail: '설정(제목 표시줄 톱니바퀴) > AI 공급자·API 키에서 공급자와 API 키를 등록하세요.' };
 }
 
 /** 이미지 입력에 쓸 모델 (없으면 null). Vision OCR도 이것을 쓰므로 CLI는 늘 null */

@@ -26,6 +26,7 @@
     "allow-write-stream-abort",
     "allow-agent-detect",
     "allow-agent-pick-executable",
+    "allow-agent-allow-executable",
     "allow-agent-run",
     "allow-agent-cancel",
     "allow-mcp-status",

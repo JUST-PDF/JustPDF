@@ -441,7 +441,7 @@ describe.skipIf(!hasKoreanFont)('영구 마스킹 — 누출 픽스처 0건', ()
     expect(report).toMatchObject({ rasterizedPages: 1, droppedAnnotations: 1, removedPdfAnnotations: 4 });
     expect(report!.garbageObjects).toBeGreaterThan(0);
     expect(report!.scrubbedItems).toBeGreaterThan(0);
-  });
+  }, 30_000); // 고아 객체·썸네일까지 훑는 통합 검사 — 전체 테스트를 병렬로 돌리면 5초 기본 한도를 넘길 때가 있다
 
   it('같은 문구가 다른 쪽 본문에 남아 있으면 저장하지 않고 위치를 알려 준다 → 그 위치도 마스킹하면 저장된다', async () => {
     const f = await makeLeakFixture({ secretOnPage2: true });

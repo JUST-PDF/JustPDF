@@ -189,6 +189,7 @@ pub fn run() {
             commands::files::write_stream_abort,
             commands::agents::agent_detect,
             commands::agents::agent_pick_executable,
+            commands::agents::agent_allow_executable,
             commands::agents::agent_run,
             commands::agents::agent_cancel,
             commands::mcp::mcp_status,

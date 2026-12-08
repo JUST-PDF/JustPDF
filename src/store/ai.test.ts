@@ -128,7 +128,7 @@ describe('useAiStore', () => {
     expect(pending.plan?.strategy).toBe('mapReduce');
     expect(pending.plan!.totalCalls).toBeGreaterThan(2);
     expect(pending.plan!.estimatedInputTokens).toBeGreaterThan(40_000);
-    expect(pending.plan!.description).toContain('Map-Reduce');
+    expect(pending.plan!.description).toContain('나눠 요약');
     expect(pending.warnings.join('\n')).toContain('가린 자리 2곳');
     expect(pending.warnings.join('\n')).toContain('1번 더');
     expect(chat).not.toHaveBeenCalled();

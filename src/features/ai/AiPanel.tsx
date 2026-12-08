@@ -1,7 +1,7 @@
 /**
  * AI 어시스턴트 패널 (오른쪽)
  *  - 공급자 상태 · 작업(프리셋) · 범위(현재 페이지 / 페이지 범위 / 문서 전체 / 선택한 글 / 스냅샷 영역) · 요청 입력
- *  - 실행 전 확인 카드: 예상 입력·출력 토큰, 호출 수, 청킹(Map-Reduce) 단계, 청크 목록, 가린 내용 제외·OCR 필요 안내
+ *  - 실행 전 확인 카드: 예상 입력·출력 토큰, 호출 수, 나눠 요약(Map-Reduce) 단계, 조각(청크) 목록, 가린 내용 제외·OCR 필요 안내
  *    (범위·문서 전체·여러 번 호출하는 계획은 확인을 눌러야 실행된다)
  *  - 대화: 흘러 들어오는 답, 진행 단계, 즉시 멈추기, 복사 · 메모로 붙이기 · 다시 실행
  *  - Phase 7: AI 편집 권한 막대(읽기 전용 / 확인 후 적용 / 자동 적용) · 답에 들어 있던 편집 제안 카드 · 외부 연동(MCP) 제안
@@ -34,9 +34,11 @@ import { cn } from '../../lib/cn';
 import { MAP_CONCURRENCY } from '../../services/ai/plan';
 import { AI_PRESET_ORDER, AI_PRESETS } from '../../services/ai/presets';
 import { isCliPreset, providerNotReadyReason, providerReady } from '../../services/ai/providers';
+import { detectPlatformKind } from '../../services/platform';
 import { formatTokens } from '../../services/ai/tokens';
 import { keyVault } from '../../services/security/keyVault';
 import { useAiStore } from '../../store/ai';
+import { currentConnection, useAiConnectionStore } from '../../store/aiConnection';
 import type { AiContextSpec, AiMessage, AiPendingRun, AiPresetId, DocTab } from '../../store/contracts';
 import { currentPageIndex, useActiveTab } from '../../store/documents/selectors';
 import { useSettingsStore } from '../../store/settings';
@@ -94,7 +96,7 @@ function ErrorBox({ error, onSettings }: { error: AppError; onSettings?: () => v
       )}
       {onSettings && (error.kind === 'auth' || error.kind === 'not_found' || error.kind === 'cors') && (
         <TextButton className="mt-1.5 h-7 text-xs" onClick={onSettings}>
-          <Settings className="size-3.5" /> API 설정 열기
+          <Settings className="size-3.5" /> AI 설정 열기
         </TextButton>
       )}
     </div>
@@ -108,6 +110,8 @@ function ProviderBar() {
   const ai = useSettingsStore((s) => s.ai);
   const provider = ai.providers.find((p) => p.id === ai.activeProviderId) ?? ai.providers[0] ?? null;
   const ready = provider !== null && providerReady(provider);
+  const failed = useAiConnectionStore((s) => (provider ? currentConnection(s.tests, provider) : null));
+  const desktop = detectPlatformKind() === 'tauri';
   return (
     <div className="flex items-center gap-2 border-b border-line px-3 py-2 text-xs">
       {ready && provider ? (
@@ -115,7 +119,13 @@ function ProviderBar() {
           <ShieldCheck className="size-3.5 shrink-0 text-green-600" />
           <span className="min-w-0 truncate">
             <span className="font-medium">{provider.label}</span> <span className="text-fg-muted">· {provider.model || '기본 모델'}</span>
-            {isCliPreset(provider.preset) ? <span className="text-fg-muted"> · 로컬 CLI</span> : provider.transport === 'proxy' && <span className="text-fg-muted"> · 프록시</span>}
+            {isCliPreset(provider.preset) ? <span className="text-fg-muted"> · 로컬 CLI</span> : provider.transport === 'proxy' && !desktop && <span className="text-fg-muted"> · 중계 서버 경유</span>}
+            {failed?.kind === 'error' && (
+              <span className="text-red-600 dark:text-red-400" title={failed.error.message}>
+                {' '}
+                · 마지막 연결 테스트 실패
+              </span>
+            )}
           </span>
         </>
       ) : (
@@ -126,7 +136,7 @@ function ProviderBar() {
           </span>
         </>
       )}
-      <IconButton icon={Settings} label="API 설정" className="ml-auto" onClick={openApiSettings} />
+      <IconButton icon={Settings} label="AI 설정" className="ml-auto" onClick={openApiSettings} />
     </div>
   );
 }
@@ -183,7 +193,7 @@ function PlanCard({ tabId, pending }: { tabId: TabId; pending: AiPendingRun }) {
         <dd>
           입력 ≈ <b>{formatTokens(plan.estimatedInputTokens)}</b> · 출력 최대 ≈ <b>{formatTokens(plan.estimatedOutputTokens)}</b> 토큰
         </dd>
-        <dt className="text-fg-muted">API 호출</dt>
+        <dt className="text-fg-muted">AI 호출</dt>
         <dd>
           <b>{plan.totalCalls}회</b>
           {plan.strategy !== 'direct' && ` (동시 ${MAP_CONCURRENCY}개씩)`}
@@ -193,11 +203,11 @@ function PlanCard({ tabId, pending }: { tabId: TabId; pending: AiPendingRun }) {
       {plan.strategy !== 'direct' && (
         <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-fg">
           <li>
-            {plan.strategy === 'mapReduce' ? 'Map' : '구간별 처리'}: 청크 {plan.mapCalls}개 (청크당 ≤ {formatTokens(Math.max(...plan.chunks.map((c) => c.tokens)))} 토큰)
+            {plan.strategy === 'mapReduce' ? '나눠 요약' : '구간별 처리'}: 조각 {plan.mapCalls}개 (조각당 ≤ {formatTokens(Math.max(...plan.chunks.map((c) => c.tokens)))} 토큰)
           </li>
           {plan.reduceLevels.map((calls, i) => (
             <li key={i}>
-              Reduce {plan.reduceLevels.length > 1 ? `${i + 1}단계` : ''}: {calls === 1 ? '최종 답 1회 (화면에 흘려보냄)' : `부분 요약 ${calls}회로 합치기`}
+              합치기{plan.reduceLevels.length > 1 ? ` ${i + 1}단계` : ''}: {calls === 1 ? '최종 답 1회 (받는 대로 화면에 표시)' : `부분 요약을 ${calls}회에 나눠 합치기`}
             </li>
           ))}
           {plan.strategy === 'mapConcat' && <li>결과를 쪽 순서대로 이어 붙임 (합치기 호출 없음)</li>}
@@ -208,7 +218,7 @@ function PlanCard({ tabId, pending }: { tabId: TabId; pending: AiPendingRun }) {
         <div className="mt-1.5">
           <button type="button" className="flex items-center gap-1 text-[11px] text-fg-muted hover:text-fg" onClick={() => setShowChunks((v) => !v)}>
             <ChevronDown className={cn('size-3 transition-transform', !showChunks && '-rotate-90')} />
-            청크 목록 ({plan.chunks.length}개)
+            조각 목록 ({plan.chunks.length}개)
           </button>
           {showChunks && (
             <ul className="mt-1 max-h-32 overflow-y-auto rounded border border-line bg-panel px-2 py-1 text-[11px] text-fg-muted">

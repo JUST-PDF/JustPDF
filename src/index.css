@@ -138,6 +138,14 @@ body {
   user-select: none;
 }
 
+/* 오른쪽 패널 너비를 끄는 동안: 글자 선택 없이, 어디에 있든 좌우 크기 조절 커서 (features/rightpanel/RightPanel.tsx) */
+html.panel-resizing,
+html.panel-resizing * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+
 /* 본문 드래그 선택 중에는 주석이 포인터를 가로채지 않게 (features/viewer/textSelectionGuard.ts) */
 .text-selecting .annotation-layer,
 .text-selecting .annotation-layer * {

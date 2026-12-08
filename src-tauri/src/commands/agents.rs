@@ -2,6 +2,7 @@
 //!
 //!  agent_detect           프리셋의 실행 파일 찾기(또는 고른 경로 확인) + 버전
 //!  agent_pick_executable  네이티브 파일 대화상자로 실행 파일 고르기 → 허용 목록(agent_grants.json)
+//!  agent_allow_executable 사용자가 입력한 경로 → (자동으로 찾은·이미 허용한 파일이 아니면) 네이티브 확인 창 [허용] → 허용 목록
 //!  agent_run              실행 시작 → 실행 ID. 결과는 Channel로: stdout 조각(ArrayBuffer) … → {type:'exit', code, stderr} | {type:'error', kind, message}
 //!  agent_cancel           멈춤 → 프로세스 트리 전체 종료
 //!
@@ -11,11 +12,11 @@
 use serde::Deserialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::oneshot;
 
 use crate::error::{CommandError, CommandResult, ErrorKind};
-use crate::services::agents::detect::is_executable_file;
+use crate::services::agents::detect::{is_executable_file, normalize_typed_path};
 use crate::services::agents::presets::Preset;
 use crate::services::agents::process::ProcessSink;
 use crate::services::agents::{ExecutableInfo, ExecutableSource, RunRequest};
@@ -83,6 +84,49 @@ pub async fn agent_pick_executable(window: WebviewWindow, state: State<'_, AppSt
         return Err(CommandError::new(ErrorKind::BadUrl, ".exe·.cmd·.bat 파일만 실행할 수 있습니다."));
     }
     let agents = state.agents.clone();
+    agents.grants.grant(&path);
+    Ok(Some(agents.info(path, ExecutableSource::Picked).await))
+}
+
+/// 경로를 직접 입력해 실행 파일 고르기 (where.exe로 찾은 경로 붙여 넣기 등)
+///
+/// 웹뷰가 넘긴 경로는 믿지 않는다: 자동으로 찾은 파일이거나 이미 허용한 파일이 아니면
+/// Windows 확인 창에서 사용자가 [허용]을 눌러야 허용 목록에 넣는다 (웹뷰 코드는 이 창을 대신 누를 수 없다).
+/// 취소하면 None.
+#[tauri::command]
+pub async fn agent_allow_executable(window: WebviewWindow, state: State<'_, AppState>, path: String) -> CommandResult<Option<ExecutableInfo>> {
+    let Some(path) = normalize_typed_path(&path) else {
+        return Err(CommandError::new(ErrorKind::BadUrl, r"드라이브 문자부터 시작하는 전체 경로를 입력하세요 (예: C:\Users\이름\.local\bin\claude.exe)."));
+    };
+    if !is_executable_file(&path) {
+        return Err(CommandError::new(ErrorKind::NotFound, format!("이 경로에 .exe·.cmd·.bat 실행 파일이 없습니다: {}", path.display())));
+    }
+    let agents = state.agents.clone();
+    if let Ok(source) = agents.authorize(&path) {
+        return Ok(Some(agents.info(path, source).await));
+    }
+    let message = format!(
+        "JustPDF가 아래 파일을 AI 에이전트로 실행하도록 허용할까요?
+
+{}
+
+직접 설치한 Claude Code·Codex·Gemini CLI 등일 때만 허용하세요. 허용한 파일은 AI 패널에서 보낸 문서 문맥(가린 내용 제외)을 받아 처리합니다.",
+        path.display()
+    );
+    let (tx, rx) = oneshot::channel();
+    window
+        .dialog()
+        .message(message)
+        .title("JustPDF — 실행 파일 허용")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("허용".into(), "취소".into()))
+        .parent(&window)
+        .show(move |allowed| {
+            let _ = tx.send(allowed);
+        });
+    if !rx.await.unwrap_or(false) {
+        return Ok(None);
+    }
     agents.grants.grant(&path);
     Ok(Some(agents.info(path, ExecutableSource::Picked).await))
 }

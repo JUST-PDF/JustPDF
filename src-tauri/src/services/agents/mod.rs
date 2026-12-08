@@ -110,7 +110,7 @@ impl AgentService {
     /// 실행해도 되는 파일인가 → 출처. 자동으로 찾은 claude·codex·gemini 또는 사용자가 고른 파일만
     pub fn authorize(&self, path: &Path) -> CommandResult<ExecutableSource> {
         let not_granted = || {
-            CommandError::new(ErrorKind::NotGranted, "이 실행 파일은 실행할 수 없습니다. 설정 > AI에서 [자동 찾기] 또는 [직접 선택]으로 다시 고르세요.")
+            CommandError::new(ErrorKind::NotGranted, "이 실행 파일은 실행할 수 없습니다. 설정 > AI에서 [다시 찾기] 또는 [실행 파일 직접 선택]으로 다시 고르세요.")
         };
         if !path.is_absolute() || !detect::is_executable_file(path) {
             return Err(not_granted());
@@ -133,7 +133,7 @@ impl AgentService {
             }
             None if preset == Preset::Custom => Err(CommandError::new(ErrorKind::NotFound, "사용자 지정 CLI는 실행 파일을 직접 골라야 합니다.")),
             None => self.detect(preset).map(|p| (p, ExecutableSource::Detected)).ok_or_else(|| {
-                CommandError::new(ErrorKind::NotFound, format!("{}을(를) 찾지 못했습니다. 설치했다면 설정 > AI에서 [직접 선택]으로 실행 파일을 고르세요.", preset.label()))
+                CommandError::new(ErrorKind::NotFound, format!("설치된 {}을(를) 찾지 못했습니다. 설정 > AI에서 [다시 찾기]를 누르고, 그래도 안 되면 [실행 파일 직접 선택]으로 고르세요.", preset.label()))
             }),
         }
     }

@@ -49,6 +49,7 @@ subtle = "2.6"
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 # 로컬 CLI 에이전트 (Phase 7): 일시 중지로 만들어 Job Object(닫히면 트리 전체 종료)에 넣은 뒤 재개,
 # 콘솔 창 없이(CREATE_NO_WINDOW). Codex(Microsoft Store 패키지) 설치 위치 찾기.
+# [다시 찾기]: 레지스트리의 사용자·시스템 PATH를 다시 읽어 앱을 켠 뒤 설치한 CLI도 찾는다 (Registry).
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",
@@ -57,6 +58,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_Storage_Packaging_Appx",
   "Win32_System_Console",
+  "Win32_System_Registry",
 ] }
 
 [dev-dependencies]

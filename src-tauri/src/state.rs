@@ -118,7 +118,8 @@ impl AppState {
             agents: Arc::new(AgentService::new(
                 AgentGrants::load(Some(data_dir.join("agent_grants.json"))),
                 std::env::temp_dir(),
-                SearchEnv::current(),
+                // 찾을 때마다 PATH(레지스트리 포함)를 다시 읽는다 — 앱을 켠 뒤 설치한 CLI도 [다시 찾기]로 잡힌다
+                SearchEnv::live(),
             )),
             agent_runs: Arc::new(TaskRegistry::default()),
             mcp: Arc::new(McpService::load(Some(data_dir.join("mcp.json")))),

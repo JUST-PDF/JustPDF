@@ -2,7 +2,10 @@
  * 스마트 본문 텍스트 수정 시작 (Phase 3 조건 2)
  *  1. pdf.js 텍스트 항목을 같은 기준선·인접 조각끼리 묶은 줄 단위 문구(run)에서 클릭 지점을 찾는다
  *  2. 렌더된 캔버스에서 문구 바깥 링 픽셀로 배경색(Auto-Mask), 안쪽 픽셀로 글자색을 추정한다
+ *     (화면에 그려지지 않은 쪽은 레드액션 이후 래스터를 따로 그려 같은 방식으로 추정)
  *  3. 덮개 상자는 이후 선택 핸들로 사용자가 직접 크기를 조정할 수 있다
+ *
+ * 본문 수정 초안은 모두 buildSmartEditDraft 한 곳에서 만든다 (클릭 편집·선택 서식·AI edit_text 공용).
  */
 import { getViewer } from '../../app/viewerRegistry';
 import { estimateTextColor, medianColor, rgbToHex, selectionLinesWithEdits } from '../../lib/annotations/pure';
@@ -11,21 +14,26 @@ import { createViewTransform, pdfRectToViewport, sumRotation } from '../../lib/c
 import type { TextRun } from '../../lib/text/textRuns';
 import { buildLineRuns, runAtPoint } from '../../lib/text/textRuns';
 import { newId } from '../../lib/id';
+import type { DocTab } from '../../store/contracts';
 import { maxZIndex } from '../../store/documents/annotationActions';
 import { pageGeometryFrom } from '../../store/documents/selectors';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import type { Annotation, SmartTextEditAnnotation, TextStyle } from '../../types/annotations';
 import type { AnnotationId, HexColor, PageId, SourceId, TabId } from '../../types/brand';
+import type { PageRef } from '../../types/document';
 import type { PdfPoint, PdfRect } from '../../types/geometry';
 import { pdfPoint, pdfRect } from '../../types/geometry';
+import { browserCanvas } from '../export/browserRedaction';
+import { rasterizeForOcr } from '../ocr/ocrRaster';
+import { ocrFillsFor } from '../ocr/ocrResult';
 import { documentRegistry } from '../pdf/DocumentRegistry';
 import { beginEditing } from './editing';
 import { currentSelectionPieces } from './markup';
 
 const runCache = new Map<string, Promise<TextRun[]>>();
 
-async function runsFor(sourceId: SourceId, pageIndex: number): Promise<TextRun[]> {
+export async function runsFor(sourceId: SourceId, pageIndex: number): Promise<TextRun[]> {
   const key = `${sourceId}:${pageIndex}`;
   let pending = runCache.get(key);
   if (!pending) {
@@ -49,8 +57,32 @@ async function fontTraits(sourceId: SourceId, pageIndex: number, fontName: strin
   }
 }
 
+type Rgb = ReturnType<typeof medianColor>;
+
+interface SampledColors {
+  readonly background: Rgb;
+  readonly text: Rgb;
+}
+
+/** 픽셀 묶음 → 바깥 링(배경)·안쪽(글자) 색. inside(x, y)는 픽셀이 문구 상자 안인지 */
+function colorsFromPixels(data: Uint8ClampedArray, width: number, height: number, inside: (x: number, y: number) => boolean): SampledColors | null {
+  const outer: number[] = [];
+  const inner: number[] = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const pixel = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
+      if (inside(x, y)) inner.push(...pixel);
+      else outer.push(...pixel);
+    }
+  }
+  if (outer.length === 0 || inner.length === 0) return null;
+  const background = medianColor(outer);
+  return { background, text: estimateTextColor(inner, background) };
+}
+
 /** 캔버스에서 문구 영역 주변(배경)·안쪽(글자) 픽셀 추출 */
-function sampleColors(canvas: HTMLCanvasElement | null, box: { x: number; y: number; width: number; height: number }, cssWidth: number) {
+function sampleColors(canvas: HTMLCanvasElement | null, box: { x: number; y: number; width: number; height: number }, cssWidth: number): SampledColors | null {
   if (!canvas || canvas.width === 0) return null;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
@@ -66,19 +98,100 @@ function sampleColors(canvas: HTMLCanvasElement | null, box: { x: number; y: num
   const oy1 = Math.min(canvas.height, y1 + ring);
   if (ox1 - ox0 < 2 || oy1 - oy0 < 2) return null;
   const data = ctx.getImageData(ox0, oy0, ox1 - ox0, oy1 - oy0).data;
-  const outer: number[] = [];
-  const inner: number[] = [];
-  const width = ox1 - ox0;
-  for (let y = oy0; y < oy1; y++) {
-    for (let x = ox0; x < ox1; x++) {
-      const i = ((y - oy0) * width + (x - ox0)) * 4;
-      const pixel = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
-      if (x >= x0 && x < x1 && y >= y0 && y < y1) inner.push(...pixel);
-      else outer.push(...pixel);
-    }
+  return colorsFromPixels(data, ox1 - ox0, oy1 - oy0, (x, y) => x + ox0 >= x0 && x + ox0 < x1 && y + oy0 >= y0 && y + oy0 < y1);
+}
+
+/** 화면에 그려지지 않은 쪽: 레드액션 이후 래스터(문서 방향 0°)를 문구 주변만 그려 색을 추정한다 */
+async function sampleColorsOffscreen(tab: DocTab, page: PageRef, rect: PdfRect): Promise<SampledColors | null> {
+  if (page.content.kind !== 'pdf') return null;
+  try {
+    const doc = documentRegistry.getDocument(page.content.sourceId);
+    if (!doc) return null;
+    const ring = Math.max(1.5, rect.height * 0.15);
+    const region = inflate(rect, ring);
+    const fills = ocrFillsFor(Object.values(tab.model.annotations).filter((a) => a.pageId === page.id));
+    const raster = await rasterizeForOcr(await doc.getPage(page.content.pageIndex + 1), { fills, dpi: 144, rotation: 0, region }, browserCanvas);
+    const { width, height, data } = raster.image;
+    const full = raster.toPdfRect([0, 0, width, height]);
+    const px = full.width / width;
+    const py = full.height / height;
+    return colorsFromPixels(new Uint8ClampedArray(data), width, height, (x, y) => {
+      const cx = full.x + (x + 0.5) * px;
+      const cy = full.y + full.height - (y + 0.5) * py;
+      return cx >= rect.x && cx <= rect.x + rect.width && cy >= rect.y && cy <= rect.y + rect.height;
+    });
+  } catch {
+    return null;
   }
-  const background = medianColor(outer);
-  return { background, text: estimateTextColor(inner, background) };
+}
+
+/** 문구 색 추정: 화면 캔버스 → 없으면 따로 그린 래스터 */
+async function estimateColors(tab: DocTab, page: PageRef, rect: PdfRect): Promise<SampledColors | null> {
+  const geom = pageGeometryFrom(tab.geometry, page);
+  const vt = createViewTransform(geom, { zoom: tab.view.zoom, rotation: sumRotation(geom.intrinsicRotation, page.rotation, tab.view.viewRotation) });
+  const onScreen = sampleColors(getViewer(tab.id)?.pageCanvas(page.id) ?? null, pdfRectToViewport(vt, rect), vt.width);
+  return onScreen ?? (await sampleColorsOffscreen(tab, page, rect));
+}
+
+export interface SmartEditTarget {
+  readonly tab: DocTab;
+  readonly page: PageRef;
+  /** 같은 줄의 원문 run (기준선·글자 크기·글꼴). 없으면 span으로 어림 */
+  readonly run: TextRun | null;
+  /** 바꿀 글자의 가로 범위. null = run 전체 (기울어진 글자도 가능) */
+  readonly span: PdfRect | null;
+  /** 덮을 원문 */
+  readonly text: string;
+  readonly newText: string;
+  /** 덮개 여백 (pt) */
+  readonly maskPadding: number;
+}
+
+/**
+ * 본문 수정 초안 한 개 (클릭 편집·선택 서식·AI edit_text 공용).
+ *  - 위치: span이 있으면 가로는 span, 세로는 run의 글꼴 위아래 범위 / 없으면 run 그대로(기울기 포함)
+ *  - 글자 크기·굵기·기울임: run과 첫 글자 항목의 글꼴에서
+ *  - 색: Auto-Mask (덮개 = 바깥 링 중앙값, 글자 = 안쪽에서 배경과 가장 다른 색)
+ *  - fit: 원문 폭 — 글을 바꾸지 않았을 때만 폭을 맞춘다 (pure.ts fitScale)
+ */
+export async function buildSmartEditDraft(target: SmartEditTarget): Promise<SmartTextEditAnnotation> {
+  const { tab, page, run, span } = target;
+  if (page.content.kind !== 'pdf') throw new Error('원본 PDF 페이지가 아니라 본문을 수정할 수 없습니다.');
+  if (!run && !span) throw new Error('수정할 글자 위치가 없습니다.');
+  const { sourceId, pageIndex } = page.content;
+  const base = span ?? run!.rect;
+  const rect = span ? (run ? pdfRect(span.x, run.rect.y, span.width, run.rect.height) : span) : run!.rect;
+  const fontSize = Math.round((run?.fontSize ?? base.height * 0.85) * 10) / 10;
+  const baseline = span ? pdfPoint(span.x, run ? run.baseline.y : span.y + span.height * 0.22) : run!.baseline;
+  const firstItem = run ? (await documentRegistry.textIndex(sourceId, pageIndex)).items[run.itemIndices[0] ?? -1] : undefined;
+  const [colors, traits] = await Promise.all([estimateColors(tab, page, rect), fontTraits(sourceId, pageIndex, firstItem?.fontName)]);
+  return {
+    id: newId.annotation(),
+    type: 'smartTextEdit',
+    pageId: page.id,
+    zIndex: 0,
+    opacity: 1,
+    createdAt: 0,
+    updatedAt: 0,
+    originalRect: inflate(rect, 0.5),
+    originalText: target.text,
+    baseline,
+    textAngle: span ? 0 : (run?.angle ?? 0),
+    newText: target.newText,
+    style: {
+      fontKey: 'noto-sans-kr',
+      fontSize,
+      bold: traits.bold,
+      italic: traits.italic,
+      color: colors ? rgbToHex(colors.text) : '#000000',
+      align: 'left',
+      lineHeight: 1.2,
+    },
+    maskColor: colors ? rgbToHex(colors.background) : '#ffffff',
+    maskPadding: target.maskPadding,
+    fit: { width: base.width, fontSize },
+    removeOriginal: false,
+  };
 }
 
 export async function beginSmartEdit(tabId: TabId, pageId: PageId, point: PdfPoint): Promise<void> {
@@ -106,40 +219,7 @@ export async function beginSmartEdit(tabId: TabId, pageId: PageId, point: PdfPoi
   }
 
   // 색 추정: 화면 캔버스(원본 픽셀, 테마 필터 미적용)
-  const geom = pageGeometryFrom(tab.geometry, page);
-  const vt = createViewTransform(geom, { zoom: tab.view.zoom, rotation: sumRotation(geom.intrinsicRotation, page.rotation, tab.view.viewRotation) });
-  const colors = sampleColors(getViewer(tabId)?.pageCanvas(pageId) ?? null, pdfRectToViewport(vt, run.rect), vt.width);
-  const firstItem = (await documentRegistry.textIndex(sourceId, pageIndex)).items[run.itemIndices[0] ?? -1];
-  const traits = await fontTraits(sourceId, pageIndex, firstItem?.fontName);
-  const fontSize = Math.round(run.fontSize * 10) / 10;
-
-  const draft: SmartTextEditAnnotation = {
-    id: newId.annotation(),
-    type: 'smartTextEdit',
-    pageId,
-    zIndex: 0,
-    opacity: 1,
-    createdAt: 0,
-    updatedAt: 0,
-    originalRect: inflate(run.rect, 0.5),
-    originalText: run.text,
-    baseline: run.baseline,
-    textAngle: run.angle,
-    newText: run.text,
-    style: {
-      fontKey: 'noto-sans-kr',
-      fontSize,
-      bold: traits.bold,
-      italic: traits.italic,
-      color: colors ? rgbToHex(colors.text) : '#000000',
-      align: 'left',
-      lineHeight: 1.2,
-    },
-    maskColor: colors ? rgbToHex(colors.background) : '#ffffff',
-    maskPadding: 1,
-    fit: { width: run.rect.width, fontSize },
-    removeOriginal: false,
-  };
+  const draft = await buildSmartEditDraft({ tab, page, run, span: null, text: run.text, newText: run.text, maskPadding: 1 });
   beginEditing({ kind: 'smartTextEdit', tabId, draft, isNew: true });
 }
 
@@ -150,7 +230,7 @@ export type SelectionTextStyle = { readonly kind: 'bold' } | { readonly kind: 'i
 const STYLE_LABEL: Record<SelectionTextStyle['kind'], string> = { bold: '굵게', italic: '기울임', color: '글자색' };
 
 /** 선택 줄과 가장 많이 겹치는 같은 줄의 원문 run (기준선·글자 크기·글꼴 추정용) */
-function runForLine(runs: readonly TextRun[], rect: PdfRect): TextRun | null {
+export function runForLine(runs: readonly TextRun[], rect: PdfRect): TextRun | null {
   let best: TextRun | null = null;
   let bestArea = 0;
   for (const run of runs) {
@@ -210,7 +290,6 @@ export async function applySelectionTextStyle(tabId: TabId, change: SelectionTex
     return 0;
   }
   window.getSelection()?.removeAllRanges();
-  const canvasOf = (pageId: PageId) => getViewer(tabId)?.pageCanvas(pageId) ?? null;
 
   const drafts: SmartTextEditAnnotation[] = [];
   const existing = new Map<AnnotationId, SmartTextEditAnnotation>();
@@ -233,45 +312,9 @@ export async function applySelectionTextStyle(tabId: TabId, change: SelectionTex
       skipped++;
       continue;
     }
-    const fontSize = Math.round((run?.fontSize ?? line.rect.height * 0.85) * 10) / 10;
-    // 가로는 선택 범위, 세로는 원문 글꼴의 위아래 범위(run). 텍스트 레이어 span은 글자보다 키가 커서 윗줄·아랫줄을 가릴 수 있다
-    const rect = run ? pdfRect(line.rect.x, run.rect.y, line.rect.width, run.rect.height) : line.rect;
-    const baselineY = run ? run.baseline.y : line.rect.y + line.rect.height * 0.22;
-
-    const geom = pageGeometryFrom(tab.geometry, page);
-    const vt = createViewTransform(geom, { zoom: tab.view.zoom, rotation: sumRotation(geom.intrinsicRotation, page.rotation, tab.view.viewRotation) });
-    const colors = sampleColors(canvasOf(line.pageId), pdfRectToViewport(vt, rect), vt.width);
-    const firstItem = run ? (await documentRegistry.textIndex(sourceId, pageIndex)).items[run.itemIndices[0] ?? -1] : undefined;
-    const traits = await fontTraits(sourceId, pageIndex, firstItem?.fontName);
-
-    drafts.push({
-      id: newId.annotation(),
-      type: 'smartTextEdit',
-      pageId: line.pageId,
-      zIndex: 0,
-      opacity: 1,
-      createdAt: 0,
-      updatedAt: 0,
-      originalRect: inflate(rect, 0.5),
-      originalText: line.text,
-      baseline: pdfPoint(line.rect.x, baselineY),
-      textAngle: 0,
-      newText: line.text,
-      style: {
-        fontKey: 'noto-sans-kr',
-        fontSize,
-        bold: traits.bold,
-        italic: traits.italic,
-        color: colors ? rgbToHex(colors.text) : '#000000',
-        align: 'left',
-        lineHeight: 1.2,
-      },
-      maskColor: colors ? rgbToHex(colors.background) : '#ffffff',
-      // 선택 경계가 단어 중간일 수 있어 이웃 글자를 덜 가리도록 여백을 작게
-      maskPadding: 0.5,
-      fit: { width: line.rect.width, fontSize },
-      removeOriginal: false,
-    });
+    // 가로는 선택 범위, 세로는 원문 글꼴의 위아래 범위(run). 텍스트 레이어 span은 글자보다 키가 커서 윗줄·아랫줄을 가릴 수 있다.
+    // 선택 경계가 단어 중간일 수 있어 이웃 글자를 덜 가리도록 여백을 작게
+    drafts.push(await buildSmartEditDraft({ tab, page, run, span: line.rect, text: line.text, newText: line.text, maskPadding: 0.5 }));
   }
 
   const targets = [...drafts, ...existing.values()];

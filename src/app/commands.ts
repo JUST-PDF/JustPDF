@@ -22,6 +22,7 @@ import { pageActions, targetPageIds } from '../store/documents/pageActions';
 import { cancelSearch, stepSearch } from '../services/search/searchController';
 import { hasVisionRecognizer, runOcr } from '../services/ocr/runOcr';
 import { currentSelectionRects } from '../services/annotations/markup';
+import { EDIT_MODE_INFO, nextEditMode } from '../services/agents/editModes';
 import { useAiStore } from '../store/ai';
 import type { AiPresetId } from '../store/contracts';
 import { useSettingsStore } from '../store/settings';
@@ -476,6 +477,19 @@ export function runRegionOcr(): void {
 /** API(AI 공급자·키) 설정 대화상자 */
 export function openApiSettings(): void {
   useUiStore.getState().openDialog({ id: 'settings', section: 'ai' });
+}
+
+/** 설정 > 외부 연동 (MCP) — 데스크톱 설치본 전용 (웹은 안내만) */
+export function openMcpSettings(): void {
+  useUiStore.getState().openDialog({ id: 'settings', section: 'mcp' });
+}
+
+/** AI 편집 권한 순환: 읽기 전용 → 확인 후 적용 → 자동 적용 (Ctrl+Shift+.) */
+export function cycleEditMode(): void {
+  const settings = useSettingsStore.getState();
+  const mode = nextEditMode(settings.ai.editMode);
+  settings.updateAi({ editMode: mode });
+  useUiStore.getState().pushToast({ level: mode === 'auto' ? 'warning' : 'info', message: `AI 편집 권한: ${EDIT_MODE_INFO[mode].label} — ${EDIT_MODE_INFO[mode].description}` });
 }
 
 /** 설정 > 단축키 (치트시트 겸 사용자 지정) */

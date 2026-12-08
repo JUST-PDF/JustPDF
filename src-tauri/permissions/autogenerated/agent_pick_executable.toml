@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-pick-executable"
+description = "Enables the agent_pick_executable command without any pre-configured scope."
+commands.allow = ["agent_pick_executable"]
+
+[[permission]]
+identifier = "deny-agent-pick-executable"
+description = "Denies the agent_pick_executable command without any pre-configured scope."
+commands.deny = ["agent_pick_executable"]

@@ -23,8 +23,10 @@ export interface RunInput {
   readonly chat: ChatFn;
   readonly maxOutputTokens: number;
   readonly signal: AbortSignal;
-  /** direct일 때만 붙는 이미지 (영역 질문) */
+  /** direct일 때만 붙는 이미지 (영역 질문). model ''은 공급자 기본 모델 (로컬 CLI) */
   readonly image?: { readonly dataUrl: string; readonly model: string } | null;
+  /** direct일 때만 시스템 프롬프트 뒤에 덧붙이는 글 (편집 도구 설명 — Phase 7) */
+  readonly systemExtra?: string;
   /** 진행 단계 설명 (예: "청크 3/8 요약 중") */
   readonly onProgress: (label: string | null) => void;
   /** 지금까지의 전체 답 (흘려보내는 동안 계속 바뀐다) */
@@ -168,7 +170,8 @@ export async function runPlan(input: RunInput): Promise<RunResult> {
       let text = '';
       onProgress('답변 생성 중');
       const body = chunk && chunk.text.trim() ? documentBlock(chunk.text) : '(이 범위에는 읽을 수 있는 글자가 없습니다. 이미지를 보고 답하세요.)';
-      await call([system, userMessage(preset.direct(question), body, input.image?.dataUrl)], maxOutputTokens, (delta) => {
+      const directSystem: ChatMessage = input.systemExtra ? { role: 'system', content: `${SYSTEM_PROMPT}\n${input.systemExtra}` } : system;
+      await call([directSystem, userMessage(preset.direct(question), body, input.image?.dataUrl)], maxOutputTokens, (delta) => {
         text += delta;
         onOutput(text);
       }, input.image?.model);

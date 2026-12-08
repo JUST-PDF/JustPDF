@@ -189,7 +189,7 @@ export type RightPanelId = 'ocr' | 'ai';
 
 export type DialogState =
   | { id: 'openUrl' }
-  | { id: 'settings'; section: 'general' | 'ai' | 'ocr' | 'shortcuts' }
+  | { id: 'settings'; section: SettingsSection }
   | { id: 'merge' }
   | { id: 'split' }
   | { id: 'watermark' }
@@ -204,6 +204,9 @@ export type DialogState =
   | { id: 'password'; fileName: string; retry: boolean }
   /** 저장·인쇄·압축 전 검사: 마스킹한 문구가 다른 곳에 남아 있음 → 모두 마스킹하고 하던 작업을 다시 할지 묻는다 */
   | { id: 'leakGuard'; tabId: TabId; then: LeakGuardFollowUp; occurrences: readonly LeakGuardOccurrence[] };
+
+/** 설정 대화상자 탭 ('mcp' = 외부 연동, Phase 7) */
+export type SettingsSection = 'general' | 'ai' | 'ocr' | 'shortcuts' | 'mcp';
 
 /** Leak Guard에 걸린 작업 (모두 마스킹한 뒤 이어서 할 일) */
 export type LeakGuardFollowUp =
@@ -254,7 +257,10 @@ export interface Toast {
   level: 'info' | 'success' | 'warning' | 'error';
   message: string;
   error?: AppError;
-  action?: { label: string; command: string };
+  /** 알림 안의 버튼 (예: [방금 편집 되돌리기], [검토]) — 누르면 run 후 알림을 닫는다 */
+  action?: { label: string; run: () => void };
+  /** 자동으로 닫히기까지 (ms, 기본: 오류 9초·그 밖 4.5초) */
+  durationMs?: number;
 }
 
 /** 오래 걸리는 작업(내보내기·변환)의 진행 표시 */
@@ -317,7 +323,20 @@ export interface UiStore {
 
 /* ════════════════════ 3. Settings (localStorage) ════════════════════ */
 
-export type AiProviderPreset = 'gemini' | 'openai' | 'mistral' | 'upstage' | 'custom';
+export type AiProviderPreset = 'gemini' | 'openai' | 'mistral' | 'upstage' | 'custom' | AiCliPreset;
+
+/** 로컬 CLI 에이전트 (데스크톱 전용, Phase 7) — 인자는 Rust가 프리셋별로 정한다 */
+export type AiCliPreset = 'claude-cli' | 'codex-cli' | 'gemini-cli' | 'custom-cli';
+
+export interface AiCliConfig {
+  /** 실행 파일 경로 (자동 찾기 또는 대화상자로 고른 것만 실행된다 — Rust 허용 목록) */
+  path: string | null;
+  /** Custom 프리셋의 인자 (한 줄에 하나, 셸 없이 그대로 전달. {image} = 스냅샷 PNG 경로) */
+  args: string[];
+}
+
+/** AI 편집 권한: 읽기 전용 / 확인 후 적용(기본) / 자동 적용 — 사이드 채팅·MCP 공용 */
+export type AiEditMode = 'read-only' | 'ask' | 'auto';
 
 export interface AiProviderConfig {
   id: string;
@@ -332,6 +351,8 @@ export interface AiProviderConfig {
   /** 토큰 예산 계산용 컨텍스트 창 크기 */
   contextWindowTokens: number;
   transport: 'direct' | 'proxy';
+  /** CLI 프리셋일 때만 */
+  cli?: AiCliConfig;
 }
 
 export type VisionOcrEngine = 'chat-vision' | 'mistral-ocr' | 'upstage-document-parse';
@@ -344,6 +365,8 @@ export interface SettingsStore {
     maxOutputTokens: number;
     /** true면 API 키를 sessionStorage에만 보관 (탭 닫으면 삭제) */
     keepKeysInSessionOnly: boolean;
+    /** AI 편집 권한 (AI 패널 위쪽·설정 > 외부 연동에서 함께 바꾼다) */
+    editMode: AiEditMode;
   };
   ocr: {
     defaultMode: 'local' | 'vision';
@@ -365,8 +388,8 @@ export interface SettingsStore {
   setActiveProvider(id: string): void;
   pushRecentUrl(url: string): void;
   update(patch: Partial<Pick<SettingsStore, 'ocr' | 'export' | 'autosaveIntervalSec'>>): void;
-  /** AI 공통 설정 (온도·최대 출력·키 보관 방식) */
-  updateAi(patch: Partial<Pick<SettingsStore['ai'], 'temperature' | 'maxOutputTokens' | 'keepKeysInSessionOnly'>>): void;
+  /** AI 공통 설정 (온도·최대 출력·키 보관 방식·편집 권한) */
+  updateAi(patch: Partial<Pick<SettingsStore['ai'], 'temperature' | 'maxOutputTokens' | 'keepKeysInSessionOnly' | 'editMode'>>): void;
   /** 단축키 변경분 통째로 교체 (applyAssignment·resetOverride 결과, {} = 전체 기본값) */
   setShortcuts(overrides: ShortcutOverrides): void;
 }
@@ -492,6 +515,8 @@ export interface AiMessage {
   /** 다시 실행용 */
   input: AiRequestInput | null;
   createdAt: number;
+  /** 답의 편집 액션 블록으로 만든 편집 제안 (Phase 7, store/agentEdits) */
+  proposalIds: string[];
 }
 
 /** 선택한 글·스냅샷 영역에서 "AI 질문"을 눌렀을 때 패널에 채울 범위 */

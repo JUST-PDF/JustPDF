@@ -32,14 +32,23 @@
  * 16. v0.6.2 단축키 사용자 지정: 한글 입력 상태(key 'ㅔ'·'Process')도 물리 키로 동작, Ctrl+/로 설정 > 단축키,
  *     녹화(조합 키만은 확정 안 함, 변경 가능 키 충돌 → 덮어쓰기 확인, 고정 키 차단, Esc는 녹화만 취소),
  *     G를 펜에 지정 → G 동작·P 해제·툴팁 즉시 갱신·바꾼 항목만 저장, 전체 기본값 복원, F5를 해제해도 새로고침 없음
+ * 17. v0.7 로컬 CLI 에이전트 — 모의 CLI(src-tauri/examples/mock_agent_cli.rs)를 임시 bin 폴더에 claude.exe로 복사해 PATH 맨 앞에 둔다
+ *     (실제 유료 구독·외부 앱 없음). 자동 찾기·버전, 허용 목록 밖 실행 파일 거절, 스트리밍·한글 UTF-8, 빈 임시 작업 폴더·콘솔 창 없음·Job 개체,
+ *     보낸 문맥의 마스킹(가린 낱말 없음·다른 쪽의 같은 문구는 ***), [중지] → 프로세스 종료, 64KB 초과 stdin,
+ *     답의 편집 블록 → 확인 후 적용 모드의 제안 카드 → [적용] → Ctrl+Z 한 번에 되돌림
+ * 18. v0.7 내장 MCP 서버 — 이 스크립트가 외부 MCP 클라이언트(HTTP)로 실제 설치본에 접속
+ *     기본 꺼짐, 127.0.0.1에만 바인딩(LAN 주소 접속 불가), 401(토큰 없음·틀림), 403(Host·Origin), CORS 헤더 없음,
+ *     initialize·tools/list(15개, 저장·영구 마스킹 도구 없음), 읽기 도구 누출 0(텍스트·검색·이미지 픽셀), 탭 밖·경로 접근 거절, 응답에 파일 경로 없음,
+ *     읽기 전용 거절 / 확인 후 적용 → 카드 [적용] → 상태 applied / 자동 적용 → Ctrl+Z, mark_redaction은 표시만, 디스크 원본 불변, 토큰 비노출
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -396,6 +405,100 @@ async function clickDialogButton(work, pid, title, button) {
   return { clicked: code === 0, found: code === 0 || code === 3, buttons: out.trim() ? out.trim().split('|') : [] };
 }
 
+/* ── Phase 7: 모의 CLI · MCP HTTP 클라이언트 ─────────────────────── */
+
+/** cargo test(디버그)나 cargo build --release --examples가 만든 모의 CLI */
+const MOCK_CLI_CANDIDATES = ['release', 'debug'].map((p) => join(root, 'src-tauri', 'target', p, 'examples', 'mock_agent_cli.exe'));
+
+/** Host·Origin을 마음대로 넣을 수 있는 원시 HTTP 요청 (fetch는 Host를 못 바꾼다) */
+function httpRaw(port, { host = '127.0.0.1', method = 'POST', path = '/mcp', headers = {}, body = null, timeoutMs = 70_000 } = {}) {
+  return new Promise((done) => {
+    const req = httpRequest({ host, port, method, path, headers, timeout: timeoutMs }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => done({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { code: 'TIMEOUT' })));
+    req.on('error', (e) => done({ status: 0, error: e.code ?? e.message, headers: {}, body: '' }));
+    if (body !== null) req.write(body);
+    req.end();
+  });
+}
+
+/** 8비트 RGB/RGBA PNG 해독 (비월 없음) — 마스킹 영역 픽셀 확인용 */
+function decodePng(buffer) {
+  if (!buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) throw new Error('PNG 아님');
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 0;
+  const idat = [];
+  while (offset < buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const data = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      if (data[8] !== 8 || data[12] !== 0) throw new Error('8비트 비월 없음 PNG만');
+      colorType = data[9];
+    } else if (type === 'IDAT') idat.push(data);
+    else if (type === 'IEND') break;
+    offset += 12 + length;
+  }
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 0;
+  if (!channels) throw new Error(`색 형식 ${colorType}`);
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  const pixels = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? pixels[y * stride + x - channels] : 0;
+      const b = y > 0 ? pixels[(y - 1) * stride + x] : 0;
+      const c = x >= channels && y > 0 ? pixels[(y - 1) * stride + x - channels] : 0;
+      let value = line[x];
+      if (filter === 1) value += a;
+      else if (filter === 2) value += b;
+      else if (filter === 3) value += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        value += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      pixels[y * stride + x] = value & 0xff;
+    }
+  }
+  return { width, height, channels, pixel: (x, y) => [...pixels.subarray(y * stride + x * channels, y * stride + x * channels + 3)] };
+}
+
+/** 그 경로의 실행 파일로 떠 있는 프로세스 수 (진짜 claude.exe가 따로 떠 있어도 섞이지 않게 경로로 거른다) */
+function processCountByPath(exePath) {
+  const command = `@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exePath.replace(/'/g, "''")}' }).Count`;
+  const out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', windowsHide: true });
+  return Number.parseInt(out.stdout.trim(), 10);
+}
+
+/** 그 포트를 듣고 있는 로컬 주소들 */
+function listenAddresses(port) {
+  const command = `@(Get-NetTCPConnection -State Listen -LocalPort ${Number(port)} -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalAddress }) -join ','`;
+  const out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', windowsHide: true });
+  return out.stdout.trim().split(',').filter(Boolean);
+}
+
+function findFiles(dir, name) {
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...findFiles(full, name));
+    else if (entry.name === name) found.push(full);
+  }
+  return found;
+}
+
 /* ── 본 검증 ──────────────────────────────────────────────────────── */
 
 async function main() {
@@ -422,10 +525,23 @@ async function main() {
   copyFileSync(join(fixtures, 'form-ko.pdf'), formPath);
   const truth = JSON.parse(readFileSync(join(fixtures, 'scan-ko-en.truth.json'), 'utf8'));
 
+  const mockSource = MOCK_CLI_CANDIDATES.find((p) => existsSync(p));
+  if (!mockSource) {
+    console.error('모의 CLI가 없습니다: cd src-tauri && cargo build --release --examples (또는 cargo test)');
+    process.exit(2);
+  }
+  const binDir = join(work, 'bin');
+  mkdirSync(binDir);
+  const mockClaude = join(binDir, 'claude.exe');
+  copyFileSync(mockSource, mockClaude);
+
   const { server, state, port: httpPort } = await startServer(readFileSync(join(fixtures, 'form-ko.pdf')));
   const base = `http://127.0.0.1:${httpPort}`;
   const cdpPort = await freePort();
-  const env = { PDFSTUDIO_E2E: '1', PDFSTUDIO_E2E_CDP_PORT: String(cdpPort), PDFSTUDIO_DATA_DIR: dataDir };
+  // PATH 맨 앞에 모의 CLI 폴더 (Windows 환경 변수 이름은 대소문자를 가리지 않으므로 기존 키 이름을 그대로 쓴다)
+  const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const env = { PDFSTUDIO_E2E: '1', PDFSTUDIO_E2E_CDP_PORT: String(cdpPort), PDFSTUDIO_DATA_DIR: dataDir, [pathKey]: `${binDir};${process.env[pathKey] ?? ''}` };
+  let mcpToken = null;
   console.log(`실행 파일: ${EXE}\n작업 폴더: ${work}\n테스트 서버: ${base}\n`);
 
   const processOutput = [];
@@ -893,6 +1009,338 @@ async function main() {
       `새로고침 없음 ${noReload}, 발표 ${f5Unbound.phase}`,
     );
 
+    /* 17. v0.7 로컬 CLI 에이전트 — PATH 맨 앞의 모의 CLI(claude.exe)를 앱이 실제 경로 그대로 실행 */
+    const diskBeforeAgents = { scan: readFileSync(scanPath), form: readFileSync(formPath) };
+    const formId = formTab?.id;
+    const tabJson = (id) => JSON.stringify(id);
+    const detected = await E('cliDetect()', 30_000);
+    const mockFound = typeof detected?.path === 'string' && detected.path.toLowerCase() === mockClaude.toLowerCase();
+    check(
+      'CLI 자동 찾기: PATH 맨 앞의 claude.exe(모의 CLI) + --version (빈 임시 폴더·콘솔 창 없이)',
+      mockFound && detected.source === 'detected' && /Mock Agent/.test(detected.version ?? ''),
+      `${detected?.path ?? '찾지 못함'} · ${detected?.version ?? '버전 없음'}`,
+    );
+    const cmdExe = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe');
+    const notGranted = await E(`cliRejects(${JSON.stringify(cmdExe)})`, 15_000);
+    check('허용 목록 밖 실행 파일(cmd.exe)은 Rust가 프로세스를 띄우기 전에 거절', notGranted.rejected && notGranted.kind === 'not_granted', notGranted.message ?? '실행됨');
+
+    const redaction = await E(`addOcrWordRedaction(${tabJson(scanTab.id)}, 1, '4127')`);
+    check('마스킹 영역 표시: 스캔 2쪽 OCR 낱말 "4127" (확정 전 표시만)', redaction.ok, redaction.ok ? `${redaction.text} @ (${redaction.rect.x.toFixed(0)}, ${redaction.rect.y.toFixed(0)})` : `OCR 낱말: ${redaction.words.join(' ')}`);
+
+    if (!mockFound) {
+      check('CLI 대화 검증', false, '모의 CLI가 아닌 실행 파일이 잡혀 실제 CLI를 부르지 않도록 건너뜀');
+    } else {
+      const cli = await E(`cliUse(${JSON.stringify(detected.path)})`);
+      await E(`setEditMode('ask')`);
+      const mockReport = (text) => Object.fromEntries([...text.matchAll(/\[mock\] (\w+)=([^\n]*)/g)].map((m) => [m[1], m[2].trim()]));
+
+      const echo = await E(`aiAsk(${tabJson(scanTab.id)}, '이 문서의 담당 부서와 연락처를 알려 줘.')`, 90_000);
+      const echoMock = mockReport(echo.content);
+      check(
+        'CLI 대화: 답이 조금씩 흘러 들어옴(스트리밍) · UTF-8 조각 경계에서도 한글 깨짐 없음',
+        cli.ready && echo.status === 'done' && echo.streamedLengths >= 3 && /정보보호팀|문서 관리/.test(echo.content) && !echo.content.includes('\uFFFD'),
+        `${echo.ms}ms, 중간 갱신 ${echo.streamedLengths}회${echo.error ? `, 오류 ${echo.error}` : ''}`,
+      );
+      check(
+        'CLI 실행 환경: 빈 임시 작업 폴더(문서 폴더 아님) · 콘솔 창 없음 · Job 개체 안 · Claude stream-json',
+        echoMock.cwd_entries === '0' && echoMock.console_window === 'none' && echoMock.in_job === 'true' && echoMock.format === 'claude' &&
+          !!echoMock.cwd && !echoMock.cwd.toLowerCase().startsWith(docsDir.toLowerCase()),
+        `작업 폴더 항목 ${echoMock.cwd_entries}, 콘솔 ${echoMock.console_window}, Job ${echoMock.in_job}, 형식 ${echoMock.format}`,
+      );
+      check(
+        'CLI로 보낸 문맥 마스킹: 가린 낱말(4127)은 없고 다른 쪽에 남은 같은 문구는 ***',
+        !echo.content.includes('4127') && echo.content.includes('***'),
+        echo.notes.join(' / ') || '안내 없음',
+      );
+      check(
+        '확인 후 적용 모드: 편집 도구 지시문이 들어감 (예시 블록은 실행되지 않음, 제안 0개)',
+        echo.content.includes('문서 편집 도구') && echo.content.includes('사용자가 확인한 뒤에 적용') && echo.proposalIds.length === 0,
+        `제안 ${echo.proposalIds.length}개`,
+      );
+
+      // [중지] → CLI 프로세스(트리) 종료
+      const abortRun = E(`aiAsk(${tabJson(scanTab.id)}, '같은 질문: 담당 부서는?')`, 90_000);
+      let runningCount = 0;
+      for (let i = 0; i < 8 && runningCount === 0; i++) runningCount = processCountByPath(mockClaude);
+      await E(`aiAbort(${tabJson(scanTab.id)})`);
+      const aborted = await abortRun;
+      let afterAbort = -1;
+      for (let i = 0; i < 10 && afterAbort !== 0; i++) {
+        await sleep(300);
+        afterAbort = processCountByPath(mockClaude);
+      }
+      check('[중지] → 답은 aborted, CLI 프로세스가 바로 끝남', runningCount >= 1 && aborted.status === 'aborted' && afterAbort === 0, `실행 중 ${runningCount}개 → 중지 후 ${afterAbort}개, 상태 ${aborted.status}`);
+
+      // 64KB 넘는 stdin (파이프 교착 없음)
+      const marker = '끝-표시-7F3A';
+      const bigQuestion = `${'가나다라마바사아자차카타파하 '.repeat(1700)}${marker}`;
+      const big = await E(`aiAsk(${tabJson(scanTab.id)}, ${JSON.stringify(bigQuestion)}, 120000)`, 130_000);
+      const bigMock = mockReport(big.content);
+      check(
+        '64KB 넘는 stdin도 끝까지 전달 (교착 없음)',
+        big.status === 'done' && Number(bigMock.prompt_bytes) >= Buffer.byteLength(bigQuestion) && Number(bigMock.prompt_bytes) > 65_536,
+        `${bigMock.prompt_bytes} bytes, 끝부분에 표시 ${String(bigMock.prompt_tail ?? '').includes(marker)}, 확인 카드 ${big.confirmed ? '거침' : '없음'}, ${big.ms}ms${big.error ? `, 오류 ${big.error}` : ''}`,
+      );
+
+      // 답의 편집 블록 → 확인 후 적용: 제안 카드 → [적용] → Ctrl+Z
+      const actions = [
+        { tool: 'add_sticky_note', page: 1, content: 'CLI 에이전트 메모' },
+        { tool: 'add_highlight', page: 1, markup: 'highlight', textOrRects: '서비스 신청서' },
+      ];
+      const before17 = await E(`agentState(${tabJson(formId)})`);
+      const ask = await E(`aiAsk(${tabJson(formId)}, ${JSON.stringify(`아래 편집을 해 줘.\nMOCK:ACTIONS ${JSON.stringify(actions)}`)})`, 90_000);
+      const cliProposal = ask.proposalIds[0];
+      await sleep(300);
+      const pending17 = await E(`agentState(${tabJson(formId)})`);
+      check(
+        'CLI 답의 편집 블록 → 확인 후 적용 모드: 제안 카드만 뜨고 문서는 그대로',
+        ask.status === 'done' && ask.proposalIds.length === 1 && pending17.proposals.find((p) => p.id === cliProposal)?.status === 'pending' &&
+          pending17.cards.some((c) => c.id === cliProposal && c.status === 'pending') && pending17.annotations.length === before17.annotations.length,
+        `제안 ${ask.proposalIds.length}개, 주석 ${before17.annotations.length} → ${pending17.annotations.length}${ask.error ? `, 오류 ${ask.error}` : ''}${ask.notes.length ? `; ${ask.notes.join(' / ')}` : ''}`,
+      );
+      if (cliProposal) {
+        const accepted = await E(`clickProposal(${JSON.stringify(cliProposal)}, '적용')`, 20_000);
+        const applied17 = await E(`agentState(${tabJson(formId)})`);
+        const aiNote = applied17.annotations.find((a) => a.type === 'note' && a.content === 'CLI 에이전트 메모');
+        check(
+          '카드 [적용] → 메모(origin ai)·형광펜이 메모리 문서에 반영 (저장 안 함)',
+          accepted.status === 'applied' && aiNote?.origin === 'ai' && applied17.annotations.length === before17.annotations.length + 2 && applied17.dirty === true,
+          `주석 ${applied17.annotations.map((a) => a.type).join(', ')}`,
+        );
+        await E('focusViewport()');
+        await press(cdp, KEYS.z, { modifiers: MOD.ctrl });
+        await sleep(400);
+        const undone17 = await E(`agentState(${tabJson(formId)})`);
+        check('Ctrl+Z 한 번 → AI 편집 묶음이 통째로 되돌아감', undone17.annotations.length === before17.annotations.length, `주석 ${applied17.annotations.length} → ${undone17.annotations.length}`);
+      }
+    }
+
+    /* 18. v0.7 내장 MCP 서버 — 이 스크립트가 외부 MCP 클라이언트(HTTP)로 실제 설치본에 접속 */
+    const mcpPort = await freePort();
+    const mcpOn = await E(`mcpStart(${mcpPort})`, 20_000);
+    mcpToken = mcpOn.token;
+    check(
+      'MCP 서버: 기본값 꺼짐 → 켜면 http://127.0.0.1:포트/mcp · 토큰 43자(256비트 base64url)',
+      mcpOn.before.enabled === false && mcpOn.before.running === false && mcpOn.after.enabled === true && mcpOn.after.running === true &&
+        mcpOn.after.url === `http://127.0.0.1:${mcpPort}/mcp` && /^[A-Za-z0-9_-]{43}$/.test(mcpToken ?? ''),
+      `${mcpOn.after.url}${mcpOn.after.error ? `, 오류 ${mcpOn.after.error}` : ''}`,
+    );
+    const listening = listenAddresses(mcpPort);
+    const lanIps = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+    const lanTries = await Promise.all(lanIps.map((ip) => httpRaw(mcpPort, { host: ip, headers: { 'Content-Type': 'application/json' }, body: '{}', timeoutMs: 3000 })));
+    check(
+      '127.0.0.1에만 바인딩 (0.0.0.0 아님) · LAN 주소로는 연결 불가',
+      listening.length > 0 && listening.every((a) => a === '127.0.0.1') && lanTries.every((r) => r.status === 0),
+      `듣는 주소 ${listening.join(',') || '없음'}; ${lanIps.length ? lanIps.map((ip, i) => `${ip} → ${lanTries[i].error ?? lanTries[i].status}`).join(', ') : 'LAN 주소 없음'}`,
+    );
+
+    const mcpBodies = [];
+    let rpcId = 0;
+    const jsonHeaders = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+    const authHeaders = () => ({ ...jsonHeaders, Authorization: `Bearer ${mcpToken}`, 'MCP-Protocol-Version': '2025-06-18' });
+    const rpc = async (method, params) => {
+      const res = await httpRaw(mcpPort, { headers: authHeaders(), body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }) });
+      mcpBodies.push(res.body);
+      let json = null;
+      try {
+        json = JSON.parse(res.body);
+      } catch {
+        json = null;
+      }
+      return { ...res, json };
+    };
+    const callTool = async (name, args) => {
+      const res = await rpc('tools/call', { name, arguments: args });
+      return res.json?.result ?? { isError: true, content: [{ type: 'text', text: `HTTP ${res.status} ${JSON.stringify(res.json?.error ?? res.body.slice(0, 200))}` }] };
+    };
+    const textOf = (result) => (result.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+    const initParams = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pdfstudio-e2e-client', version: '1.0' } };
+    const initBody = JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: initParams });
+
+    const noToken = await httpRaw(mcpPort, { headers: jsonHeaders, body: initBody });
+    const wrongToken = await httpRaw(mcpPort, { headers: { ...jsonHeaders, Authorization: `Bearer ${'A'.repeat(43)}` }, body: initBody });
+    check(
+      '토큰 없음·틀린 토큰 → 401 + WWW-Authenticate: Bearer',
+      noToken.status === 401 && wrongToken.status === 401 && /^Bearer/.test(String(noToken.headers['www-authenticate'] ?? '')),
+      `${noToken.status} / ${wrongToken.status}`,
+    );
+    const badHost = await httpRaw(mcpPort, { headers: { ...authHeaders(), Host: `evil.example:${mcpPort}` }, body: initBody });
+    const rebinding = await httpRaw(mcpPort, { headers: { ...authHeaders(), Host: `localhost.evil.example:${mcpPort}` }, body: initBody });
+    const badOrigin = await httpRaw(mcpPort, { headers: { ...authHeaders(), Origin: 'https://evil.example' }, body: initBody });
+    const nullOrigin = await httpRaw(mcpPort, { headers: { ...authHeaders(), Origin: 'null' }, body: initBody });
+    const goodOrigin = await httpRaw(mcpPort, { headers: { ...authHeaders(), Host: `localhost:${mcpPort}`, Origin: `http://localhost:${mcpPort}` }, body: initBody });
+    const corsHeaders = [badOrigin, goodOrigin, noToken].flatMap((r) => Object.keys(r.headers).filter((h) => h.startsWith('access-control-')));
+    check(
+      'Host가 127.0.0.1/localhost가 아니거나 외부 Origin이면 토큰이 맞아도 403 · CORS 헤더 없음',
+      badHost.status === 403 && rebinding.status === 403 && badOrigin.status === 403 && nullOrigin.status === 403 && goodOrigin.status === 200 && corsHeaders.length === 0,
+      `Host ${badHost.status} · 재바인딩 ${rebinding.status} · Origin ${badOrigin.status} · null ${nullOrigin.status} · 허용 ${goodOrigin.status}${corsHeaders.length ? `, CORS ${corsHeaders.join(',')}` : ''}`,
+    );
+
+    const init = await rpc('initialize', initParams);
+    const initialized = await httpRaw(mcpPort, { headers: authHeaders(), body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
+    const listed = await rpc('tools/list', {});
+    const toolNames = (listed.json?.result?.tools ?? []).map((t) => t.name);
+    check(
+      'initialize → tools/list: 도구 15개, 저장·영구 마스킹 확정·파일·셸 도구 없음',
+      init.status === 200 && init.json?.result?.protocolVersion === '2025-06-18' && initialized.status === 202 && toolNames.length === 15 &&
+        !toolNames.some((n) => /save|apply|flatten|file|shell|exec|path/.test(n)),
+      toolNames.join(', '),
+    );
+
+    st = await E('state()');
+    const openIds = st.tabs.map((t) => t.id);
+    const docs = await callTool('list_open_documents', {});
+    const docList = docs.structuredContent?.documents ?? [];
+    check(
+      'list_open_documents: 지금 열린 탭만 · 경로 없음',
+      docList.length === openIds.length && docList.every((d) => openIds.includes(d.tabId) && !('path' in d) && !('saveTarget' in d)) && !/[A-Za-z]:\\\\/.test(JSON.stringify(docs)),
+      docList.map((d) => `${d.title}(${d.pageCount}쪽${d.unsavedChanges ? ', 저장 안 함' : ''})`).join(', '),
+    );
+
+    const scanRead = await callTool('read_pages', { tabId: scanTab.id, startPage: 1, endPage: 3 });
+    const scanText = textOf(scanRead);
+    check(
+      'read_pages(OCR 스캔): 가린 낱말 없음 · 다른 쪽에 남은 같은 문구는 *** · 나머지 OCR 글은 그대로',
+      !scanRead.isError && !scanText.includes('4127') && scanText.includes('***') && /정보보호팀|문서 관리/.test(scanText),
+      `${scanText.length}자, maskedSpans ${scanRead.structuredContent?.maskedSpans}`,
+    );
+    const secretSearch = await callTool('search_document', { tabId: scanTab.id, query: '4127' });
+    const secretSearchBody = mcpBodies.length - 1; // 클라이언트가 보낸 검색어를 되돌려 주는 것은 누출이 아니므로 낱말 검사에서 뺀다
+    const absentSearch = await callTool('search_document', { tabId: scanTab.id, query: '9q8z7x' });
+    const withoutQuery = (r) => {
+      const { query: _query, ...rest } = r.structuredContent ?? {};
+      return JSON.stringify(rest);
+    };
+    check(
+      'search_document: 가린 낱말 검색 결과가 없는 글자 검색과 똑같음 (존재 여부도 새지 않음)',
+      !secretSearch.isError && secretSearch.structuredContent?.total === 0 && withoutQuery(secretSearch) === withoutQuery(absentSearch),
+      `total ${secretSearch.structuredContent?.total}`,
+    );
+    const pageImage = await callTool('get_page_image', { tabId: scanTab.id, page: 2 });
+    const imagePart = (pageImage.content ?? []).find((c) => c.type === 'image');
+    let pixelsMasked = false;
+    let pixelDetail = '이미지 없음';
+    if (imagePart && redaction.ok) {
+      try {
+        const png = decodePng(Buffer.from(imagePart.data, 'base64'));
+        const [vx0, , vx1, vy1] = redaction.viewBox;
+        const scale = png.width / (vx1 - vx0);
+        const r = redaction.rect;
+        const center = png.pixel(Math.round((r.x + r.width / 2 - vx0) * scale), Math.round((vy1 - (r.y + r.height / 2)) * scale));
+        const margin = png.pixel(Math.round(12 * scale), Math.round(12 * scale));
+        pixelsMasked = center.every((v) => v < 60) && margin.every((v) => v > 180);
+        pixelDetail = `${png.width}×${png.height}px, 가린 곳 rgb(${center.join(',')}) · 여백 rgb(${margin.join(',')})`;
+      } catch (error) {
+        pixelDetail = `PNG 해독 실패: ${error.message}`;
+      }
+    }
+    check('get_page_image: PNG에서 마스킹 영역이 검게 칠해짐 (픽셀 확인)', imagePart?.mimeType === 'image/png' && pixelsMasked, pixelDetail);
+
+    const foreignTab = await callTool('read_pages', { tabId: 'tab_not_open', startPage: 1, endPage: 1 });
+    const closedTab = await callTool('read_pages', { tabId: urlTab.id, startPage: 1, endPage: 1 });
+    const byPath = await callTool('read_pages', { path: scanPath, startPage: 1, endPage: 1 });
+    const imageByFile = await callTool('get_page_image', { file: formPath, page: 1 });
+    const outside = [foreignTab, closedTab, byPath, imageByFile];
+    check('탭 밖 접근 거절: 없는 탭·닫은 탭 ID, 경로 인자', outside.every((r) => r.isError === true), outside.map((r) => textOf(r).slice(0, 70)).join(' | '));
+
+    // 쓰기 도구 × 권한 모드 (양식 탭)
+    await E(`activateTab(${tabJson(formId)})`);
+    await E('openAiPanel()');
+    await E(`setEditMode('read-only')`);
+    const roEdit = await callTool('edit_text', { tabId: formId, page: 1, targetText: 'Application Form', newText: '신청 양식' });
+    const roState = await E(`agentState(${tabJson(formId)})`);
+    check(
+      '읽기 전용 모드: 쓰기 도구 거절 (제안·변경 없음)',
+      roEdit.isError === true && /읽기 전용/.test(textOf(roEdit)) && !roState.proposals.some((p) => p.source === 'mcp'),
+      textOf(roEdit).slice(0, 90),
+    );
+
+    await E(`setEditMode('ask')`);
+    const askBefore = (await E(`agentState(${tabJson(formId)})`)).annotations.length;
+    const askEdit = await callTool('edit_text', { tabId: formId, page: 1, targetText: 'Application Form', newText: '신청 양식' });
+    const mcpProposal = askEdit.structuredContent?.proposalId;
+    await sleep(400);
+    const askState = await E(`agentState(${tabJson(formId)})`);
+    const statusPending = await callTool('get_proposal_status', { proposalId: mcpProposal ?? 'none' });
+    check(
+      '확인 후 적용 모드: edit_text → pending_approval · AI 패널에 외부 연동 제안 카드 · 문서 그대로',
+      askEdit.structuredContent?.status === 'pending_approval' && askState.cards.some((c) => c.id === mcpProposal && c.status === 'pending') &&
+        askState.annotations.length === askBefore && statusPending.structuredContent?.status === 'pending' && askState.editModeBar === 'ask',
+      `${askEdit.structuredContent?.status ?? textOf(askEdit).slice(0, 90)}, 카드 ${askState.cards.length}개`,
+    );
+    if (mcpProposal) {
+      const clicked = await E(`clickProposal(${JSON.stringify(mcpProposal)}, '적용')`, 20_000);
+      const statusApplied = await callTool('get_proposal_status', { proposalId: mcpProposal });
+      const askApplied = await E(`agentState(${tabJson(formId)})`);
+      check(
+        '카드 [적용] → get_proposal_status = applied · 메모리 문서에 글자 수정 반영',
+        clicked.status === 'applied' && statusApplied.structuredContent?.status === 'applied' && askApplied.annotations.some((a) => a.type === 'smartTextEdit' && a.newText === '신청 양식'),
+        `${clicked.status} / ${statusApplied.structuredContent?.status}`,
+      );
+    }
+
+    await E(`setEditMode('auto')`);
+    const autoNote = await callTool('add_sticky_note', { tabId: formId, page: 2, content: 'MCP 자동 메모' });
+    const autoState = await E(`agentState(${tabJson(formId)})`);
+    const mcpNote = autoState.annotations.find((a) => a.type === 'note' && a.content === 'MCP 자동 메모');
+    check(
+      '자동 적용 모드: add_sticky_note → 바로 applied · 메모 origin ai',
+      autoNote.structuredContent?.status === 'applied' && mcpNote?.origin === 'ai' && mcpNote.page === 2,
+      `${autoNote.structuredContent?.status ?? textOf(autoNote).slice(0, 90)}`,
+    );
+    await E('focusViewport()');
+    await press(cdp, KEYS.z, { modifiers: MOD.ctrl });
+    await sleep(400);
+    const autoUndone = await E(`agentState(${tabJson(formId)})`);
+    check(
+      'Ctrl+Z → MCP 자동 편집만 되돌림 (앞서 적용한 글자 수정은 남음)',
+      !autoUndone.annotations.some((a) => a.content === 'MCP 자동 메모') && autoUndone.annotations.some((a) => a.type === 'smartTextEdit' && a.newText === '신청 양식'),
+      `주석 ${autoState.annotations.length} → ${autoUndone.annotations.length}`,
+    );
+
+    const mark = await callTool('mark_redaction', { tabId: formId, page: 1, targets: [{ text: '접수 번호' }] });
+    const markState = await E(`agentState(${tabJson(formId)})`);
+    const formRead = textOf(await callTool('read_pages', { tabId: formId, startPage: 1, endPage: 2 }));
+    check(
+      'mark_redaction: 마스킹 영역 표시만 (확정 아님) → 바로 읽기 도구에서도 가려짐',
+      mark.structuredContent?.status === 'applied' && markState.annotations.some((a) => a.type === 'redaction') && !formRead.includes('접수 번호') && formRead.includes('요금제'),
+      `${mark.structuredContent?.status ?? textOf(mark).slice(0, 90)}`,
+    );
+    await E(`setEditMode('ask')`);
+
+    const mcpState = await E('mcpStatus()');
+    check(
+      '설정 화면용 상태: 웹뷰 연결됨 · 요청 수 · 마지막 클라이언트 이름',
+      mcpState.attached === true && mcpState.requests > 0 && mcpState.lastClient === 'pdfstudio-e2e-client',
+      `요청 ${mcpState.requests}회, ${mcpState.lastClient}`,
+    );
+    const allBodies = mcpBodies.join('\n');
+    const loweredBodies = allBodies.toLowerCase();
+    const pathNeedles = [work, docsDir, dataDir].flatMap((p) => [p.toLowerCase(), JSON.stringify(p).slice(1, -1).toLowerCase()]);
+    const textBodies = mcpBodies.filter((b, i) => i !== secretSearchBody && !b.includes('"type":"image"')).join('\n');
+    check(
+      'MCP 응답 전체: 파일·폴더 경로 0 · 가린 낱말 0 · 토큰 0',
+      !pathNeedles.some((n) => loweredBodies.includes(n)) && !textBodies.includes('4127') && !allBodies.includes(mcpToken),
+      `응답 ${mcpBodies.length}개, ${allBodies.length}자`,
+    );
+    st = await E('state()');
+    check(
+      'AI·MCP 편집 뒤에도 디스크 원본은 그대로 (저장은 사용자만)',
+      readFileSync(scanPath).equals(diskBeforeAgents.scan) && readFileSync(formPath).equals(diskBeforeAgents.form) && st.tabs.find((t) => t.id === formId)?.dirty === true,
+      `양식 탭 저장 안 함 ${st.tabs.find((t) => t.id === formId)?.dirty}`,
+    );
+    const tokenFiles = findFiles(dataDir, 'mcp.json');
+    const tokenFileText = tokenFiles.map((f) => readFileSync(f, 'utf8')).join('');
+    const webStorage = await cdp.evaluate('JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })');
+    check(
+      '토큰은 앱 데이터(mcp.json)에만 · 웹 저장소(localStorage·sessionStorage)에는 없음',
+      tokenFiles.length === 1 && tokenFileText.includes(mcpToken) && !webStorage.includes(mcpToken),
+      `${tokenFiles.length}개 파일`,
+    );
+    const mcpOff = await E('mcpStop()');
+    const afterOff = await httpRaw(mcpPort, { headers: authHeaders(), body: initBody, timeoutMs: 3000 });
+    check('MCP 끄기 → 포트 닫힘', mcpOff.running === false && afterOff.status === 0, `${afterOff.error ?? afterOff.status}`);
+
     /* 1-b. CSP 위반·외부 요청 */
     const cspLogs = consoleTexts.filter((t) => /Content Security Policy|Refused to (load|execute|connect|create|compile|evaluate)/i.test(t));
     const env2 = await E('env()');
@@ -949,6 +1397,7 @@ async function main() {
     /* 4-b. 키가 어디에도 남지 않음 */
     const everywhere = [...consoleTexts, ...processOutput].join('\n');
     check('콘솔·프로세스 출력에 API 키 없음', !everywhere.includes(LEAK_KEY) && !everywhere.includes(GOOD_KEY) && !everywhere.includes('LEAKCHECK'), `콘솔 ${consoleTexts.length}줄, 프로세스 출력 ${processOutput.join('').length}자`);
+    check('콘솔·프로세스 출력에 MCP 토큰 없음', mcpToken !== null && !everywhere.includes(mcpToken), mcpToken === null ? 'MCP 검증이 실행되지 않음' : `콘솔 ${consoleTexts.length}줄`);
   } catch (error) {
     check('E2E 실행', false, error instanceof Error ? error.stack ?? error.message : String(error));
   } finally {

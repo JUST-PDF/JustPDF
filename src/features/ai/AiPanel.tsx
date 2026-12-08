@@ -4,6 +4,8 @@
  *  - 실행 전 확인 카드: 예상 입력·출력 토큰, 호출 수, 청킹(Map-Reduce) 단계, 청크 목록, 가린 내용 제외·OCR 필요 안내
  *    (범위·문서 전체·여러 번 호출하는 계획은 확인을 눌러야 실행된다)
  *  - 대화: 흘러 들어오는 답, 진행 단계, 즉시 멈추기, 복사 · 메모로 붙이기 · 다시 실행
+ *  - Phase 7: AI 편집 권한 막대(읽기 전용 / 확인 후 적용 / 자동 적용) · 답에 들어 있던 편집 제안 카드 · 외부 연동(MCP) 제안
+ *    CLI 공급자는 API 키 대신 실행 파일 준비 상태를 보여 준다
  */
 import {
   ChevronDown,
@@ -31,7 +33,7 @@ import { NumberInput, Segmented } from '../../components/ui/form';
 import { cn } from '../../lib/cn';
 import { MAP_CONCURRENCY } from '../../services/ai/plan';
 import { AI_PRESET_ORDER, AI_PRESETS } from '../../services/ai/presets';
-import { providerReady } from '../../services/ai/providers';
+import { isCliPreset, providerNotReadyReason, providerReady } from '../../services/ai/providers';
 import { formatTokens } from '../../services/ai/tokens';
 import { keyVault } from '../../services/security/keyVault';
 import { useAiStore } from '../../store/ai';
@@ -41,6 +43,7 @@ import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
 import type { AppError } from '../../types/errors';
+import { EditModeBar, PendingExternalProposals, ProposalCard } from './ProposalCard';
 
 type ScopeKind = 'page' | 'range' | 'document' | 'draft';
 
@@ -111,14 +114,16 @@ function ProviderBar() {
         <>
           <ShieldCheck className="size-3.5 shrink-0 text-green-600" />
           <span className="min-w-0 truncate">
-            <span className="font-medium">{provider.label}</span> <span className="text-fg-muted">· {provider.model}</span>
-            {provider.transport === 'proxy' && <span className="text-fg-muted"> · 프록시</span>}
+            <span className="font-medium">{provider.label}</span> <span className="text-fg-muted">· {provider.model || '기본 모델'}</span>
+            {isCliPreset(provider.preset) ? <span className="text-fg-muted"> · 로컬 CLI</span> : provider.transport === 'proxy' && <span className="text-fg-muted"> · 프록시</span>}
           </span>
         </>
       ) : (
         <>
           <KeyRound className="size-3.5 shrink-0 text-amber-600" />
-          <span className="min-w-0 truncate text-fg-muted">{provider ? `${provider.label}: API 키가 없습니다` : 'AI 공급자를 설정하세요'}</span>
+          <span className="min-w-0 truncate text-fg-muted" title={provider ? providerNotReadyReason(provider).detail : undefined}>
+            {provider ? providerNotReadyReason(provider).message : 'AI 공급자를 설정하세요'}
+          </span>
         </>
       )}
       <IconButton icon={Settings} label="API 설정" className="ml-auto" onClick={openApiSettings} />
@@ -303,6 +308,13 @@ function MessageView({ tabId, message, running }: { tabId: TabId; message: AiMes
           ))}
         </ul>
       )}
+      {message.proposalIds.length > 0 && (
+        <div className="mt-1.5 space-y-1.5">
+          {message.proposalIds.map((id) => (
+            <ProposalCard key={id} id={id} />
+          ))}
+        </div>
+      )}
       {message.status === 'aborted' && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">멈춤 — 받은 부분까지만 표시합니다.</p>}
       {message.status === 'error' && message.error && (
         <div className="mt-1.5">
@@ -482,6 +494,7 @@ export function AiPanel() {
     return (
       <div className="flex flex-col">
         <ProviderBar />
+        <EditModeBar />
         <p className="p-4 text-sm text-fg-muted">문서를 열면 AI에게 요약·번역·질문을 할 수 있습니다.</p>
       </div>
     );
@@ -490,6 +503,8 @@ export function AiPanel() {
   return (
     <div className="flex min-h-full flex-col">
       <ProviderBar />
+      <EditModeBar />
+      <PendingExternalProposals tabId={tabId} />
       <Composer key={tabId} tab={readyTab} />
       <div className="flex-1 space-y-2 px-3 py-3">
         {(messages ?? []).map((message) => (

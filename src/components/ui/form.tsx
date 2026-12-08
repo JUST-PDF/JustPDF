@@ -62,14 +62,16 @@ export function Segmented<T extends string>({
   options,
   onChange,
   className,
+  ariaLabel,
 }: {
   value: T;
-  options: readonly { value: T; label: string; disabled?: boolean }[];
+  options: readonly { value: T; label: string; disabled?: boolean; title?: string }[];
   onChange: (value: T) => void;
   className?: string;
+  ariaLabel?: string;
 }) {
   return (
-    <div role="radiogroup" className={cn('inline-flex flex-wrap gap-0.5 rounded-md border border-line bg-panel-muted p-0.5', className)}>
+    <div role="radiogroup" aria-label={ariaLabel} className={cn('inline-flex flex-wrap gap-0.5 rounded-md border border-line bg-panel-muted p-0.5', className)}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -77,6 +79,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === option.value}
           disabled={option.disabled}
+          title={option.title}
           onClick={() => onChange(option.value)}
           className={cn(
             'rounded px-2.5 py-1 text-xs transition-colors disabled:opacity-40',
@@ -135,10 +138,10 @@ export function Slider({
   );
 }
 
-export function Checkbox({ checked, onChange, label }: { checked: boolean; onChange: (checked: boolean) => void; label: string }) {
+export function Checkbox({ checked, onChange, label, disabled }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <label className="inline-flex cursor-pointer items-center gap-1.5 text-sm">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="accent-[var(--accent)]" />
+    <label className={cn('inline-flex items-center gap-1.5 text-sm', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="accent-[var(--accent)]" />
       {label}
     </label>
   );

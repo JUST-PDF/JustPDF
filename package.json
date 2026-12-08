@@ -1,7 +1,7 @@
 {
   "name": "pdf-studio",
   "private": true,
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기",
   "type": "module",
   "engines": {
@@ -23,6 +23,7 @@
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
+    "pretest:desktop": "cd src-tauri && cargo build --release --example mock_agent_cli",
     "test:desktop": "node scripts/e2e-desktop.mjs"
   },
   "dependencies": {

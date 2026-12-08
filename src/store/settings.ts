@@ -5,12 +5,20 @@
  *  - 저장할 때도 혹시 섞여 들어온 apiKey 필드는 버린다 (partialize).
  *  - 단축키(shortcuts)는 사용자가 바꾼 항목만 저장한다. 읽을 때 형식을 검사하고(mergeSettings), 기본값은 저장하지 않으므로
  *    새 버전에서 명령이 추가돼도 기존 설정을 덮어쓰지 않는다 (app/shortcuts.ts).
+ *  - AI 편집 권한(ai.editMode, Phase 7)은 저장값이 없거나 틀리면 기본값 'ask'(확인 후 적용)로 둔다.
  */
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { sanitizeOverrides } from '../app/shortcuts';
 import { keyVault } from '../services/security/keyVault';
-import type { AiProviderConfig, SettingsStore } from './contracts';
+import type { AiEditMode, AiProviderConfig, SettingsStore } from './contracts';
+
+export const DEFAULT_EDIT_MODE: AiEditMode = 'ask';
+const EDIT_MODES: readonly AiEditMode[] = ['read-only', 'ask', 'auto'];
+
+export function sanitizeEditMode(value: unknown): AiEditMode {
+  return EDIT_MODES.includes(value as AiEditMode) ? (value as AiEditMode) : DEFAULT_EDIT_MODE;
+}
 
 /** 공급자 설정에서 키 필드를 떼어 낸다 (예전 데이터·실수 방지) */
 export function stripProviderSecrets(provider: AiProviderConfig & { apiKey?: unknown }): AiProviderConfig {
@@ -34,7 +42,8 @@ export function persistedSettings(s: SettingsStore): Pick<SettingsStore, 'ai' | 
 export function mergeSettings(persisted: unknown, current: SettingsStore): SettingsStore {
   if (!persisted || typeof persisted !== 'object') return current;
   const saved = persisted as Partial<SettingsStore> & { shortcuts?: unknown };
-  return { ...current, ...saved, shortcuts: sanitizeOverrides(saved.shortcuts) };
+  const ai = saved.ai && typeof saved.ai === 'object' ? { ...current.ai, ...saved.ai } : current.ai;
+  return { ...current, ...saved, ai: { ...ai, editMode: sanitizeEditMode(ai.editMode) }, shortcuts: sanitizeOverrides(saved.shortcuts) };
 }
 
 /** 저장된 설정 이전: v1의 providers[].apiKey → 키 보관소 */
@@ -61,6 +70,7 @@ export const useSettingsStore = create<SettingsStore>()(
         temperature: 0.3,
         maxOutputTokens: 2048,
         keepKeysInSessionOnly: false,
+        editMode: DEFAULT_EDIT_MODE,
       },
       ocr: {
         defaultMode: 'local',

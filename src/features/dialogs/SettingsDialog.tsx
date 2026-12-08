@@ -1,6 +1,7 @@
 /**
- * 설정: API (AI 공급자·API 키·연결 테스트) + OCR + 단축키 (ShortcutSettings.tsx)
+ * 설정: API (AI 공급자·API 키·연결 테스트) + OCR + 단축키 (ShortcutSettings.tsx) + 외부 연동(MCP) (AgentSettings.tsx, Phase 7)
  *
+ *  - 로컬 CLI 에이전트 공급자(Claude Code·Codex·Gemini·사용자 지정)는 API 키 대신 실행 파일·인자를 고른다 (데스크톱 전용).
  *  - 공급자 설정(주소·모델·컨텍스트 창·연결 방식)은 설정 스토어(localStorage)에,
  *    API 키는 키 보관소(services/security/keyVault — localStorage 또는 sessionStorage의 별도 항목)에만 저장한다.
  *  - 키 입력란은 저장하면 바로 비운다 (React 상태에 키를 오래 두지 않음). 저장된 키는 끝 4자리만 보여 준다.
@@ -14,16 +15,17 @@ import { Checkbox, Field, NumberInput, Segmented, Slider, TextInput } from '../.
 import { cn } from '../../lib/cn';
 import { aiAppError, testConnection } from '../../services/ai/openaiCompatible';
 import type { ConnectionTestResult } from '../../services/ai/openaiCompatible';
-import { PROVIDER_PRESET_ORDER, PROVIDER_PRESETS, providerFromPreset, visionModelOf } from '../../services/ai/providers';
+import { CLI_PRESET_ORDER, cliAvailable, isCliPreset, PROVIDER_PRESET_ORDER, PROVIDER_PRESETS, providerFromPreset, providerReady, visionModelOf } from '../../services/ai/providers';
 import { formatTokens } from '../../services/ai/tokens';
 import { keyVault } from '../../services/security/keyVault';
-import type { AiProviderConfig, AiProviderPreset } from '../../store/contracts';
+import type { AiProviderConfig, AiProviderPreset, SettingsSection } from '../../store/contracts';
 import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
 import type { AppError } from '../../types/errors';
+import { CliProviderEditor, McpSection } from './AgentSettings';
 import { ShortcutsSection } from './ShortcutSettings';
 
-type Section = 'ai' | 'ocr' | 'shortcuts';
+type Section = 'ai' | 'ocr' | 'shortcuts' | 'mcp';
 
 function useKeyVaultVersion(): number {
   return useSyncExternalStore(
@@ -252,11 +254,12 @@ function AiSection() {
                   className={cn('w-full rounded-md px-2 py-1.5 text-left text-xs', selected?.id === p.id ? 'bg-accent-soft text-accent' : 'hover:bg-hover')}
                 >
                   <span className="flex items-center gap-1.5">
-                    <span className={cn('size-1.5 shrink-0 rounded-full', keyVault.has(p.id) || PROVIDER_PRESETS[p.preset].keyOptional ? 'bg-green-500' : 'bg-amber-500')} />
+                    <span className={cn('size-1.5 shrink-0 rounded-full', providerReady(p) ? 'bg-green-500' : 'bg-amber-500')} />
                     <span className="truncate font-medium">{p.label}</span>
                   </span>
                   <span className="block truncate pl-3 text-[10px] text-fg-muted">
-                    {p.model}
+                    {p.model || (isCliPreset(p.preset) ? '기본 모델' : '')}
+                    {isCliPreset(p.preset) && ' · CLI'}
                     {p.id === activeId && ' · 사용 중'}
                   </span>
                 </button>
@@ -273,8 +276,26 @@ function AiSection() {
               </button>
             ))}
           </div>
+          <p className="mt-2 mb-1 text-[11px] font-medium text-fg-muted" title={cliAvailable() ? undefined : '데스크톱 설치본 전용 기능'}>
+            로컬 CLI 에이전트{!cliAvailable() && ' (데스크톱 전용)'}
+          </p>
+          <div className="flex flex-col gap-0.5">
+            {CLI_PRESET_ORDER.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className="rounded px-2 py-1 text-left text-xs text-fg-muted hover:bg-hover hover:text-fg"
+                onClick={() => add(preset)}
+                data-add-preset={preset}
+              >
+                {PROVIDER_PRESETS[preset].label}
+              </button>
+            ))}
+          </div>
         </div>
-        {selected ? (
+        {selected && isCliPreset(selected.preset) ? (
+          <CliProviderEditor key={selected.id} provider={selected} active={selected.id === activeId} />
+        ) : selected ? (
           <ProviderEditor provider={selected} active={selected.id === activeId} />
         ) : (
           <p className="flex-1 text-sm text-fg-muted">왼쪽에서 공급자를 추가하세요. Gemini는 무료 등급이 있어 시작하기 좋습니다.</p>
@@ -350,11 +371,11 @@ function OcrSection() {
   );
 }
 
-function initialSection(section: 'general' | 'ai' | 'ocr' | 'shortcuts'): Section {
-  return section === 'ocr' || section === 'shortcuts' ? section : 'ai';
+function initialSection(section: SettingsSection): Section {
+  return section === 'ocr' || section === 'shortcuts' || section === 'mcp' ? section : 'ai';
 }
 
-export function SettingsDialog({ section }: { section: 'general' | 'ai' | 'ocr' | 'shortcuts' }) {
+export function SettingsDialog({ section }: { section: SettingsSection }) {
   const close = useUiStore((s) => s.closeDialog);
   // 단축키 녹화·덮어쓰기 확인 중에는 Esc가 녹화 취소 → 대화상자는 닫지 않는다
   const recording = useUiStore((s) => s.shortcutRecording);
@@ -379,10 +400,11 @@ export function SettingsDialog({ section }: { section: 'general' | 'ai' | 'ocr' 
           { value: 'ai', label: 'AI 공급자·API 키' },
           { value: 'ocr', label: 'OCR' },
           { value: 'shortcuts', label: '단축키' },
+          { value: 'mcp', label: '외부 연동 (MCP)' },
         ]}
       />
       <div className="max-h-[62vh] overflow-y-auto pr-1" data-settings-section={current}>
-        {current === 'ai' ? <AiSection /> : current === 'ocr' ? <OcrSection /> : <ShortcutsSection />}
+        {current === 'ai' ? <AiSection /> : current === 'ocr' ? <OcrSection /> : current === 'mcp' ? <McpSection /> : <ShortcutsSection />}
       </div>
     </Dialog>
   );

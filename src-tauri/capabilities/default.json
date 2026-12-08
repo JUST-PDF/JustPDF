@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "PDF Studio 메인 창: 기본 이벤트·창 권한(+발표 모드 전체 화면 set-fullscreen) + 앱 명령(build.rs APP_COMMANDS). 대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다 (Rust 명령이 대신 띄우고 허용 목록으로 관리).",
+  "description": "PDF Studio 메인 창: 기본 이벤트·창 권한(+발표 모드 전체 화면 set-fullscreen) + 앱 명령(build.rs APP_COMMANDS, Phase 7 로컬 CLI 에이전트·내장 MCP 서버 포함). 대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다 (Rust 명령이 대신 띄우고 허용 목록으로 관리).",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -23,6 +23,17 @@
     "allow-write-stream-open",
     "allow-write-stream-chunk",
     "allow-write-stream-finish",
-    "allow-write-stream-abort"
+    "allow-write-stream-abort",
+    "allow-agent-detect",
+    "allow-agent-pick-executable",
+    "allow-agent-run",
+    "allow-agent-cancel",
+    "allow-mcp-status",
+    "allow-mcp-set-enabled",
+    "allow-mcp-set-port",
+    "allow-mcp-get-token",
+    "allow-mcp-regenerate-token",
+    "allow-mcp-attach",
+    "allow-mcp-respond"
   ]
 }

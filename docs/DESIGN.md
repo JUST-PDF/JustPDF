@@ -1,8 +1,8 @@
-# PDF Studio — 설계 문서 (v0.6.2)
+# PDF Studio — 설계 문서 (v0.7.0)
 
 > 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기
 > Vite 로컬 웹앱과 Tauri v2 설치형 데스크톱 앱(Windows)을 같은 코드로 제공한다
-> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~6 완료 + v0.6.1 폴리싱 + v0.6.2 단축키 사용자 지정**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
+> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~7 완료 + v0.6.1 폴리싱 + v0.6.2 단축키 사용자 지정**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
 > 아래 §1~§15는 1단계 설계안을 바탕으로 하되, 구현하면서 바뀐 내용을 반영해 두었다. 단계별 확정 사항은 각 Phase 메모에 있다.
 
 이 문서는 설명과 결정 사항을 담고, **핵심 계약(타입·인터페이스·좌표 변환)은 실제 컴파일되는 코드로 작성**해 두었다. 문서와 코드가 어긋나지 않도록 코드 파일이 단일 진실 공급원(Single Source of Truth)이다.
@@ -237,7 +237,7 @@
 - **대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다.** 열기·저장·폴더 대화상자는 Rust 명령이 띄운다. 웹뷰 코드가 임의 경로(예: `C:\Windows\…`)를 읽거나 쓰려 하면 `not_granted`로 거부한다.
 - **파일 허용 목록** (`services/file_grants.rs`): 웹뷰는 사용자가 직접 고른 파일만 읽고 쓴다. 대상은 대화상자에서 고른 파일, 탐색기에서 끌어다 놓은 파일, 실행 인자(파일 연결·두 번째 실행)로 받은 파일, 폴더 대화상자로 고른 폴더의 바로 아래다. 자동 복구가 원본 경로를 다시 열 수 있도록 목록을 앱 데이터 폴더에 보관한다(최근 파일 1,000개·폴더 100개).
 - **로그 없음**: Rust는 아무것도 출력하지 않는다. E2E가 프로세스 출력 0자를 확인한다.
-- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.6.2). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
+- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.7.0). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
 
 **조건별 구현**
 - **조건 1 — 네이티브 NetworkAdapter** (`platform/tauri/TauriNetworkAdapter.ts`)
@@ -340,6 +340,148 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
   - 전체 복원 → `{}`.
 - **F5**: 발표 시작 키를 해제해도 데스크톱 F5는 웹뷰를 새로고침하지 않는다.
 - **단위 테스트**: 559개(57파일). `shortcuts.test.ts` 38개와 `settings.test.ts` 4개는 새로 추가했고, `slides.test.ts`에는 한글·사용자 키 사례 2개를 더했다.
+
+### Phase 7 착수 전 확정 사양 (로컬 CLI 에이전트 브리지 · 내장 로컬 MCP 서버 · AI 편집 권한)
+`phase-7/agents-mcp` 브랜치. 2026-12-08에 이 PC에 설치된 CLI를 직접 조회해 플래그를 확인했다. 확인은 `--help`와 "공백만 있는 stdin"으로 인자 해석만 시험하는 방식이라 모델 호출(과금)은 한 번도 없었다.
+
+**확인한 CLI 사양**
+
+| CLI | 버전 | 비대화형·스트리밍 | 도구·OS 접근 제한 | 입력 |
+|---|---|---|---|---|
+| Claude Code | 2.1.335 (`claude.exe`, 네이티브) | `-p --output-format stream-json --verbose --include-partial-messages` → JSONL. `stream_event`(`content_block_delta`·`text_delta`) 조각, 끝에 `result`(`is_error`·`usage`) | `--tools ""`(내장 도구 0개) · `--strict-mcp-config`(`--mcp-config` 없이 → MCP 0개) · `--safe-mode`(CLAUDE.md·스킬·플러그인·훅·MCP 끔) · `--disable-slash-commands` · `--no-session-persistence` · `--permission-mode dontAsk` · `--permission-prompts none` | 프롬프트 인자가 없으면 stdin을 읽는다. 이미지가 있으면 `--input-format stream-json`으로 stdin에 `{"type":"user","message":{…content:[text, image(base64)]}}` 한 줄 |
+| Codex CLI | 0.174.0-alpha.17 | `exec --json --color never` → JSONL. `thread.started`·`turn.started`·`item.started/updated/completed`(`item.type:"agent_message"`의 `text`)·`turn.completed`(`usage`)·`turn.failed`·`error`. 글자 단위 조각은 없고 메시지 단위로 온다 | `--sandbox read-only` · `--ephemeral` · `--skip-git-repo-check` · `--ignore-user-config`(사용자 config의 MCP 서버·프로필을 읽지 않음) · `--disable <기능>` 반복(`shell_tool`·`apps`·`plugins`·`browser_use`·`computer_use`·`image_generation`·`hooks`·`multi_agent`·`in_app_browser`) · `-c web_search="disabled"` · `-C <빈 폴더>` | 프롬프트 인자가 없으면 stdin. 이미지는 `-i <png 경로>` |
+| Gemini CLI | **미설치** — 공식 문서 기준, 미검증 | stdin이 TTY가 아니면 헤드리스. `-o stream-json` → `init`·`message`(`role`·`content`·`delta`)·`tool_use`·`tool_result`·`error`·`result`(`status`·`stats`). 종료 코드 0/1/42/53 | `--approval-mode plan`(읽기 전용 계획 모드) · `--skip-trust`. 도구 전체를 끄는 플래그·세션 미저장 플래그는 없다 | stdin 텍스트. 이미지는 보내지 않는다 |
+
+- **`--bare`(Claude)는 쓰지 않는다.** `ANTHROPIC_API_KEY`가 있어야 해서 구독(OAuth) 로그인으로는 동작하지 않는다.
+- **Codex `--disable`은 모르는 기능 이름이면 실행 전체가 실패한다**("Unknown feature flag"). 그래서 실행 파일마다 `codex features list`(이름·단계·켜짐 3열)를 한 번 읽어, 실제로 있는 기능만 끈다. 버전이 바뀌어도 깨지지 않는다.
+- **Codex `unified_exec`는 `--disable`로도 꺼지지 않는다**(강제 true). 이 부분은 `--sandbox read-only`(쓰기·네트워크 차단 샌드박스)와 빈 작업 폴더로 막는다. 남은 위험으로 기록한다.
+- **Gemini**: 공지에 따르면 2026-06-18부터 무료·Google One 사용자의 Gemini CLI는 Antigravity CLI로 바뀌었다. 미설치라 실제 사양을 확인하지 못했다. 문서 사양으로 프리셋을 두되 "미검증"으로 표시하고, 맞지 않으면 사용자 지정(Custom) 프리셋을 쓰게 한다.
+- **MCP 등록 명령**:
+  - Claude Code(`claude mcp add --help`로 확인): `claude mcp add --transport http <이름> <URL> --header "Authorization: Bearer …"`.
+  - Codex(`codex mcp add --help`로 확인): `codex mcp add <이름> --url <URL> --bearer-token-env-var <변수>`. Codex는 토큰을 환경 변수로만 받으므로 `setx PDFSTUDIO_MCP_TOKEN …`도 함께 안내한다.
+  - Cursor: `mcp.json`의 `url` + `headers` 형식.
+  - Antigravity: `mcp_config.json`의 `serverUrl` + `headers` 형식(공식 문서 기준).
+
+**결정 1 — 통합 편집 액션 엔진** (`src/services/agents/`, 웹뷰)
+- 사이드 채팅(HTTP API·CLI)과 MCP가 같은 엔진을 쓴다. 흐름은 **해석 → 제안 → 적용**이다.
+  - **해석**: 도구 호출의 쪽 번호·글자를 지금 문서 기준으로 풀어 `pageId` 기반 작업 목록(제안)으로 만든다. 잘못된 인자는 여기서 거절한다.
+  - **적용**: 작업 목록 전체를 `commit()` 한 번에 넣는다. Undo 한 번(Ctrl+Z)으로 통째로 되돌아간다. 적용할 때 대상 쪽이 아직 있는지 다시 확인한다.
+- **권한 모드** `settings.ai.editMode`(`'read-only' | 'ask' | 'auto'`, 기본 `ask`)는 하나다. AI 패널 위쪽과 설정 > 외부 연동(MCP)에서 같은 값을 바꾼다.
+  - **read-only**: 쓰기를 모두 거절한다.
+  - **ask**: 제안 카드를 띄우고 [적용]/[거절]을 기다린다. MCP에는 `{status:"pending_approval", proposalId, summary}`를 바로 돌려준다.
+  - **auto**: 바로 적용하고 "AI가 N쪽을 수정했습니다" 알림에 [방금 편집 되돌리기 (Ctrl+Z)]를 단다. 이 버튼은 그 커밋이 히스토리 맨 위일 때만 되돌린다. 그 뒤에 다른 편집이 있으면 안내만 한다.
+- **도구 9종**: `edit_text`·`add_text_box`·`add_highlight`·`add_sticky_note`·`rotate_pages`·`reorder_pages`·`delete_pages`·`mark_redaction`·`jump_to_page`.
+  - `edit_text`는 기존 본문 수정 생성 경로를 공용 함수(`buildSmartEditDraft`)로 빼서 함께 쓴다. 줄 단위 run·기준선·글꼴 추정·Auto-Mask 색 추정이 그대로다. 대상 글자는 한 줄 안에 있어야 한다. 화면에 그려지지 않은 쪽은 레드액션 이후 래스터(`rasterizeForOcr`)로 색을 추정한다.
+  - `jump_to_page`는 문서를 바꾸지 않는 보기 이동이라 히스토리에 남지 않는다. read-only는 거절하고, ask·auto는 바로 실행한다(제안 카드 없음).
+  - `mark_redaction`은 마스킹 표시(`RedactionAnnotation`)만 만든다. **영구 마스킹(평탄화 확정)과 디스크 저장(Ctrl+S)은 엔진에 도구가 없다.** 사용자만 실행할 수 있다.
+- **누출 방지(검색 오라클 차단)**: 글자 위치를 찾을 때(`edit_text`·`add_highlight`·`mark_redaction` 텍스트·`search_document`) 가린 영역과 겹치는 일치는 버린다. 마스킹 문구 목록에 든 문구도 버린다. 그래서 AI가 "이 글자가 가려진 자리에 있나"를 성공·실패로 떠볼 수 없다.
+- **채팅 액션 블록**: ask·auto 모드의 direct(호출 1회) 실행에만 시스템 프롬프트에 편집 도구 설명을 넣는다. 모델이 답 끝에 ```` ```pdfstudio-actions ```` JSON 배열 블록을 쓰면, 답에서 떼어 엔진으로 넘긴다. read-only 모드는 설명을 넣지 않고, 블록이 와도 무시한다(답에서는 떼고 안내만 남김).
+- **제안 카드의 전후 미리 보기**: 대상 쪽(최대 2쪽)을 현재 모델과 제안을 적용한 가상 모델(immer `produce`, 커밋 없음)로 각각 `compileDocument(…, { pageIds })` → pdf.js 썸네일로 그린다. 저장본과 같은 파이프라인이라 실제 결과와 같다. 글자 수정은 "전 → 후" 글로, 쪽 순서·삭제는 쪽 번호 줄로도 보여 준다.
+
+**결정 2 — 로컬 CLI 브리지** (`src-tauri/src/services/agents/`, `commands/agents.rs`)
+- **인자는 Rust가 정한다.** 프리셋별 인자 표가 Rust에 있다. 웹뷰가 넘기는 것은 프리셋 ID, 모델 이름(`[A-Za-z0-9._:/-]{1,100}`만 허용), stdin 내용, 이미지 PNG 바이트뿐이다. 사용자 글(프롬프트·문맥)은 인자에 절대 들어가지 않고 **stdin**으로만 간다(32 KB 명령줄 한도 회피).
+- **실행 파일 허용 목록**: 실행할 수 있는 파일은 두 가지뿐이다.
+  - Rust가 PATH(`PATHEXT`의 `.exe`·`.cmd`·`.bat`)에서 찾은 `claude`·`codex`·`gemini`.
+  - 사용자가 네이티브 파일 대화상자로 고른 파일(앱 데이터 `agent_grants.json`에 보관).
+  - 웹뷰가 임의 경로를 넘기면 `not_granted`로 거절한다(Phase 6 파일 허용 목록과 같은 원칙).
+  - Custom 프리셋의 인자는 사용자가 적은 배열을 그대로 넘긴다(셸 없음). `{image}` 자리표시자만 바꾼다.
+- **셸 문자열 보간 없음**: `tokio::process::Command`에 실행 파일과 인자 배열을 직접 넘긴다. npm이 설치한 `.cmd` 심은 Rust 표준 라이브러리의 배치 인자 이스케이프 경로로 실행한다(BatBadBut 수정 이후 위험한 인자는 실행 전에 거부). 우리 인자는 고정 플래그·검증한 모델 이름·우리가 만든 임시 경로뿐이다.
+- **프로세스**:
+  - `CREATE_SUSPENDED | CREATE_NO_WINDOW`로 만든다.
+  - 일시 중지 상태에서 Job Object(`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`)에 넣고, 스레드 스냅샷으로 주 스레드를 찾아 재개한다. 그래서 손자 프로세스가 Job 밖에서 생길 틈이 없다.
+  - 멈춤·탭 닫기·창 닫기·새로고침·앱 비정상 종료(Job 핸들 닫힘) 때 `TerminateJobObject`로 트리 전체를 끝낸다.
+- **스트리밍**: stdout은 받은 조각을 그대로 Tauri `Channel` raw 메시지로 보낸다(모으지 않음). UTF-8 경계는 웹뷰의 `TextDecoder({stream:true})`가 잇는다. stdin은 별도 작업으로 쓰고 닫는다(64 KB 넘는 입력도 파이프가 막히지 않음). stderr은 오류 안내용으로 마지막 4 KB만 보관하고 기록하지 않는다.
+- **임시 폴더**: 실행마다 `%TEMP%\pdfstudio-agent-<무작위>\`를 만든다.
+  - `work\`(빈 폴더)는 cwd이자 `-C`다.
+  - `input\page.png`는 레드액션을 적용한 스냅샷이고, Codex의 `-i`·Custom의 `{image}`에만 쓴다.
+  - 끝·취소·오류 어느 경우든 폴더째 지운다. 앱이 그 전에 죽었을 때를 대비해 다음 실행 때 오래된 `pdfstudio-agent-*`도 지운다.
+- **출력 해석(웹뷰)**: 프리셋별 줄 파서가 조각을 `ChatFn`의 `onDelta`로 바꾼다. 그래서 기존 러너·실행 계획 카드·청킹·`***` 마스킹·메모 삽입·Markdown+KaTeX를 그대로 쓴다.
+  - Claude: `text_delta`.
+  - Codex: `agent_message` 항목 단위.
+  - Gemini: `message` `delta`.
+  - Custom: stdout 그대로.
+- **설정 > AI**: CLI 에이전트 영역을 둔다. [자동 찾기](PATH)·버전 표시·[직접 선택](대화상자)·[연결 테스트](제한 플래그 그대로 짧은 질문 1회). 웹은 "데스크톱 설치본 전용 기능"으로 표시한다.
+
+**결정 3 — 내장 로컬 MCP 서버** (`src-tauri/src/services/mcp/`, `commands/mcp.rs`)
+- `hyper` 1(HTTP/1.1)로 `127.0.0.1:<포트>`(기본 39217)에만 바인딩한다. **기본값은 꺼짐**이다. 켜 두면 다음 실행 때도 켜진다(`mcp.json`).
+- **Streamable HTTP(상태 없음)**:
+  - `POST /mcp`에 JSON-RPC 요청 하나를 받고 `application/json`으로 답한다. 알림·응답만 오면 202다.
+  - `GET`·`DELETE`는 405다(서버 → 클라이언트 SSE 스트림 없음, 세션 ID 없음).
+  - 프로토콜 버전은 `2025-11-25`·`2025-06-18`·`2025-03-26`을 받는다. `MCP-Protocol-Version` 헤더가 이 밖이면 400이다.
+  - 메서드는 `initialize`·`ping`·`tools/list`·`tools/call`이다. 배치(배열)는 -32600으로 거절한다.
+- **검사 순서**: 아래 순서로 막는다. 401·403 응답 본문에는 이유 한 줄만 넣는다.
+  1. `Host`가 `127.0.0.1`/`localhost`(+포트)가 아니면 403.
+  2. `Origin`이 있는데 `http://127.0.0.1:<포트>`·`http://localhost:<포트>`가 아니면 403(DNS 리바인딩·브라우저 페이지 차단).
+  3. `Authorization: Bearer <토큰>`이 없거나 다르면 401(상수 시간 비교).
+  4. 본문 4 MB 초과면 413.
+- **토큰**: 처음 켤 때 OS CSPRNG(`getrandom`) 32바이트를 base64url(43자)로 만든다. 앱 데이터 `mcp.json`에 Rust만 읽고 쓴다. 웹뷰는 사용자가 [복사]·[보기]·설정 조각 복사를 누를 때만 받는다. [재발급]하면 이전 토큰은 즉시 무효다. 로그·오류 문구에 넣지 않는다.
+- **웹뷰 브리지**: 웹뷰가 시작할 때 `mcp_attach(Channel)`로 통로를 건다.
+  - Rust가 `{id, tool, args}`를 보내고, 웹뷰는 엔진·읽기 도구를 실행한 뒤 `mcp_respond(id, result)`로 돌려준다.
+  - 60초 안에 답이 없으면 도구 오류다. 새로고침·창 닫기 때는 대기 중인 요청을 모두 오류로 끝낸다.
+- **접근 범위는 지금 열린 탭뿐이다.** 도구는 `tabId`(생략 = 활성 탭)로만 문서를 고른다. 파일 경로를 받는 도구는 없고, 결과에도 경로를 넣지 않는다(제목만). `file_grants.rs` 목록은 MCP 쪽에서 읽을 방법이 없다.
+- **읽기 도구(모두 마스킹 후)**: `list_open_documents`·`get_active_context`·`read_pages`·`search_document`·`get_page_image`, 그리고 제안 상태 확인용 `get_proposal_status`를 추가했다.
+  - `read_pages`는 `prepareContext`(`***` 치환·`effectiveOcr`)를 그대로 쓰고, 한 번에 20쪽·20만 자까지다.
+  - `search_document`는 마스킹 이후 글에서만 찾는다.
+  - `get_page_image`는 `rasterizeForOcr`(레드액션 채움)로 그린 PNG다(긴 변 ≤ 1568 px).
+- **쓰기 도구**: 결정 1의 엔진과 권한 모드를 그대로 따른다.
+- **설정 > 외부 연동 (MCP)**:
+  - 켜기·끄기, 포트·상태, 3단계 모드, 토큰 복사·재발급.
+  - Claude Code·Codex·Cursor·Antigravity용 설정 조각·등록 명령 원클릭 복사.
+  - 웹은 "데스크톱 설치본 전용 기능"으로 표시한다.
+
+**결정 4 — 등록·단축키**
+- 새 Rust 명령은 `build.rs` `APP_COMMANDS`와 `capabilities/default.json`에 하나씩 등록한다. 웹뷰에는 여전히 shell·fs 플러그인 권한이 없다.
+- 단축키 레지스트리에 두 명령을 더했다.
+  - `ai.cycleEditMode`(AI 편집 권한 모드 순환, **Ctrl+Shift+.**).
+  - `settings.mcp`(외부 연동(MCP) 설정 열기, **Ctrl+Shift+,**).
+
+### 구현 중 확정한 변경 (Phase 7)
+`phase-7/agents-mcp` 브랜치, v0.7.0. 위 "착수 전 확정 사양"과 달라졌거나 구체화한 점만 적는다.
+
+**실행 파일 찾기** (`services/agents/detect.rs`)
+- PATH만이 아니라 알려진 설치 위치도 본다. 순서는 아래와 같고, 먼저 있는 것을 쓴다.
+  1. PATH의 절대 경로 폴더(상대 경로 항목은 건너뜀 — 현재 폴더의 파일이 끼어들지 않게).
+  2. `%USERPROFILE%\.local\bin\<이름>.exe`(Claude Code 네이티브 설치).
+  3. `%APPDATA%\npm\<이름>.cmd`(npm 전역 설치).
+  4. `%LOCALAPPDATA%\Microsoft\WindowsApps\<이름>.exe`(앱 실행 별칭).
+  5. Codex만: Microsoft Store 패키지 `OpenAI.Codex_2p2nqsd0c76g0`의 `app\resources\codex.exe`.
+- 허용 목록 판정(`authorize`)은 "지금 다시 찾은 결과와 같은 파일" 또는 "대화상자로 고른 파일"이다. 웹뷰가 같은 경로 문자열을 넘겨도 다시 찾은 결과와 다르면 `not_granted`다.
+
+**이미지**: 영역 스냅샷은 PNG·JPEG(12 MB 이하)를 받는다. 임시 폴더의 파일 이름은 `input\page.png|jpg`다. 서명(매직 바이트)으로 형식을 정하고 둘 다 아니면 거절한다.
+
+**MCP 서버 세부** (`services/mcp/`)
+- 검사 순서: ① Host → 403 ② Origin → 403 ③ Bearer(상수 시간 비교) → 401(`WWW-Authenticate: Bearer`) ④ 경로 `/mcp` 아님 → 404 ⑤ POST 아님 → 405(`Allow: POST`) ⑥ 모르는 `MCP-Protocol-Version` → 400 ⑦ JSON이 아닌 `Content-Type` → 415 ⑧ 4 MB 초과(Content-Length와 실제 읽은 양 모두) → 413 ⑨ JSON 해석 실패 → 400(-32700).
+- 응답에는 CORS 헤더가 없고 `Cache-Control: no-store`·`X-Content-Type-Options: nosniff`를 붙인다. 헤더 읽기 10초·본문 30초 시간 제한이 있다. 루프백이 아닌 상대 주소는 연결을 받자마자 닫는다(바인딩이 127.0.0.1이라 원래 올 수 없지만 한 번 더 막음).
+- 웹뷰 브리지: 동시에 기다리는 도구 호출은 8개까지(넘으면 "Too many tool calls…" 도구 오류). HTTP 클라이언트가 연결을 끊으면 대기 항목을 바로 지운다.
+- `initialize`의 `clientInfo.name`은 제어 문자를 빼고 길이를 잘라 상태로 보여 준다(설정 화면: 실행 여부·주소·웹뷰 연결·요청 수·마지막 요청 시각·마지막 클라이언트).
+- 토큰은 `Debug` 출력도 `Token(***)`이다. 포트는 1024 이상, 기본 39217. 다른 프로그램이 쓰는 포트면 "포트 N을(를) 다른 프로그램이 쓰고 있습니다. 다른 포트를 고르세요."로 꺼진 상태를 유지한다.
+- 도구 목록은 `src/services/agents/tools.json` 한 파일에서 나온다(Rust는 `include_str!`, `$defs`를 펼쳐 넣음). 읽기 6개 + 쓰기 9개 = **15개**. 읽기 도구에는 `readOnlyHint`, `delete_pages`에는 `destructiveHint`를 붙인다. 좌표를 받는 쓰기 도구에는 좌표계 설명을 덧붙인다.
+- 읽기 결과에는 경로가 없고(탭 ID·제목·쪽 수·활성·저장 안 함·준비 여부만), 모르는 인자는 거절한다(`path`·`file` 같은 인자로 디스크를 가리킬 수 없음).
+- `search_document`의 결과는 가린 글자를 찾을 때와 없는 글자를 찾을 때 똑같다(검색어 되돌림만 다름). 존재 여부도 새지 않는다.
+
+**모의 CLI** (`src-tauri/examples/mock_agent_cli.rs`)
+- 실제 유료 구독·외부 앱 없이 CLI 브리지를 재현한다. `cargo test`(`--lib` 없이)가 examples를 함께 빌드하고, Rust 테스트·데스크톱 E2E가 이 파일을 `claude.exe`·`codex.exe`·`gemini.exe`로 복사해 쓴다. `npm run test:desktop`은 먼저 `cargo build --release --example mock_agent_cli`를 돌린다.
+- 첫 인자로 동작을 고른다(`--version`·`stream-korean`·`report`·`args`·`tree`·`sleep`·`flood`·`fail`). 그 밖은 실제 CLI 인자 형식(Claude stream-json·Codex JSONL·Gemini stream-json·평문)을 흉내 낸다.
+- 답 내용: 프롬프트에 `MOCK:ACTIONS <JSON>` 줄이 있으면 편집 블록을 돌려준다. 없으면 받은 프롬프트를 되돌려 준다(마스킹 검증). 되돌리는 글의 ```` ``` ````는 `'''`로 바꿔 시스템 지시문의 예시 블록이 편집으로 읽히지 않게 한다. 16 KB를 넘으면 크기·해시·끝부분만 보고한다. 답 끝에 작업 폴더·항목 수·콘솔 창·Job 여부 보고 줄을 붙인다.
+
+**실측** — (실제 빌드한 설치본, `npm run test:desktop` 85개 검사 모두 통과. Phase 7에서 34개 추가)
+- **크기**: 설치 파일 22.88 MiB → 22.99 MiB, 실행 파일 26.50 MB → 26.83 MB(hyper·MCP 서버·에이전트 브리지). 모의 CLI는 설치본에 들어가지 않는다(examples).
+- **CLI 브리지** (PATH 맨 앞의 모의 CLI를 앱이 자동으로 찾음, 버전 `9.9.9 (Mock Agent)`):
+  - 허용 목록 밖 `cmd.exe`는 프로세스를 띄우기 전에 `not_granted`로 거절된다.
+  - 스캔 문서(OCR) 질문 → 2.8초 동안 화면 갱신 42회(스트리밍), U+FFFD 0개. 작업 폴더는 `%TEMP%\pdfstudio-agent-…\work`(항목 0개), 콘솔 창 없음, Job 개체 안.
+  - 2쪽 OCR 낱말 "4127"을 마스킹 표시하면 보낸 글에 "4127"이 없고, 1쪽 "(내선 4127)"은 `***`로 바뀐다(안내: 가린 자리 3곳 제외, 다른 곳 1번 치환).
+  - [중지] → 답 `aborted`, 모의 CLI 프로세스 1개 → 0개.
+  - 77,900바이트 stdin(64 KB 초과)이 끝까지 전달된다.
+  - `MOCK:ACTIONS`(메모 + 형광펜) → 확인 후 적용 모드에서 제안 카드 1개, 문서 그대로 → 카드 [적용] → 주석 2개(메모 origin `ai`) → Ctrl+Z 한 번에 0개.
+- **MCP** (이 스크립트가 HTTP 클라이언트):
+  - 기본 꺼짐 → 켜면 `http://127.0.0.1:<포트>/mcp`. `Get-NetTCPConnection`의 듣는 주소는 127.0.0.1 하나다. LAN 주소 2개로는 ECONNREFUSED.
+  - 토큰 없음·틀림 401(`WWW-Authenticate: Bearer`). Host `evil.example`·`localhost.evil.example`, Origin `https://evil.example`·`null`은 토큰이 맞아도 403. Host·Origin이 `localhost:<포트>`면 200. 어느 응답에도 `Access-Control-*`가 없다.
+  - `tools/list` 15개. `read_pages`(스캔 3쪽, 838자)에 "4127" 없음·`***` 있음. "4127" 검색 결과는 없는 글자 검색과 같다(total 0).
+  - `get_page_image` 2쪽 PNG(1109×1568)의 마스킹 영역 중심 픽셀 rgb(0,0,0), 여백 rgb(244,243,239).
+  - 없는 탭·닫은 탭 ID, `path`·`file` 인자는 모두 도구 오류. 응답 18개(3.3 MB, 이미지 포함) 어디에도 작업·문서·데이터 폴더 경로·가린 낱말·토큰이 없다.
+  - 읽기 전용 → `edit_text` 거절. 확인 후 적용 → `pending_approval` + AI 패널 카드 → [적용] → `get_proposal_status` = applied. 자동 적용 → `add_sticky_note` 바로 applied(origin `ai`) → Ctrl+Z로 그것만 되돌림. `mark_redaction` → 표시만, 바로 읽기 도구에서도 가려짐.
+  - 디스크의 원본 두 파일은 바이트 단위로 그대로다(탭은 저장 안 함 상태). 토큰은 데이터 폴더 `mcp.json`에만 있고 localStorage·sessionStorage·콘솔·프로세스 출력에는 없다. 끄면 포트가 닫힌다.
+- **단위 테스트**: Vitest 660개(66파일), Rust 72개(`cargo test`), clippy 경고 0.
 
 ---
 
@@ -455,6 +597,7 @@ pdf-studio/
    │  ├─ export/               # compile · fonts · writers/ · redaction · forms · searchableText · gc · compress · convert
    │  ├─ ocr/                  # OcrService · local/(protocol ✅ · ocr.worker · det · rec · postprocess) · vision/
    │  ├─ ai/                   # AiClient · providers · prompts · contextBuilder · mapReduce
+   │  ├─ agents/               # (Phase 7) 편집 엔진 engine · 도구 tools.json · 액션 블록 · CLI 브리지·파서 · MCP 도구·브리지·설정 조각
    │  ├─ persistence/          # db(idb 스키마) · autosave · recovery · AssetStore
    │  └─ print.ts
    ├─ store/
@@ -833,6 +976,7 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | 발표 | **F5 · Ctrl+L** 시작(L 단독은 직선 도구) · 발표 중 L 레이저 · B(또는 .) 검은 화면 · W(또는 ,) 흰 화면 · 나머지는 §10.14 |
 | 도구 | V 선택 · H 손 · Space 누르는 동안 임시 손 · E 본문 수정 · T 텍스트 박스 · P 펜 · Shift+E 지우개 · R 사각형 · O 원 · L 직선 · A 화살표 · N 노트 · K 형광펜. 같은 도구를 다시 누르거나 Esc → 선택 도구 |
 | AI·일반 (v0.6.2 추가) | **Ctrl+.** AI 패널 열기/닫기 · **Ctrl+/** 단축키 설정·목록 |
+| AI 편집·연동 (Phase 7 추가) | **Ctrl+Shift+.** AI 편집 권한 순환(읽기 전용 → 확인 후 적용 → 자동 적용, 알림으로 표시) · **Ctrl+Shift+,** 설정 > 외부 연동(MCP) |
 | 편집 (고정) | Ctrl+Z 실행 취소 · Ctrl+Y / Ctrl+Shift+Z 다시 실행 · Ctrl+C/X/V · Ctrl+D 복제 · Delete 삭제 · 방향키 1pt(Shift 10pt) · Esc 취소/선택 해제 |
 | 인라인 편집기 (고정) | 본문 수정: Enter 확정 · 텍스트 박스·메모: Enter 줄바꿈, Ctrl+Enter 확정 · Esc 취소 · 바깥 클릭 확정 |
 
@@ -902,7 +1046,10 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | 압축 | Vitest + @napi-rs/canvas | 단계별 크기 순서, 다운샘플 DPI 상한, 마스크·글자·양식·앱 주석 보존, 중복 스트림 합치기, PNG 예측자 ✅ (`compress.test.ts`) |
 | 단축키 레지스트리 (v0.6.2) | Vitest | `shortcuts.test.ts`: 조합 정규화(한글 `key`·`Process`·숫자패드·Shift+숫자·수정 키 단독), 레지스트리 무결성(ID 중복·정규형·범위별 기본 키 겹침 없음), 웹/Tauri 기본값, 기본값 + 변경분 병합(`null` 해제·고정 보호·잘못된 값·새 명령 추가 시 기존 설정 유지), 범위별 충돌 판정·덮어쓰기, 웹 예약 키 경고, 검색. `settings.test.ts`: 저장·불러오기 검증. `slides.test.ts`: 한글 입력·바꾼 발표 키 |
 | 단축키·발표·수식 (v0.6.1) | Vitest | Space 반복 입력 시 `scrollTop` 불변·버튼 재클릭 없음(`spaceHand.test.ts`), 발표 키·휠·쪽 맞춤(`slides.test.ts`), 수식 구분자 정규화·KaTeX 렌더(`math.test.ts`), 번들 검사(`bundleTrimPlugin.test.ts`) |
-| 데스크톱 E2E | `scripts/e2e-desktop.mjs` (CDP → WebView2) | 실제 빌드한 exe: 오프라인 자산·CSP·로컬 OCR·SSE·키 비노출·Ctrl+S·단일 인스턴스·인쇄·닫기 확인 + Space 손·탭 단축키·발표 모드·KaTeX·ORT 번들 + 한글 입력 단축키·단축키 녹화·충돌·고정 차단·즉시 적용·전체 복원·F5 소비 |
+| AI 편집 엔진·권한 (Phase 7) | Vitest | `engine.test.ts`: 해석 → 제안 → 적용, 모드별(읽기 전용 거절·확인 후 적용 카드·자동 적용 + 알림 되돌리기), Ctrl+Z 한 번에 통째로, 낡은 제안, 가린 글자 위치 찾기 차단. `actions.test.ts`·`actionBlocks.test.ts`·`locate.test.ts`: 인자 검증·채팅 블록·글자 위치. `ai.test.ts`: 채팅 답의 편집 블록 × 모드 |
+| CLI 브리지 (Phase 7) | Vitest + cargo test(모의 CLI) | `cliParsers.test.ts`·`cliChat.test.ts`: Claude·Codex·Gemini·Custom 출력, UTF-8 조각 경계, 중지 → `agent_cancel`, 종료 코드·stderr 안내. Rust: 셸 없는 인자 배열(`a & echo …` 같은 인자도 글자 그대로), 64 KB 초과 stdin, 콘솔 창 없음, 빈 cwd, Job 트리 종료(손자 포함), 출력 상한, 허용 목록 |
+| MCP (Phase 7) | Vitest + cargo test | `mcpTools.test.ts`: 경로 비노출, 가린 글자 `***`·검색 오라클 차단, 탭 밖 거절, 한도, 모드별 쓰기. Rust `server.rs`: 루프백 바인딩, 401(재발급 후 이전 토큰 포함)·403(Host·Origin)·404·405·400·415·413, 전체 세션, 끄면 포트 해제 |
+| 데스크톱 E2E | `scripts/e2e-desktop.mjs` (CDP → WebView2) | 실제 빌드한 exe: 오프라인 자산·CSP·로컬 OCR·SSE·키 비노출·Ctrl+S·단일 인스턴스·인쇄·닫기 확인 + Space 손·탭 단축키·발표 모드·KaTeX·ORT 번들 + 한글 입력 단축키·단축키 녹화·충돌·고정 차단·즉시 적용·전체 복원·F5 소비 + (Phase 7) PATH의 모의 CLI로 대화·마스킹·중지·64 KB stdin·제안 카드·Ctrl+Z, 스크립트가 MCP 클라이언트가 되어 401·403·루프백·도구 15개·누출 0(글·검색·이미지 픽셀)·탭 밖 거절·모드별 쓰기·디스크 불변·토큰 비노출 |
 
 ---
 
@@ -935,7 +1082,7 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 
 ---
 
-## 16. 현재 상태 (v0.6.2)
+## 16. 현재 상태 (v0.7.0)
 
 | 단계 | 태그 | 내용 |
 |---|---|---|
@@ -947,9 +1094,10 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | Phase 6 | `v0.6.0-phase6` | Tauri v2 설치형 데스크톱 앱(네이티브 HTTP·파일·단일 인스턴스·오프라인 번들·CSP) |
 | 폴리싱 | v0.6.1 (`polish/v0.6-ux`) | Space 임시 손, 발표 모드, 데스크톱 탭 단축키, KaTeX 수식, ORT wasm 중복 제거, "새로 열기" 메뉴, 문서 정리 — 위 "구현 중 확정한 변경 (v0.6.1 폴리싱)" |
 | 단축키 | v0.6.2 (`feature/v0.6.2-shortcuts`) | 선언형 명령 레지스트리, 사용자 지정 단축키(바꾼 항목만 저장), 물리 키 정규화(한글 입력 상태), 설정 > 단축키 탭(치트시트·녹화·충돌 처리), 툴팁 즉시 갱신, Ctrl+. AI 패널·Ctrl+/ 단축키 — §11, 위 "구현 중 확정한 변경 (v0.6.2 …)" |
+| Phase 7 | v0.7.0 (`phase-7/agents-mcp`) | 통합 AI 편집 엔진·권한 3단계, 로컬 CLI 에이전트 브리지(Claude Code·Codex·Gemini·사용자 지정), 내장 로컬 MCP 서버(Streamable HTTP·127.0.0.1·Bearer·도구 15개), 모의 CLI 자동 검증 — 위 "Phase 7 착수 전 확정 사양"·"구현 중 확정한 변경 (Phase 7)" |
 
-**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.6.2)을 쓴다. 데스크톱 UA(`PDFStudio/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
+**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.7.0)을 쓴다. 데스크톱 UA(`PDFStudio/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
 
-**검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets` · `npx tauri build` 후 `npm run test:desktop`(실제 빌드한 exe를 CDP로 구동).
+**검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets`(`cargo test`는 `--lib` 없이 — 모의 CLI example을 함께 빌드) · `npx tauri build` 후 `npm run test:desktop`(모의 CLI를 빌드한 뒤 실제 빌드한 exe를 CDP로 구동).
 
-**다음 단계 — Phase 7**: 로컬 CLI 에이전트 브리지와 내장 로컬 MCP 서버. Rust 쪽 자리(`services/agents/`·`services/mcp/`, 얇은 `commands/*`)는 Phase 6 메모에 정해 두었다.
+**남은 위험·다음 후보**: Codex `unified_exec`는 끌 수 없어 읽기 전용 샌드박스·빈 작업 폴더로만 막는다. Gemini CLI 프리셋은 미설치라 문서 사양 기준(미검증)이다. MCP는 상태 없는 JSON 응답만 지원한다(서버 → 클라이언트 SSE·세션 없음).

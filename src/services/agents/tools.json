@@ -1,0 +1,268 @@
+{
+  "coordinateNote": "Coordinates are PDF points (1/72 inch) measured from the top-left corner of the page as displayed (page rotation applied); x grows right, y grows down. get_page_image and get_active_context report each page size in these units.",
+  "tools": [
+    {
+      "name": "list_open_documents",
+      "title": "List open documents",
+      "description": "List the documents currently open as tabs in PDF Studio. Only these documents are accessible. Returns tabId, title, page count, which tab is active and whether it has unsaved edits.",
+      "kind": "read",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "get_active_context",
+      "title": "Get active context",
+      "description": "Describe the active tab: tabId, title, current page, page count, page sizes, selected pages and the current AI edit permission mode (read-only, ask or auto).",
+      "kind": "read",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "read_pages",
+      "title": "Read pages",
+      "description": "Read the visible text of a page range (1-based, inclusive, at most 20 pages and 200,000 characters per call). Redacted content is replaced with *** and never returned. Scanned pages use OCR results when available. Text is prefixed with [p.N] page markers.",
+      "kind": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string", "description": "Tab to read. Omit for the active tab." },
+          "startPage": { "type": "integer", "minimum": 1 },
+          "endPage": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["startPage", "endPage"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_document",
+      "title": "Search document",
+      "description": "Search the visible (redaction-applied) text of a document. Returns up to 50 hits with page number and a short snippet. Redacted or masked text is never matched.",
+      "kind": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string", "description": "Tab to search. Omit for the active tab." },
+          "query": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "caseSensitive": { "type": "boolean" },
+          "wholeWord": { "type": "boolean" }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_page_image",
+      "title": "Get page image",
+      "description": "Render one page as a PNG image (longest side at most 1568 px) with all redactions painted over. Annotations are not drawn.",
+      "kind": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string", "description": "Tab to render. Omit for the active tab." },
+          "page": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["page"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_proposal_status",
+      "title": "Get proposal status",
+      "description": "Check an edit proposal returned with status pending_approval: pending, applied, rejected, failed or stale.",
+      "kind": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "proposalId": { "type": "string" } },
+        "required": ["proposalId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "edit_text",
+      "title": "Edit body text",
+      "description": "Replace a phrase of the page's original body text with new text (cover-and-overwrite, matching the original font size, baseline and background color). targetText must lie on a single line. occurrence picks the Nth match on the page (default 1).",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "page": { "type": "integer", "minimum": 1 },
+          "targetText": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "newText": { "type": "string", "maxLength": 2000 },
+          "occurrence": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["page", "targetText", "newText"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_text_box",
+      "title": "Add text box",
+      "description": "Add a text box annotation. rect is optional (default: near the top-left margin).",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "page": { "type": "integer", "minimum": 1 },
+          "content": { "type": "string", "minLength": 1, "maxLength": 5000 },
+          "rect": { "$ref": "#/$defs/rect" },
+          "style": {
+            "type": "object",
+            "properties": {
+              "fontSize": { "type": "number", "minimum": 4, "maximum": 144 },
+              "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+              "bold": { "type": "boolean" },
+              "italic": { "type": "boolean" },
+              "background": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["page", "content"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_highlight",
+      "title": "Add highlight / underline / strikeout",
+      "description": "Mark text with a highlight, underline or strikeout. textOrRects is either a phrase (every visible occurrence on the page, or only the Nth with occurrence) or an array of rectangles.",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "page": { "type": "integer", "minimum": 1 },
+          "markup": { "type": "string", "enum": ["highlight", "underline", "strikeout"] },
+          "textOrRects": {
+            "oneOf": [
+              { "type": "string", "minLength": 1, "maxLength": 500 },
+              { "type": "array", "items": { "$ref": "#/$defs/rect" }, "minItems": 1, "maxItems": 100 }
+            ]
+          },
+          "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+          "occurrence": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["page", "markup", "textOrRects"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_sticky_note",
+      "title": "Add sticky note",
+      "description": "Attach a sticky note (Markdown and KaTeX math supported) to a page. x, y place the note icon (default: top-right corner).",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "page": { "type": "integer", "minimum": 1 },
+          "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+          "x": { "type": "number" },
+          "y": { "type": "number" }
+        },
+        "required": ["page", "content"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "rotate_pages",
+      "title": "Rotate pages",
+      "description": "Rotate pages clockwise by 90, 180 or 270 degrees.",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "pages": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 1, "maxItems": 5000 },
+          "degrees": { "type": "integer", "enum": [90, 180, 270] }
+        },
+        "required": ["pages", "degrees"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "reorder_pages",
+      "title": "Reorder pages",
+      "description": "Reorder all pages. newOrder lists every current page number exactly once in the new order (e.g. [2,1,3] swaps the first two pages).",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "newOrder": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 1, "maxItems": 5000 }
+        },
+        "required": ["newOrder"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delete_pages",
+      "title": "Delete pages",
+      "description": "Delete pages (with their annotations). At least one page must remain.",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "pages": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 1, "maxItems": 5000 }
+        },
+        "required": ["pages"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "mark_redaction",
+      "title": "Mark redaction areas",
+      "description": "Mark areas for redaction (black boxes shown in the editor). This only proposes the marks: applying permanent redaction and saving the file are always done by the user. Each target is {text} (every visible occurrence), {pattern} (JavaScript regular expression, case-insensitive) or {rect} (needs page). Omit page to search every page for text and pattern targets.",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "page": { "type": "integer", "minimum": 1 },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "oneOf": [
+                { "type": "object", "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 500 } }, "required": ["text"], "additionalProperties": false },
+                { "type": "object", "properties": { "pattern": { "type": "string", "minLength": 1, "maxLength": 200 } }, "required": ["pattern"], "additionalProperties": false },
+                { "type": "object", "properties": { "rect": { "$ref": "#/$defs/rect" } }, "required": ["rect"], "additionalProperties": false }
+              ]
+            }
+          }
+        },
+        "required": ["targets"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jump_to_page",
+      "title": "Jump to page",
+      "description": "Scroll the editor to a page (view only, not an edit).",
+      "kind": "write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": { "type": "string" },
+          "page": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["page"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -7,8 +7,8 @@
  *                            (타입이 빠진 실행 함수를 컴파일 오류로 잡는다)
  *     EXTERNAL_SHORTCUTS     다른 곳(브라우저 기본·인라인 편집기·뷰포트·Space 손)이 처리하는 고정 키. 치트시트와 충돌 검사에만 쓴다
  *     PRESENTATION_COMMANDS  발표 화면(slides.ts)이 처리하는 키. 범위 'presentation' → 전역 키와는 충돌로 보지 않는다
- *   Phase 7 명령도 GLOBAL_COMMANDS에 `define('agent.run', 'ai', '에이전트 실행', 'mod+shift+enter')`처럼 한 줄을 더하면
- *   기본 키·치트시트·툴팁·충돌 검사·사용자 변경이 모두 따라온다.
+ *   새 명령은 GLOBAL_COMMANDS에 `define('ai.cycleEditMode', 'ai', 'AI 편집 권한 바꾸기', 'mod+shift+.')`처럼 한 줄을 더하면
+ *   기본 키·치트시트·툴팁·충돌 검사·사용자 변경이 모두 따라온다 (Phase 7: ai.cycleEditMode·settings.mcp).
  * - 사용자 설정은 바꾼 항목만 저장한다(`ShortcutOverrides`: 명령 ID → 조합 문자열, null = 해제). 기본값 표는 저장하지 않으므로
  *   새 명령이 추가돼도 기존 설정을 덮어쓰지 않고 그 명령의 기본 키가 그대로 적용된다.
  *   우선순위: 고정 키 > 사용자가 바꾼 키 > 바꾸지 않은 기본 키(선언 순서). 밀려난 기본 키는 `shadowed`로 알려 준다.
@@ -177,6 +177,8 @@ export const GLOBAL_COMMANDS = [
   define('tool.highlight', 'tool', '형광펜', 'k'),
   // AI · 일반
   define('ai.togglePanel', 'ai', 'AI 패널 열기/닫기', 'mod+.'),
+  define('ai.cycleEditMode', 'ai', 'AI 편집 권한 바꾸기 (읽기 전용 → 확인 후 적용 → 자동 적용)', 'mod+shift+.'),
+  define('settings.mcp', 'ai', '외부 연동(MCP) 설정 열기', 'mod+shift+,'),
   define('help.shortcuts', 'general', '단축키 설정·목록 열기', 'mod+/'),
   // 편집 (고정: OS·편집 기본 키)
   fixed('edit.undo', 'edit', '실행 취소', 'mod+z'),

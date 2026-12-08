@@ -1,4 +1,4 @@
-# JustPDF — 설계 문서 (v0.7.0)
+# JustPDF — 설계 문서 (v0.7.1)
 
 > 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기
 > Vite 로컬 웹앱과 Tauri v2 설치형 데스크톱 앱(Windows)을 같은 코드로 제공한다
@@ -407,7 +407,7 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
   - Codex: `agent_message` 항목 단위.
   - Antigravity: `step_update`(`agent_response`) `text_delta`(처음에는 Gemini `message` `delta`).
   - Custom: stdout 그대로.
-- **설정 > AI**: CLI 에이전트 영역을 둔다. [자동 찾기](PATH)·버전 표시·[직접 선택](대화상자)·[연결 테스트](제한 플래그 그대로 짧은 질문 1회). 웹은 "데스크톱 설치본 전용 기능"으로 표시한다.
+- **설정 > AI**: CLI 에이전트 영역을 둔다. [자동 찾기] (PATH)·버전 표시·[직접 선택] (대화상자)·[연결 테스트](제한 플래그 그대로 짧은 질문 1회). 웹은 "데스크톱 설치본 전용 기능"으로 표시한다.
 
 **결정 3 — 내장 로컬 MCP 서버** (`src-tauri/src/services/mcp/`, `commands/mcp.rs`)
 - `hyper` 1(HTTP/1.1)로 `127.0.0.1:<포트>`(기본 39217)에만 바인딩한다. **기본값은 꺼짐**이다. 켜 두면 다음 실행 때도 켜진다(`mcp.json`).
@@ -918,7 +918,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
   | Upstage | `https://api.upstage.ai/v1` |
   | Custom / Ollama / vLLM | `http://localhost:11434/v1` · `http://localhost:8000/v1` |
 
-- 키는 `keyVault`(§6)를 거쳐 `localStorage`에만 저장한다(옵션으로 sessionStorage). 코드, 로그, 에러 detail에는 절대 넣지 않는다. 연결 테스트는 `GET /models`를 쓰지 않고 **짧은 채팅 요청(최대 32토큰) 한 번**으로 한다. 키 권한과 모델 이름을 한 번에 확인하기 위해서다(Phase 5 메모). 지연 시간과 응답 모델을 보여 준다.
+- 키는 `keyVault`(§6)를 거쳐 `localStorage`에만 저장한다(옵션으로 sessionStorage). 코드, 로그, 에러 detail에는 절대 넣지 않는다. 연결 테스트는 `GET /models`가 아니라 **짧은 채팅 요청(최대 32토큰) 한 번**으로 한다. 키 권한과 모델 이름을 한 번에 확인하기 위해서다(Phase 5 메모). 지연 시간과 응답 모델을 보여 준다. v0.7.1부터는 테스트에 성공한 뒤 모델 목록(`GET /models` 등)을 따로 받아 드롭다운을 채운다 — §16 "AI UX 다듬기 메모".
 - **스트리밍**: `request()`의 `body` 스트림을 `lib/sse.ts`로 파싱한다(`data:` 줄 버퍼링, `[DONE]`, 오류 이벤트). AbortController로 중지할 수 있다. Markdown은 `react-markdown` + `remark-gfm` + **`remark-math` + `rehype-katex`**(v0.6.1)로 렌더한다. 플러그인 구성은 `lib/markdown/plugins.ts` 한 곳에서 AI 패널과 메모가 같이 쓴다. `$…$`(인라인)·`$$…$$`(블록)를 지원하고, 모델이 자주 내는 `\(…\)`·`\[…\]`와 한 줄짜리 `$$…$$`는 `normalizeMathDelimiters()`가 코드 블록을 건드리지 않고 바꾼다. KaTeX 옵션은 `throwOnError: false`(잘못된 수식은 빨간 원문), `trust: false`(`\href`·`\url` 등 차단), `maxSize`·`maxExpand` 제한이다.
 - **컨텍스트**: 현재 페이지, 범위, 전체, 드래그 선택, 스냅샷 이미지. 페이지 텍스트가 30자 미만이고 이미지가 있으면 **스캔본으로 판정**하고 "OCR 먼저 실행 / Vision 모드로 질문"을 제안한다.
 - **토큰 한도 대응**: `estimateTokens()`는 보수적으로 추정한다(한글 음절 ≈ 1토큰, 그 외 ≈ 3.5자/토큰). 입력이 `contextWindow × 0.6`을 넘으면 **페이지 경계 청킹 → 청크별 요약(동시 2개) → 최종 통합**의 Map-Reduce로 자동 분기하고, 진행 상황("청크 3/8")을 표시한다. Map 결과 합계도 넘치면 범위 지정을 안내한다.
@@ -1089,7 +1089,7 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 
 ---
 
-## 16. 현재 상태 (v0.7.0)
+## 16. 현재 상태 (v0.7.1)
 
 | 단계 | 태그 | 내용 |
 |---|---|---|
@@ -1103,9 +1103,10 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | 단축키 | v0.6.2 (`feature/v0.6.2-shortcuts`) | 선언형 명령 레지스트리, 사용자 지정 단축키(바꾼 항목만 저장), 물리 키 정규화(한글 입력 상태), 설정 > 단축키 탭(치트시트·녹화·충돌 처리), 툴팁 즉시 갱신, Ctrl+. AI 패널·Ctrl+/ 단축키 — §11, 위 "구현 중 확정한 변경 (v0.6.2 …)" |
 | Phase 7 | v0.7.0 (`phase-7/agents-mcp`) | 통합 AI 편집 엔진·권한 3단계, 로컬 CLI 에이전트 브리지(Claude Code·Codex·Gemini·사용자 지정), 내장 로컬 MCP 서버(Streamable HTTP·127.0.0.1·Bearer·도구 15개), 모의 CLI 자동 검증 — 위 "Phase 7 착수 전 확정 사양"·"구현 중 확정한 변경 (Phase 7)" |
 | 공개 정비 | v0.7.0 (`chore/public-release-justpdf`) | JustPDF로 이름·내부 식별자 통일, Apache-2.0 `LICENSE`·`NOTICE`·`THIRD_PARTY_NOTICES.md`, 추적 파일·이력 감사, 공개용 README·`docs/MANUAL_TESTING.md` 분리 — 아래 "공개 정비 메모" |
-| 배포 정비 | v0.7.0 이후 (`chore/release-web-installer`) | GitHub Pages 웹 자동 배포(`deploy-web.yml`), `VITE_BASE_PATH` 하위 경로 빌드, 정적 호스팅 모드(`VITE_HOSTED_WEB`), README "바로 사용하기" — 아래 "배포 정비 메모" |
-| Antigravity CLI | v0.7.0 이후 (`feat/antigravity-cli`) | Gemini CLI 프리셋을 없애고 Antigravity CLI(agy) 프리셋으로 교체 — 도구 없는 에이전트 정의·`--settings` 거부·대화 기록 정리·180 KB 상한·`agy models` 목록, 예전 `gemini-cli` 설정 이전 — 위 "확인한 CLI 사양" |
-| 릴리스 자동화 | v0.7.0 이후 (`chore/ci-release-desktop`) | 태그 push → Windows 러너가 설치 파일·`SHA256SUMS.txt`를 빌드해 Release 초안(`release-desktop.yml`), `npm run release:check`(버전 일치·박힌 버전), 경로 위생 검사, `docs/RELEASING.md` — 아래 "배포 정비 메모" |
+| 배포 정비 | v0.7.1 (`chore/release-web-installer`) | GitHub Pages 웹 자동 배포(`deploy-web.yml`), `VITE_BASE_PATH` 하위 경로 빌드, 정적 호스팅 모드(`VITE_HOSTED_WEB`), README "바로 사용하기" — 아래 "배포 정비 메모" |
+| AI UX 다듬기 | v0.7.1 (`feat/ai-ux-polish`) | AI 사이드 패널 폭 조절, 연결 상태·실패 원인 문구, 모델 목록 자동 조회 드롭다운, 로컬 CLI 다시 찾기(레지스트리 PATH)·경로 입력·3단계 안내, 웹의 데스크톱 전용 안내 — 아래 "AI UX 다듬기 메모" |
+| Antigravity CLI | v0.7.1 (`feat/antigravity-cli`) | Gemini CLI 프리셋을 없애고 Antigravity CLI(agy) 프리셋으로 교체 — 도구 없는 에이전트 정의·`--settings` 거부·대화 기록 정리·180 KB 상한·`agy models` 목록, 예전 `gemini-cli` 설정 이전 — 위 "확인한 CLI 사양" |
+| 릴리스 자동화 | v0.7.1 (`chore/ci-release-desktop`) | 태그 push → Windows 러너가 설치 파일·`SHA256SUMS.txt`를 빌드해 Release 초안(`release-desktop.yml`), `npm run release:check`(버전 일치·박힌 버전), 경로 위생 검사, `docs/RELEASING.md` — 아래 "배포 정비 메모" |
 
 **버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json` 세 곳이 같은 버전을 쓰고, 잠금 파일(`package-lock.json`·`src-tauri/Cargo.lock`)이 따라온다. 코드는 버전을 적지 않고 읽는다 — 데스크톱 UA(`JustPDF/…`)·MCP `serverInfo`·앱 정보 명령은 `CARGO_PKG_VERSION`, 개발 프록시 UA(`JustPDF-Proxy/…`)는 `package.json`. README는 `JustPDF_<버전>_x64-setup.exe` 자리표시와 릴리스 배지를 쓴다. `npm run release:check`가 이 모두를 검사한다(문서의 이력 줄은 제외).
 
@@ -1128,7 +1129,15 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 - **테스트 입력 경로**: 경로 비노출 검사에 쓰는 가짜 절대 경로를 사용자 프로필 형태(`C:\Users\…`)가 아닌 `D:\…`로 바꿨다(의미 동일).
 - **비공개 정보 감사**: 추적 파일·새 파일·커밋 이력 19개 모두에서 실제 API 키·토큰, 로컬 절대 경로, 개인 아이디, PDF·로그·빌드 산출물을 찾지 못했다. 공개 전에 커밋 작성자·커미터와 태그 작성자도 이력 전체에서 공개용 이름과 GitHub noreply 주소로 다시 썼다(트리·날짜·메시지는 그대로).
 
-**배포 정비 메모** (v0.7.0 이후, 명령어 없이 쓰는 배포 경로)
+**AI UX 다듬기 메모** (v0.7.1, `feat/ai-ux-polish`)
+- **패널 폭** (`features/rightpanel/panelWidth.ts`): 왼쪽 가장자리 손잡이(`role="separator"`)를 끌어 300px ~ min(창 너비의 55%, 720px)로 맞춘다. 기본 360px. 더블클릭·Enter는 기본 폭, 방향키·Home·End로도 조절한다. 끄는 동안 글자 선택을 막고, 창 밖에서 놓거나 창이 포커스를 잃어도 끌기를 끝낸다. 값은 `justpdf.ui.v1`에 저장한다.
+- **모델 목록** (`services/ai/modelList.ts`): 연결 테스트(짧은 채팅 요청)에 성공하면 목록을 받는다. OpenAI 호환은 `GET {Base URL}/models`, Gemini는 `/v1beta/models`(`generateContent` 지원만), Anthropic은 `/v1/models`. 임베딩·TTS·이미지 생성 같은 대화에 못 쓰는 모델은 빼고, 프리셋 추천 → 알려진 대화 계열(새것 먼저) → 나머지 순으로 정렬한다. 공급자별로 캐시하고 [목록 새로고침]으로 다시 받는다. 키는 헤더에만 넣는다. 실패해도 대화는 막지 않고 직접 입력으로 바꾼 뒤 까닭을 한 줄로 알린다. Antigravity CLI는 `agy models`(`agent_models` 명령)로 같은 드롭다운을 채운다.
+- **문구**: 연결 상태를 "연결 확인 전 / 연결됨 / 연결 실패"로 통일하고, 실패하면 원인을 한 줄로 보여 준다. 사용자에게 보이는 말을 바꿨다: 프록시 → 로컬 중계 서버, 청크·Map-Reduce → 조각·나눠 요약, 컨텍스트 창 → 한 번에 읽는 양.
+- **로컬 CLI 찾기**: [다시 찾기]가 Windows 레지스트리의 PATH(사용자·시스템)를 다시 읽어, 앱을 다시 시작하지 않아도 새로 설치한 CLI를 찾는다. `.local\bin`·WinGet·npm·pnpm·Volta·nvm·bun·Yarn·scoop 위치도 찾는다. [경로 입력]은 Windows 확인 창에서 허용해야 허용 목록에 들어간다(`agent_allow_executable`). 설정 화면은 설치·로그인 → 다시 찾기 → 연결 테스트의 3단계로 안내한다.
+- **웹**: 로컬 CLI를 고르면 데스크톱 앱 전용 기능임을 알리고 릴리스 링크를 보여 준다. 데스크톱에서는 쓰지 않는 "연결 방식" 선택을 숨긴다.
+- **실측**: 실제 빌드한 설치본으로 `npm run test:desktop` 89개 검사 모두 통과(Antigravity CLI 형식 포함).
+
+**배포 정비 메모** (v0.7.1, 명령어 없이 쓰는 배포 경로)
 - **웹 (GitHub Pages)**: `.github/workflows/deploy-web.yml`이 `main` push·수동 실행 때 `npm ci` → `npm run fetch-assets` → `npm run build`로 빌드해 공식 Pages 액션(`configure-pages` → `upload-pages-artifact` → `deploy-pages`)으로 올린다. 저장소 Settings → Pages의 Source를 "GitHub Actions"로 한 번 바꿔야 한다.
 - **하위 경로**: `VITE_BASE_PATH`가 있을 때만 Vite `base`로 쓴다(`server/basePath.ts`, 앞뒤 `/` 보정). 값이 없으면 기존과 같은 `/`이고, Tauri 빌드(`TAURI_ENV_PLATFORM`)에서는 값이 있어도 무시한다. 앱 자산 경로(폰트·OCR 모델·pdf.js·ORT)는 이미 모두 `import.meta.env.BASE_URL` 기준이었다.
 - **정적 호스팅 모드** (`VITE_HOSTED_WEB=1`, `src/services/platform/web/hostedWeb.ts`): 정적 호스팅에는 같은 출처 프록시가 없다.

@@ -1,0 +1,86 @@
+name: 버그 제보
+description: 잘못 동작하거나 오류가 나는 부분을 알려 주세요.
+title: "[버그] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제보해 주셔서 고맙습니다. 재현할 수 있을 만큼 적어 주시면 가장 빨리 고칠 수 있습니다.
+        **개인 문서·실명·연락처·API 키·내 PC 경로(`C:\Users\...`)는 올리지 마세요.** 필요하면 가상의 내용으로 만든 PDF를 첨부해 주세요.
+        보안 취약점은 공개 이슈 대신 [보안 정책(SECURITY.md)](https://github.com/JUST-PDF/JustPDF/blob/main/SECURITY.md)의 방법으로 알려 주세요.
+  - type: dropdown
+    id: environment
+    attributes:
+      label: 실행 환경
+      options:
+        - Windows 데스크톱 앱 (설치본)
+        - 웹 (just-pdf.github.io)
+        - 직접 빌드 (npm run dev / desktop:dev)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 앱 버전
+      description: "Windows: 설정 > 앱 > 설치된 앱의 JustPDF 버전 또는 받은 설치 파일 이름. 웹: 접속한 날짜. 직접 빌드: 커밋 해시."
+      placeholder: "예: vX.Y.Z / 2026-12-09 접속 / 커밋 abc1234"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS · 브라우저
+      placeholder: "예: Windows 11 24H2 / Chrome 140 / Edge 140"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 절차
+      description: 처음부터 문제가 보일 때까지 순서대로 적어 주세요.
+      placeholder: |
+        1. 샘플 PDF를 연다
+        2. 리본의 [보호·서명] → [영구 마스킹]을 누른다
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 실제 동작
+      description: 오류 문구, 화면 캡처(개인정보를 가린 것), 개발자 도구 콘솔 오류가 있으면 함께 붙여 주세요.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 관련 기능 (선택)
+      multiple: true
+      options:
+        - 뷰어 · 탭 · 검색
+        - 편집 · 페이지 구성
+        - 주석
+        - 영구 마스킹 · Leak Guard
+        - OCR
+        - AI 어시스턴트 (API 공급자)
+        - 로컬 CLI 에이전트
+        - 내장 MCP 서버
+        - 저장 · 인쇄 · 내보내기
+        - 단축키 · 발표 모드
+        - 설치 · 업데이트
+        - 기타
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 확인
+      options:
+        - label: 최신 릴리스(또는 웹 버전)에서도 같은 문제가 생기는 것을 확인했습니다.
+        - label: 첨부한 파일·캡처에 개인정보, API 키, 내 PC 경로가 없습니다.
+          required: true

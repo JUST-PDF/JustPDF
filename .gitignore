@@ -5,6 +5,8 @@ dist-ssr/
 coverage/
 *.tsbuildinfo
 .vite/
+# 릴리스 워크플로가 설치 파일·SHA256SUMS.txt·본문을 모으는 폴더 (.github/workflows/release-desktop.yml)
+release-out/
 
 # copied from node_modules (scripts/copy-vendor-assets.mjs)
 public/vendor/

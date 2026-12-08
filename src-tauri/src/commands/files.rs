@@ -24,10 +24,10 @@ pub struct FilterArg {
     extensions: Vec<String>,
 }
 
-const PATH_HEADER: &str = "x-pdfstudio-path";
-const DIR_HEADER: &str = "x-pdfstudio-dir";
-const NAME_HEADER: &str = "x-pdfstudio-name";
-const STREAM_HEADER: &str = "x-pdfstudio-stream";
+const PATH_HEADER: &str = "x-justpdf-path";
+const DIR_HEADER: &str = "x-justpdf-dir";
+const NAME_HEADER: &str = "x-justpdf-name";
+const STREAM_HEADER: &str = "x-justpdf-stream";
 
 fn not_granted() -> CommandError {
     CommandError::new(ErrorKind::NotGranted, "이 파일에 접근할 권한이 없습니다. 열기 또는 저장 대화상자로 파일을 다시 선택하세요.")

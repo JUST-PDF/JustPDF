@@ -52,7 +52,7 @@ pub fn read(path: &Path) -> Result<Vec<u8>, CommandError> {
 fn temp_path_for(target: &Path) -> Result<PathBuf, CommandError> {
     let dir = target.parent().ok_or_else(|| CommandError::new(ErrorKind::Io, "저장할 폴더를 알 수 없습니다."))?;
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-    Ok(dir.join(format!(".{}.{}-{nanos}.pdfstudio-tmp", file_name_of(target), std::process::id())))
+    Ok(dir.join(format!(".{}.{}-{nanos}.justpdf-tmp", file_name_of(target), std::process::id())))
 }
 
 /// 임시 파일을 대상 경로로 교체. 실패하면 읽기 전용인지 잠겼는지 구분해 알려 준다
@@ -147,7 +147,7 @@ mod tests {
             .unwrap()
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".pdfstudio-tmp"))
+            .filter(|n| n.ends_with(".justpdf-tmp"))
             .collect()
     }
 

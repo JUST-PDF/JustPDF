@@ -1,8 +1,8 @@
 /**
  * API 키 보관소 — 사용자의 API 키는 오직 여기에만 있다.
  *
- *  - 저장 위치: localStorage 'pdfstudio.apiKeys.v1' (기본) 또는 sessionStorage (설정 "탭을 닫으면 키 지우기").
- *    설정 스토어(pdfstudio.settings.v*)·문서 모델(IndexedDB 자동 저장)·AI 대화 기록·zustand 상태에는 키를 두지 않는다.
+ *  - 저장 위치: localStorage 'justpdf.apiKeys.v1' (기본) 또는 sessionStorage (설정 "탭을 닫으면 키 지우기").
+ *    설정 스토어(justpdf.settings.v*)·문서 모델(IndexedDB 자동 저장)·AI 대화 기록·zustand 상태에는 키를 두지 않는다.
  *  - 키를 읽는 곳은 요청 헤더를 만드는 AI 클라이언트 한 곳뿐이다(services/ai/openaiCompatible.ts).
  *  - secrets(): 오류 메시지·콘솔 출력 가리기(redactSecrets)에 쓰는 현재 키 목록.
  *  - 다른 탭에서 키를 바꾸면 storage 이벤트로 구독자에게 알린다.
@@ -14,7 +14,7 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-export const KEY_VAULT_STORAGE_KEY = 'pdfstudio.apiKeys.v1';
+export const KEY_VAULT_STORAGE_KEY = 'justpdf.apiKeys.v1';
 
 type KeyMap = Record<string, string>;
 

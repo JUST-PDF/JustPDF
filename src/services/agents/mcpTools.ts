@@ -1,7 +1,7 @@
 /**
  * MCP 도구 실행 (웹뷰, Phase 7) — Rust MCP 서버(src-tauri/src/services/mcp)가 tools/call을 넘기면 여기서 실행한다.
  *
- *  접근 범위: 지금 PDF Studio 탭에 열려 있는 문서뿐이다 (tabId, 생략 = 활성 탭).
+ *  접근 범위: 지금 JustPDF 탭에 열려 있는 문서뿐이다 (tabId, 생략 = 활성 탭).
  *   파일 경로를 받는 도구가 없고, 결과에도 경로(saveTarget)를 넣지 않는다 — 제목만.
  *  읽기 도구: AI 문맥과 같은 prepareContext(마스킹 구간 제외·`***` 치환·effectiveOcr)와
  *   pageImagePng(레드액션을 칠한 뒤 그린 래스터)만 쓴다. 가린 글자는 읽기·검색·이미지 어디로도 나가지 않는다.
@@ -137,7 +137,7 @@ function activeContext(): CallToolResult {
   const { tabs, activeTabId } = useDocumentsStore.getState();
   const tab = activeTabId ? tabs[activeTabId] : undefined;
   const editMode = useSettingsStore.getState().ai.editMode;
-  if (!tab) return ok({ tabId: null, editMode, message: 'No document is open in PDF Studio.' });
+  if (!tab) return ok({ tabId: null, editMode, message: 'No document is open in JustPDF.' });
   const numberOf = (pageId: string) => tab.model.pages.findIndex((p) => p.id === pageId) + 1;
   const pending = Object.values(useAgentEditsStore.getState().proposals).filter((p) => p.tabId === tab.id && p.status === 'pending').length;
   return ok({
@@ -207,7 +207,7 @@ ${page.text}`;
   const notes: string[] = [];
   if (partialPage !== null) notes.push(`[page ${partialPage} was cut at the ${READ_LIMITS.chars.toLocaleString('en-US')}-character limit]`);
   if (nextPage !== null) notes.push(`[truncated: continue with startPage ${nextPage}]`);
-  if (context.pagesNeedingOcr.length > 0) notes.push(`[pages with no text layer (run OCR in PDF Studio): ${context.pagesNeedingOcr.join(', ')}]`);
+  if (context.pagesNeedingOcr.length > 0) notes.push(`[pages with no text layer (run OCR in JustPDF): ${context.pagesNeedingOcr.join(', ')}]`);
   return { content: [{ type: 'text', text: [blocks.join('\n\n'), ...notes].filter(Boolean).join('\n\n') }], structuredContent: structured };
 }
 
@@ -279,7 +279,7 @@ function fromSubmit(result: SubmitResult): CallToolResult {
       return failure(result.message, { status: 'error', message: result.message });
     case 'pending_approval': {
       const structured = { status: 'pending_approval', proposalId: result.proposalId, summary: result.summary, tabId: result.tabId };
-      return ok(structured, `${JSON.stringify(structured, null, 2)}\n\nWaiting for the user to accept or reject this proposal in PDF Studio. Check with get_proposal_status.`);
+      return ok(structured, `${JSON.stringify(structured, null, 2)}\n\nWaiting for the user to accept or reject this proposal in JustPDF. Check with get_proposal_status.`);
     }
     case 'applied': {
       const structured = { status: 'applied', proposalId: result.proposalId, summary: result.summary, tabId: result.tabId, pagesChanged: result.pagesChanged };

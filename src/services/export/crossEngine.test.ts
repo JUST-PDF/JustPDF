@@ -4,7 +4,7 @@
  * 페이지 회전 0/90/180/270에서 pdf.js와 PDFium(WASM, Chrome의 PDF 엔진)으로 각각 그려
  * 주석마다 "칠해진 픽셀"의 위치(±2px)와 핵심 색(가장 진한 30% 픽셀의 평균)이 같은지 확인한다.
  *
- * PDFSTUDIO_DUMP_DIR 환경 변수를 주면 두 엔진 결과를 나란히 붙인 PNG를 그 폴더에 남긴다 (눈으로 확인용).
+ * JUSTPDF_DUMP_DIR 환경 변수를 주면 두 엔진 결과를 나란히 붙인 PNG를 그 폴더에 남긴다 (눈으로 확인용).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,7 +29,7 @@ import { openPdfium } from './testing/pdfium';
 const SRC = 'src_x' as SourceId;
 const SCALE = 1.5;
 const ROTATIONS: readonly Rotation[] = [0, 90, 180, 270];
-const DUMP_DIR = process.env.PDFSTUDIO_DUMP_DIR;
+const DUMP_DIR = process.env.JUSTPDF_DUMP_DIR;
 
 /* ── 문서 만들기 ─────────────────────────────────────────────── */
 

@@ -1991,6 +1991,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "justpdf"
+version = "0.7.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "dunce",
+ "getrandom 0.3.4",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "percent-encoding",
+ "reqwest",
+ "rfd",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-single-instance",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "keyboard-types"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2592,34 +2620,6 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link 0.2.1",
-]
-
-[[package]]
-name = "pdf-studio"
-version = "0.7.0"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "dunce",
- "getrandom 0.3.4",
- "http-body-util",
- "hyper",
- "hyper-util",
- "percent-encoding",
- "reqwest",
- "rfd",
- "serde",
- "serde_json",
- "subtle",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-single-instance",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "url",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -33,10 +33,10 @@ pub enum BridgeError {
 impl BridgeError {
     pub fn message(self) -> &'static str {
         match self {
-            BridgeError::NotAttached => "PDF Studio window is not ready. Open PDF Studio and try again.",
+            BridgeError::NotAttached => "JustPDF window is not ready. Open JustPDF and try again.",
             BridgeError::Busy => "Too many tool calls are running at once. Try again shortly.",
-            BridgeError::Timeout => "PDF Studio did not answer within 60 seconds.",
-            BridgeError::Closed => "PDF Studio window was reloaded or closed while running the tool.",
+            BridgeError::Timeout => "JustPDF did not answer within 60 seconds.",
+            BridgeError::Closed => "JustPDF window was reloaded or closed while running the tool.",
         }
     }
 }

@@ -130,7 +130,7 @@ function scrubMetadata(meta: DocumentMetadata, secrets: readonly Secret[]): { me
 
 /**
  * 문서 속성 적용. stripAll이면 Info 사전과 XMP 메타데이터 스트림을 파일에서 완전히 지운다.
- * appAnnotations > 0이면 Info에 왕복 표식(/PDFStudioAnnotations)을 남겨 다시 열 때 앱 주석을 복원한다.
+ * appAnnotations > 0이면 Info에 왕복 표식(/JustPDFAnnotations)을 남겨 다시 열 때 앱 주석을 복원한다.
  */
 function applyMetadata(
   out: PDFDocument,
@@ -167,7 +167,7 @@ function applyMetadata(
   setOrClear('Subject', meta.subject, (v) => out.setSubject(v));
   if (meta.keywords.length > 0) out.setKeywords(meta.keywords);
   else info?.delete(PDFName.of('Keywords'));
-  out.setProducer('PDF Studio');
+  out.setProducer('JustPDF');
   if (!out.getCreationDate()) out.setCreationDate(now);
   out.setModificationDate(now);
   const infoDict = context.lookupMaybe(context.trailerInfo.Info, PDFDict);

@@ -48,7 +48,7 @@ export function DesktopOnlyNotice({ what }: { what: string }) {
       <MonitorDown className="mt-0.5 size-4 shrink-0" />
       <div>
         <p className="font-semibold">데스크톱 설치본 전용 기능</p>
-        <p className="mt-0.5">{what} 브라우저에서는 보안상 로컬 프로그램을 실행하거나 로컬 서버를 열 수 없습니다. Windows 설치본(PDF Studio Setup)에서 쓰세요.</p>
+        <p className="mt-0.5">{what} 브라우저에서는 보안상 로컬 프로그램을 실행하거나 로컬 서버를 열 수 없습니다. Windows 설치본(JustPDF Setup)에서 쓰세요.</p>
       </div>
     </div>
   );
@@ -410,7 +410,7 @@ export function McpSection() {
         <ul className="space-y-0.5 text-[11px] text-fg-muted">
           <li className="flex items-start gap-1">
             <ShieldCheck className="mt-0.5 size-3 shrink-0 text-green-600" />
-            지금 PDF Studio 탭에 열려 있는 문서만 보입니다. 파일 경로·최근 파일 목록·디스크의 다른 파일에는 접근할 수 없습니다.
+            지금 JustPDF 탭에 열려 있는 문서만 보입니다. 파일 경로·최근 파일 목록·디스크의 다른 파일에는 접근할 수 없습니다.
           </li>
           <li className="flex items-start gap-1">
             <ShieldCheck className="mt-0.5 size-3 shrink-0 text-green-600" />

@@ -1,5 +1,5 @@
 /**
- * 앱 설정 (localStorage 'pdfstudio.settings.v1', 키 이름은 호환을 위해 유지하고 내용 버전으로 이전한다)
+ * 앱 설정 (localStorage 'justpdf.settings.v1', 키 이름은 호환을 위해 유지하고 내용 버전으로 이전한다)
  * API 키는 여기 두지 않는다 → services/security/keyVault.ts
  *  - v1 → v2: 예전 형식에서 공급자 설정에 들어 있던 apiKey를 키 보관소로 옮기고 설정에서 지운다.
  *  - 저장할 때도 혹시 섞여 들어온 apiKey 필드는 버린다 (partialize).
@@ -109,7 +109,7 @@ export const useSettingsStore = create<SettingsStore>()(
       setShortcuts: (shortcuts) => set({ shortcuts }),
     }),
     {
-      name: 'pdfstudio.settings.v1',
+      name: 'justpdf.settings.v1',
       storage: createJSONStorage(() => localStorage),
       version: 2,
       migrate: (persisted, version) =>

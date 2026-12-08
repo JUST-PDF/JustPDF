@@ -2,7 +2,7 @@
  * 사이드 채팅의 편집 액션 블록 (순수)
  *
  *  - 편집 권한이 ask·auto이고 호출 1회(direct)로 답하는 요청에만 시스템 프롬프트에 도구 설명(editInstructions)을 넣는다.
- *  - 모델은 답 끝에 ```pdfstudio-actions JSON 배열``` 블록을 쓴다. 블록은 답에서 떼어 엔진으로 넘기고, 화면에는 설명 글만 남긴다.
+ *  - 모델은 답 끝에 ```justpdf-actions JSON 배열``` 블록을 쓴다. 블록은 답에서 떼어 엔진으로 넘기고, 화면에는 설명 글만 남긴다.
  *  - 흘러 들어오는 중에는 아직 닫히지 않은 블록도 숨긴다 (JSON 조각이 깜빡이지 않게).
  *  - read-only 모드는 설명을 넣지 않고, 블록이 와도 실행하지 않는다 (떼어 내고 안내만 남긴다).
  */
@@ -10,10 +10,10 @@ import type { AiEditMode } from '../../store/contracts';
 import type { EditAction } from './actions';
 import { COORDINATE_NOTE, EditInputError, parseActionItem, writeToolSummary } from './actions';
 
-export const ACTION_FENCE = 'pdfstudio-actions';
+export const ACTION_FENCE = 'justpdf-actions';
 
-const COMPLETE_BLOCK = /```pdfstudio-actions[^\n]*\n([\s\S]*?)```[ \t]*\n?/g;
-const OPEN_BLOCK = /```pdfstudio-actions[\s\S]*$/;
+const COMPLETE_BLOCK = /```justpdf-actions[^\n]*\n([\s\S]*?)```[ \t]*\n?/g;
+const OPEN_BLOCK = /```justpdf-actions[\s\S]*$/;
 
 /** 닫힌 블록을 떼어 낸다 → 남은 글 + 블록 내용들 */
 export function extractActionBlocks(text: string): { text: string; blocks: string[] } {
@@ -29,7 +29,7 @@ export function extractActionBlocks(text: string): { text: string; blocks: strin
 
 /** 스트리밍 표시용: 블록(작성 중 포함)을 숨기고 자리 표시 */
 export function hideActionBlocks(text: string): string {
-  if (!text.includes('```pdfstudio-actions')) return text;
+  if (!text.includes('```justpdf-actions')) return text;
   const { text: rest } = extractActionBlocks(text);
   return `${rest}\n\n_(편집 제안 작성 중…)_`;
 }
@@ -69,7 +69,7 @@ export function editInstructions(mode: AiEditMode): string {
     '',
     '## 문서 편집 도구',
     '사용자가 문서를 고치거나 표시해 달라고 요청한 경우에만, 답의 맨 끝에 아래 형식의 블록 하나로 편집 액션을 적으세요. 질문·요약·번역 요청에는 블록을 쓰지 마세요.',
-    '```pdfstudio-actions',
+    '```justpdf-actions',
     '[{"tool":"edit_text","page":3,"targetText":"2024년","newText":"2025년"}]',
     '```',
     `- ${mode === 'ask' ? '블록의 편집은 사용자가 확인한 뒤에 적용됩니다.' : '블록의 편집은 바로 적용되고 사용자가 Ctrl+Z로 되돌릴 수 있습니다.'} 블록 밖에는 무엇을 바꾸는지 한두 문장으로 설명하세요.`,

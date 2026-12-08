@@ -113,7 +113,7 @@ export const useUiStore = create<UiStore>()(
       dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
     }),
     {
-      name: 'pdfstudio.ui.v1',
+      name: 'justpdf.ui.v1',
       storage: createJSONStorage(() => localStorage),
       version: 1,
       // 휘발성 상태(대화상자·검색·토스트·드래그)는 저장하지 않는다

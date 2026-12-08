@@ -5,7 +5,7 @@
 //! 대기열에 넣고 기존 창에 알림만 보낸다 → 웹뷰가 같은 명령으로 가져가 **새 탭**으로 연다(새 창 없음).
 //! 이벤트에 경로를 직접 싣지 않고 대기열을 쓰는 이유: 웹뷰가 아직 리스너를 달기 전에 온 요청도 잃지 않기 위해.
 //!
-//! 단일 인스턴스 범위: 데이터 폴더를 바꿔 띄운 실행(PDFSTUDIO_DATA_DIR — E2E 검증 격리·휴대용 실행)은
+//! 단일 인스턴스 범위: 데이터 폴더를 바꿔 띄운 실행(JUSTPDF_DATA_DIR — E2E 검증 격리·휴대용 실행)은
 //! 그 폴더 단위로 따로 묶는다(`instance_identifier`).
 
 use std::path::{Path, PathBuf};
@@ -106,17 +106,17 @@ mod tests {
 
     #[test]
     fn default_run_keeps_app_identifier() {
-        assert_eq!(instance_identifier("com.pdfstudio.app", None), "com.pdfstudio.app");
+        assert_eq!(instance_identifier("io.github.just-pdf.justpdf", None), "io.github.just-pdf.justpdf");
     }
 
     #[test]
     fn custom_data_dir_gets_its_own_instance_scope() {
-        let base = "com.pdfstudio.app";
-        let a = instance_identifier(base, Some(Path::new(r"C:\Temp\pdfstudio-e2e-1\data")));
-        let a_again = instance_identifier(base, Some(Path::new(r"c:/temp/PDFStudio-E2E-1/data/")));
-        let b = instance_identifier(base, Some(Path::new(r"C:\Temp\pdfstudio-e2e-2\data")));
+        let base = "io.github.just-pdf.justpdf";
+        let a = instance_identifier(base, Some(Path::new(r"C:\Temp\justpdf-e2e-1\data")));
+        let a_again = instance_identifier(base, Some(Path::new(r"c:/temp/JustPDF-E2E-1/data/")));
+        let b = instance_identifier(base, Some(Path::new(r"C:\Temp\justpdf-e2e-2\data")));
         assert_ne!(a, base, "설치본과 범위가 겹치면 안 된다");
-        assert!(a.starts_with("com.pdfstudio.app.profile-"), "{a}");
+        assert!(a.starts_with("io.github.just-pdf.justpdf.profile-"), "{a}");
         assert_eq!(a, a_again, "같은 폴더(표기만 다름)는 같은 범위 → 두 번째 실행은 기존 창으로");
         assert_ne!(a, b, "다른 데이터 폴더는 다른 범위");
     }

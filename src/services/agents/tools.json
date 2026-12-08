@@ -4,7 +4,7 @@
     {
       "name": "list_open_documents",
       "title": "List open documents",
-      "description": "List the documents currently open as tabs in PDF Studio. Only these documents are accessible. Returns tabId, title, page count, which tab is active and whether it has unsaved edits.",
+      "description": "List the documents currently open as tabs in JustPDF. Only these documents are accessible. Returns tabId, title, page count, which tab is active and whether it has unsaved edits.",
       "kind": "read",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },

@@ -298,7 +298,7 @@ export function isAnnotationOf<T extends AnnotationType>(a: Annotation, type: T)
   return a.type === type;
 }
 
-/** 내보내기 계층 분류 (Foxit 방식: '편집'은 페이지 콘텐츠, '주석'은 PDF 주석 객체) */
+/** 내보내기 계층 분류 (리본 UI 기반 PDF 편집기의 일반적인 방식: '편집'은 페이지 콘텐츠, '주석'은 PDF 주석 객체) */
 export const ANNOTATION_EXPORT_LAYER = {
   smartTextEdit: 'content',
   text: 'content',

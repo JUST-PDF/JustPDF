@@ -1,11 +1,11 @@
 /**
  * 미리보기용 텍스트 측정. 내보내기와 같은 폰트를 써야 배치가 일치한다.
  *  - 라틴 전용 텍스트 → Helvetica(=Arial 메트릭 호환)
- *  - 그 외(한글 등) → 내보내기와 같은 나눔고딕 (@font-face "PDFStudio KR")
+ *  - 그 외(한글 등) → 내보내기와 같은 나눔고딕 (@font-face "JustPDF KR")
  */
 import type { MeasureText } from '../../lib/decorations/placements';
 
-export const PREVIEW_KR_FAMILY = '"PDFStudio KR", "Malgun Gothic", sans-serif';
+export const PREVIEW_KR_FAMILY = '"JustPDF KR", "Malgun Gothic", sans-serif';
 export const PREVIEW_LATIN_FAMILY = 'Helvetica, Arial, sans-serif';
 
 /** pdf-lib 표준 폰트(WinAnsi)로 그릴 수 있는 문자만 있는지 (근사) */

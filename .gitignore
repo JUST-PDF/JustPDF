@@ -18,7 +18,7 @@ public/models/
 .env
 .env.*
 !.env.example
-.claude/settings.local.json
+.claude/
 
 # editor / OS
 .vscode/*

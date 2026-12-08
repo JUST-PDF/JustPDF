@@ -1,6 +1,6 @@
 /**
- * 자동 E2E 검증용 훅 — PDFSTUDIO_E2E=1로 실행한 데스크톱 앱에서만 불러온다.
- * scripts/e2e-desktop.mjs가 WebView2 DevTools 프로토콜(Runtime.evaluate)로 window.__pdfstudioE2E를 부른다.
+ * 자동 E2E 검증용 훅 — JUSTPDF_E2E=1로 실행한 데스크톱 앱에서만 불러온다.
+ * scripts/e2e-desktop.mjs가 WebView2 DevTools 프로토콜(Runtime.evaluate)로 window.__justpdfE2E를 부른다.
  * 일반 실행에서는 이 모듈을 읽지 않는다 (E2E 모드는 환경 변수로만 켜지고, 그때만 DevTools 포트가 열린다).
  *
  * 화면 클릭 대신 앱이 실제로 쓰는 함수(열기·저장·OCR·AI 스트리밍·인쇄 준비)를 그대로 부른다.
@@ -419,7 +419,7 @@ const api = {
 
   shortcutState() {
     const ui = useUiStore.getState();
-    const raw = localStorage.getItem('pdfstudio.settings.v1');
+    const raw = localStorage.getItem('justpdf.settings.v1');
     let saved: unknown = null;
     try {
       saved = raw ? ((JSON.parse(raw) as { state?: { shortcuts?: unknown } }).state?.shortcuts ?? null) : null;
@@ -654,5 +654,5 @@ export function installE2EHooks(info: { readonly version: string; readonly e2e: 
   document.addEventListener('securitypolicyviolation', (event) => {
     cspViolations.push(`${event.effectiveDirective} ${event.blockedURI}`);
   });
-  Object.assign(window, { __pdfstudioE2E: api });
+  Object.assign(window, { __justpdfE2E: api });
 }

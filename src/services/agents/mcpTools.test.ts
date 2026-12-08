@@ -41,7 +41,7 @@ import { mcpToolDeps, READ_LIMITS, runMcpTool } from './mcpTools';
 
 const SOURCE = 'src_mcp' as SourceId;
 const BIG = 'src_big' as SourceId;
-const SECRET_PATH = 'C:\\Users\\someone\\Private Folder\\계약서.pdf';
+const SECRET_PATH = 'D:\\Private Folder\\계약서.pdf';
 
 class MemoryStorage {
   readonly map = new Map<string, string>();

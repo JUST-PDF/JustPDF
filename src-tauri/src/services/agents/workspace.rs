@@ -1,15 +1,15 @@
-//! 실행마다 만드는 임시 폴더 — `%TEMP%\pdfstudio-agent-<무작위>\`
+//! 실행마다 만드는 임시 폴더 — `%TEMP%\justpdf-agent-<무작위>\`
 //!
 //!  - `work\`  : 빈 폴더. CLI의 작업 폴더(cwd)이자 Codex `-C` (사용자 파일이 하나도 없는 곳에서 실행)
 //!  - `input\page.png|jpg` : 레드액션을 적용한 영역 스냅샷 (Codex `-i`·Custom `{image}`에만)
 //!
 //! 끝·취소·오류 어느 경우든 폴더째 지운다. 앱이 그 전에 죽었을 때를 대비해 시작할 때 오래된 폴더도 지운다
-//! (다른 PDF Studio 인스턴스가 쓰는 중일 수 있으므로 일정 시간이 지난 것만).
+//! (다른 JustPDF 인스턴스가 쓰는 중일 수 있으므로 일정 시간이 지난 것만).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-pub const PREFIX: &str = "pdfstudio-agent-";
+pub const PREFIX: &str = "justpdf-agent-";
 
 pub struct Workspace {
     root: PathBuf,

@@ -8,7 +8,7 @@
  *  API 키는 실행 직전에 키 보관소에서 꺼내 요청 헤더에만 넣는다 (이 스토어·문서 상태에 두지 않음).
  *  AbortController·준비된 문맥(긴 글)은 스토어 밖 Map에 둔다.
  *  편집 액션 블록 (Phase 7): 권한이 ask·auto이고 호출 1회(direct)인 실행에만 편집 도구 설명을 넣고,
- *   답 끝의 ```pdfstudio-actions``` 블록을 떼어 통합 편집 엔진(submitEdits)으로 넘긴다. read-only는 무시한다.
+ *   답 끝의 ```justpdf-actions``` 블록을 떼어 통합 편집 엔진(submitEdits)으로 넘긴다. read-only는 무시한다.
  */
 import { create } from 'zustand';
 import { aiAppError, chatClient } from '../services/ai/openaiCompatible';

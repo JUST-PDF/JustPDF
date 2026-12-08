@@ -18,7 +18,7 @@ pub const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 
-const SERVER_NAME: &str = "pdf-studio";
+const SERVER_NAME: &str = "justpdf";
 const CLIENT_NAME_MAX: usize = 60;
 
 pub enum Outcome {
@@ -44,7 +44,7 @@ fn tool_error(text: &str) -> Value {
 
 fn instructions() -> String {
     format!(
-        "PDF Studio exposes only the documents currently open as tabs in the PDF Studio window (no file paths, no other files). \
+        "JustPDF exposes only the documents currently open as tabs in the JustPDF window (no file paths, no other files). \
          Call list_open_documents or get_active_context first. Redacted content is replaced with *** in every read tool and \
          page images have redactions painted over. Write tools follow the user's AI edit permission mode: read-only rejects \
          them, ask returns {{\"status\":\"pending_approval\",\"proposalId\":…}} until the user accepts in the app (check with \
@@ -104,7 +104,7 @@ pub async fn handle_message(message: Value, bridge: &Bridge, on_client: &(dyn Fn
                 json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": SERVER_NAME, "title": "PDF Studio", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": SERVER_NAME, "title": "JustPDF", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": instructions(),
                 }),
             )
@@ -126,7 +126,7 @@ pub async fn handle_message(message: Value, bridge: &Bridge, on_client: &(dyn Fn
             };
             let result = match bridge.call(name, args).await {
                 Ok(value) if valid_tool_result(&value) => value,
-                Ok(_) => tool_error("PDF Studio returned an invalid tool result."),
+                Ok(_) => tool_error("JustPDF returned an invalid tool result."),
                 Err(error) => tool_error(error.message()),
             };
             reply(id, result)

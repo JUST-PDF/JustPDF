@@ -30,7 +30,7 @@ describe('buildPageTextIndex', () => {
 });
 
 describe('검색 정규식', () => {
-  const index = buildPageTextIndex([item('PDF pdf Pdf-Studio pdfs', 0, 0)]);
+  const index = buildPageTextIndex([item('PDF pdf Pdf-Viewer pdfs', 0, 0)]);
 
   it('대소문자 무시 / 구분', () => {
     expect(findMatches(index, buildSearchRegExp('pdf', OPTS)!)).toHaveLength(4);

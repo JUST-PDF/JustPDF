@@ -10,7 +10,7 @@ export const useClipboardStore = create<ClipboardStore>()((set) => ({
   copy: (items, sourcePageId) =>
     set({
       items: JSON.parse(JSON.stringify(items)) as ClipboardStore['items'],
-      marker: `pdf-studio-objects:${crypto.randomUUID()}`,
+      marker: `justpdf-objects:${crypto.randomUUID()}`,
       copiedAt: Date.now(),
       sourcePageId,
     }),

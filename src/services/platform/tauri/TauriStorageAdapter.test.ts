@@ -19,7 +19,7 @@ interface Call {
   headers: Readonly<Record<string, string>> | undefined;
 }
 
-const DOC = 'C:\\Users\\me\\문서\\보고서 최종.pdf';
+const DOC = 'D:\\문서\\보고서 최종.pdf';
 
 function info(path: string, size = 10): NativeFileInfo {
   return { path, name: path.split('\\').pop() ?? path, size, modifiedMs: 1_700_000_000_000 };
@@ -54,12 +54,12 @@ function fakeRust(options: { dialogPath?: string | null; openPaths?: string[]; f
         }
         case 'write_file': {
           if (options.failWrite) throw options.failWrite;
-          const path = decodeURIComponent(headers?.['x-pdfstudio-path'] ?? '');
+          const path = decodeURIComponent(headers?.['x-justpdf-path'] ?? '');
           disk.set(path, args as Uint8Array);
           return info(path) as T;
         }
         case 'write_file_in_dir': {
-          const path = `${decodeURIComponent(headers?.['x-pdfstudio-dir'] ?? '')}\\${decodeURIComponent(headers?.['x-pdfstudio-name'] ?? '')}`;
+          const path = `${decodeURIComponent(headers?.['x-justpdf-dir'] ?? '')}\\${decodeURIComponent(headers?.['x-justpdf-name'] ?? '')}`;
           disk.set(path, args as Uint8Array);
           return info(path) as T;
         }
@@ -69,7 +69,7 @@ function fakeRust(options: { dialogPath?: string | null; openPaths?: string[]; f
           return id as T;
         }
         case 'write_stream_chunk': {
-          const stream = streams.get(Number(headers?.['x-pdfstudio-stream']));
+          const stream = streams.get(Number(headers?.['x-justpdf-stream']));
           if (!stream) throw { kind: 'aborted', message: '저장이 이미 끝났거나 취소되었습니다.' };
           stream.chunks.push(args as Uint8Array);
           return stream.chunks.reduce((n, c) => n + c.length, 0) as T;
@@ -121,7 +121,7 @@ describe('TauriStorageAdapter — 열기와 Ctrl+S 덮어쓰기', () => {
     expect(result).toEqual({ status: 'saved', ref: { kind: 'tauri-path', path: DOC }, name: '보고서 최종.pdf' });
     expect(rust.calls.map((c) => c.command)).toEqual(['write_file']);
     // 경로(한글·공백)는 헤더에 인코딩, 바이트는 원시 본문
-    expect(rust.calls[0]!.headers).toEqual({ 'x-pdfstudio-path': encodeURIComponent(DOC) });
+    expect(rust.calls[0]!.headers).toEqual({ 'x-justpdf-path': encodeURIComponent(DOC) });
     expect(rust.calls[0]!.args).toBeInstanceOf(Uint8Array);
     expect(text(rust.disk.get(DOC))).toBe('%PDF-edited');
   });
@@ -171,7 +171,7 @@ describe('TauriStorageAdapter — 스트리밍·여러 파일 저장', () => {
     });
     expect(result).toEqual({ status: 'saved', ref: { kind: 'tauri-path', path: target }, name: 'pages.zip' });
     expect(rust.calls.map((c) => c.command)).toEqual(['save_file_dialog', 'write_stream_open', 'write_stream_chunk', 'write_stream_chunk', 'write_stream_finish']);
-    expect(rust.calls[2]!.headers).toEqual({ 'x-pdfstudio-stream': '1' });
+    expect(rust.calls[2]!.headers).toEqual({ 'x-justpdf-stream': '1' });
     expect(text(rust.disk.get(target))).toBe('PK-part1-part2');
   });
 
@@ -205,8 +205,8 @@ describe('TauriStorageAdapter — 스트리밍·여러 파일 저장', () => {
     ]);
     expect(result).toEqual({ status: 'saved', ref: { kind: 'tauri-path', path: 'D:\\분할 결과\\a-1.pdf' }, name: '분할 결과 (2개 파일)' });
     expect(rust.calls[1]!.headers).toEqual({
-      'x-pdfstudio-dir': encodeURIComponent('D:\\분할 결과'),
-      'x-pdfstudio-name': encodeURIComponent('a-1.pdf'),
+      'x-justpdf-dir': encodeURIComponent('D:\\분할 결과'),
+      'x-justpdf-name': encodeURIComponent('a-1.pdf'),
     });
     expect(text(rust.disk.get('D:\\분할 결과\\a-2.pdf'))).toBe('2');
   });

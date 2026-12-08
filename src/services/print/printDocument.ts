@@ -22,8 +22,8 @@ import { runTask } from '../tasks/runTask';
 
 /** 인쇄 해상도 — 글자가 선명하면서 메모리를 지나치게 쓰지 않는 값 (pdf.js 기본 150보다 조금 높게) */
 export const PRINT_DPI = 200;
-const CONTAINER_ID = 'pdfstudio-print';
-const STYLE_ID = 'pdfstudio-print-style';
+const CONTAINER_ID = 'justpdf-print';
+const STYLE_ID = 'justpdf-print-style';
 
 export interface PrintablePage {
   readonly url: string;
@@ -129,7 +129,7 @@ export async function mountPrintView(pages: readonly PrintablePage[], title: str
 
   const images = pages.map((p, i) => {
     const sheet = document.createElement('div');
-    sheet.className = 'ps-sheet';
+    sheet.className = 'justpdf-sheet';
     sheet.style.setProperty('page', sizeName(p));
     // 쪽마다 정확한 용지 크기 (반올림으로 다음 쪽으로 넘치지 않게 2px 여유)
     sheet.style.width = `${p.widthPt.toFixed(2)}pt`;

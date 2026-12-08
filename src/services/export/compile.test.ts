@@ -427,7 +427,7 @@ describe('compileDocument — 문서 속성', () => {
     expect(doc.getAuthor()).toBe('홍길동');
     expect(doc.getSubject()).toBeUndefined();
     expect(doc.getKeywords()).toBe('보고서 2026');
-    expect(doc.getProducer()).toBe('PDF Studio');
+    expect(doc.getProducer()).toBe('JustPDF');
     expect(doc.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
   });
 

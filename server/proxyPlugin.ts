@@ -7,7 +7,7 @@ import { handleProxyPdf } from './proxyPdf.ts';
  * Vite dev/preview 서버에 프록시 미들웨어를 붙인다.
  * 앱 번들에는 포함되지 않으며, Tauri 빌드에서는 NetworkAdapter가 네이티브 HTTP로 대체한다.
  */
-export function pdfStudioProxy(): Plugin {
+export function justPdfProxy(): Plugin {
   const mount = (middlewares: Connect.Server) => {
     // connect는 마운트 경로를 req.url에서 제거한다 → 핸들러는 '/?url=...' 형태를 받음
     middlewares.use('/api/proxy-pdf', (req, res) => {
@@ -23,7 +23,7 @@ export function pdfStudioProxy(): Plugin {
   };
 
   return {
-    name: 'pdf-studio-proxy',
+    name: 'justpdf-proxy',
     configureServer(server) {
       mount(server.middlewares);
     },

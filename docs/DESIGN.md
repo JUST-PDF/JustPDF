@@ -1,8 +1,8 @@
-# PDF Studio — 설계 문서 (v0.7.0)
+# JustPDF — 설계 문서 (v0.7.0)
 
 > 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기
 > Vite 로컬 웹앱과 Tauri v2 설치형 데스크톱 앱(Windows)을 같은 코드로 제공한다
-> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~7 완료 + v0.6.1 폴리싱 + v0.6.2 단축키 사용자 지정**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
+> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~7 완료 + v0.6.1 폴리싱 + v0.6.2 단축키 사용자 지정 + 공개 정비(JustPDF, Apache-2.0)**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
 > 아래 §1~§15는 1단계 설계안을 바탕으로 하되, 구현하면서 바뀐 내용을 반영해 두었다. 단계별 확정 사항은 각 Phase 메모에 있다.
 
 이 문서는 설명과 결정 사항을 담고, **핵심 계약(타입·인터페이스·좌표 변환)은 실제 컴파일되는 코드로 작성**해 두었다. 문서와 코드가 어긋나지 않도록 코드 파일이 단일 진실 공급원(Single Source of Truth)이다.
@@ -57,7 +57,7 @@
   - ② 교차 엔진 렌더 테스트: pdf.js(Firefox 내장 뷰어 엔진)와 PDFium WASM 바인딩(Chrome·Edge 내장 뷰어 엔진)으로 렌더해서 주석마다 칠해진 픽셀의 위치와 색이 두 엔진에서 같은지 비교한다. PDFium 바인딩은 `@embedpdf/pdfium` 2.15.1(MIT)로 확정했다(Phase 4 구현 메모 참고).
 
 ### P3. 재편집 메타데이터 × 레드액션 보안 (Phase 4)
-앱 재편집용 데이터(`/NM pdfstudio:*` 주석 + 앱 JSON)는 **원본 모델을 그대로 직렬화하지 않는다.** 반드시 `sanitizeForEmbed(model, redactions)` 정제 투영을 거친다.
+앱 재편집용 데이터(`/NM justpdf:*` 주석 + 앱 JSON)는 **원본 모델을 그대로 직렬화하지 않는다.** 반드시 `sanitizeForEmbed(model, redactions)` 정제 투영을 거친다.
 
 1. **레드액션 객체는 적용 후 소멸한다.** 영역, `matchedText`, `source` 어느 것도 앱 데이터에 남기지 않는다(가림 상자는 래스터에 이미 구워져 있다).
 2. **스마트 본문 수정의 `originalText`는 앱 데이터에 절대 기록하지 않는다**(`removeOriginal` 여부와 무관). 재편집에는 `originalRect`·`newText`·`style`·`maskColor`만 있으면 된다.
@@ -116,22 +116,22 @@
 - **지우개**: 꼭짓점만 검사해서 단순화로 듬성해진 직선 구간 한가운데를 지울 수 없었다. 또 다른 곳을 지워도 같은 객체의 점 하나짜리 획이 사라졌다. 이제 **선분과 원의 교점**으로 자르고 필압을 보간한다. 빠른 드래그는 반지름 간격으로 보간하고, 렌더 시점 props가 아니라 스토어의 최신 획을 읽는다. 획이 다 지워져 객체가 사라지는 경우까지 드래그 한 번이 Undo 한 단계다.
 
 **기타 결정**
-- 객체 복사·붙여넣기: 객체는 앱 내부 저장소에 두고, OS 클립보드에는 `pdf-studio-objects:<uuid>` 표식 문자열만 쓴다. 다른 탭·페이지로 붙여넣을 수 있고, 다른 프로그램에 그대로 붙여도 무해하다. 입력란에 포커스가 있으면 가로채지 않는다(P5).
+- 객체 복사·붙여넣기: 객체는 앱 내부 저장소에 두고, OS 클립보드에는 `justpdf-objects:<uuid>` 표식 문자열만 쓴다. 다른 탭·페이지로 붙여넣을 수 있고, 다른 프로그램에 그대로 붙여도 무해하다. 입력란에 포커스가 있으면 가로채지 않는다(P5).
 - 생성 도구 중 사각형·원·선·화살표·텍스트 박스·메모·링크·서명은 한 번 쓰면 선택 도구로 돌아간다. 펜·지우개·형광펜·마스킹·본문 수정은 유지된다. 같은 도구 버튼을 다시 누르거나 Esc를 누르면 선택 도구로 돌아간다. 상태 표시줄은 도구별 안내를 보여 준다.
 
 ### 구현 중 확정한 변경 (Phase 4)
 **승인 조건 4가지의 구현**
-- **조건 1 — 재편집 round-trip**: 형광펜(밑줄·취소선 포함)·펜·도형(사각형·타원·선·화살표)·메모·링크를 `/AP`가 있는 네이티브 주석으로 쓴다(`export/nativeAnnotations.ts`). 주석 사전에 `/NM pdfstudio:<id>`와 앱 데이터 `/PDFStudio`(UTF-16BE JSON `{v, fp, a}`)를 넣고, 문서 Info에 `/PDFStudioAnnotations`(개수)를 둔다. 다시 열면 `documents/roundtripImport.extractAppAnnotations`가 이 주석을 모델로 복원하고 렌더용 바이트에서는 떼어 낸다. 그래서 화면에는 앱 레이어 하나만 그려지고(**이중 렌더링 없음**), 지운 주석은 다음 저장에 쓰이지 않는다(**고스트 없음**). 지문 `fp`(Subtype·Rect·M·C·IC·Contents·QuadPoints·InkList·L·F)가 저장 당시와 다르면(다른 프로그램에서 수정) 복원하지 않고 일반 PDF 주석으로 둔 채 앱 데이터만 지운다. JSON이 깨졌거나 버전이 다를 때도 같은 폴백이다. 텍스트 박스·이미지·서명·본문 수정은 계속 페이지 콘텐츠로 평탄화한다.
+- **조건 1 — 재편집 round-trip**: 형광펜(밑줄·취소선 포함)·펜·도형(사각형·타원·선·화살표)·메모·링크를 `/AP`가 있는 네이티브 주석으로 쓴다(`export/nativeAnnotations.ts`). 주석 사전에 `/NM justpdf:<id>`와 앱 데이터 `/JustPDF`(UTF-16BE JSON `{v, fp, a}`)를 넣고, 문서 Info에 `/JustPDFAnnotations`(개수)를 둔다. 다시 열면 `documents/roundtripImport.extractAppAnnotations`가 이 주석을 모델로 복원하고 렌더용 바이트에서는 떼어 낸다. 그래서 화면에는 앱 레이어 하나만 그려지고(**이중 렌더링 없음**), 지운 주석은 다음 저장에 쓰이지 않는다(**고스트 없음**). 지문 `fp`(Subtype·Rect·M·C·IC·Contents·QuadPoints·InkList·L·F)가 저장 당시와 다르면(다른 프로그램에서 수정) 복원하지 않고 일반 PDF 주석으로 둔 채 앱 데이터만 지운다. JSON이 깨졌거나 버전이 다를 때도 같은 폴백이다. 텍스트 박스·이미지·서명·본문 수정은 계속 페이지 콘텐츠로 평탄화한다.
 - **조건 2 — 영구 마스킹**: 마스킹이나 '원문 제거'(본문 수정 속성 바의 토글)가 있는 페이지는 **250 DPI 비트맵**(페이지당 40MP 상한, 아주 큰 페이지는 최저 150 DPI)으로 다시 만든다. 가릴 영역은 픽셀 단계에서 칠하므로 아래 글자·벡터·이미지가 비트맵에 남지 않는다. 페이지 콘텐츠·리소스를 그 비트맵 하나로 바꾸고, 가린 영역과 겹치지 않는 글자만 보이지 않는 텍스트(Tr 3)로 다시 넣어 검색·복사를 유지한다. 겹치는 주석·양식·링크는 지우고, Info·XMP·북마크·워터마크·머리글의 비밀 문구는 `***`로 바꾼다. GC 뒤 **Leak Guard**가 남은 모든 객체(스트림은 Flate·LZW·ASCIIHex·ASCII85·RunLength 해제, UTF-16BE·16진·Latin-1 변형 포함)와 pdf.js 텍스트 추출을 검사한다. 비밀 문구가 본문의 다른 위치에 남아 있으면 **쓰지 않고** Leak Guard 대화상자(남은 쪽 목록 → [모두 마스킹하고 저장/인쇄/압축], Undo 한 단계)를 띄운다. 라틴 낱말 가운데가 잘린 마스킹은 잘린 낱말을 문구에서 뺀다(픽셀은 지움. "Quarterly R" → "Quarterly"). 한글은 낱말 경계가 없으므로 자르지 않는다. 저장 알림에 적용한 쪽 수와 정리한 항목 수를 보여 준다.
-- **조건 3 — 호환성**: `export/crossEngine.test.ts`가 7종(형광펜·밑줄·취소선·펜·사각형·타원·선/화살표)과 테두리 링크·메모를 페이지 회전 0/90/180/270에서 pdf.js와 **PDFium**(`@embedpdf/pdfium` 2.15.1, MIT — Chrome PDF 엔진의 WASM 빌드, 테스트 전용 devDependency)으로 그린다. 주석마다 칠해진 픽셀의 위치(±2px 안에서 양방향 95% 이상 겹침)와 **핵심 색**(가장 진한 30% 픽셀의 평균, 차이 ≤ 24)을 비교한다. 평균 색 대신 핵심 색을 쓰는 이유는 가는 선 가장자리의 안티앨리어싱이 엔진마다 달라 평균이 흔들리기 때문이다(위치는 100% 일치). `PDFSTUDIO_DUMP_DIR`를 주면 두 엔진 결과를 나란히 붙인 PNG를 남긴다.
-  - **AcroForm 한글 값**: 뷰어의 양식 레이어(`viewer/FormLayer.tsx`)에서 입력한 값은 `model.formValues`(키 `원본ID|필드 전체 이름`, 바뀐 필드만)에 들어가고 Undo(2초 병합)·자동 복구된다. 저장할 때 `export/formFill.applyFormValues`가 출력 페이지의 위젯에서 pdf.js와 같은 규칙으로 전체 이름을 만들어 값을 넣는다(복제한 페이지의 복사된 필드 포함). 한글 값은 **나눔고딕 서브셋으로 외관(`/AP`)**을 만들고, DA를 `/PDFStudioKRn` 글꼴로 바꿔 AcroForm `/DR`에 등록한다. 다른 뷰어가 외관을 다시 만들어도 한글 글꼴을 쓰게 하기 위해서다. 라틴만 있는 값은 Helvetica 그대로 둔다. pdf.js와 PDFium(양식 환경 `FPDF_FFLDraw` — Chrome 뷰어와 같은 경로) 모두에서 한글 글리프가 그려지는지 테스트한다.
+- **조건 3 — 호환성**: `export/crossEngine.test.ts`가 7종(형광펜·밑줄·취소선·펜·사각형·타원·선/화살표)과 테두리 링크·메모를 페이지 회전 0/90/180/270에서 pdf.js와 **PDFium**(`@embedpdf/pdfium` 2.15.1, MIT — Chrome PDF 엔진의 WASM 빌드, 테스트 전용 devDependency)으로 그린다. 주석마다 칠해진 픽셀의 위치(±2px 안에서 양방향 95% 이상 겹침)와 **핵심 색**(가장 진한 30% 픽셀의 평균, 차이 ≤ 24)을 비교한다. 평균 색 대신 핵심 색을 쓰는 이유는 가는 선 가장자리의 안티앨리어싱이 엔진마다 달라 평균이 흔들리기 때문이다(위치는 100% 일치). `JUSTPDF_DUMP_DIR`를 주면 두 엔진 결과를 나란히 붙인 PNG를 남긴다.
+  - **AcroForm 한글 값**: 뷰어의 양식 레이어(`viewer/FormLayer.tsx`)에서 입력한 값은 `model.formValues`(키 `원본ID|필드 전체 이름`, 바뀐 필드만)에 들어가고 Undo(2초 병합)·자동 복구된다. 저장할 때 `export/formFill.applyFormValues`가 출력 페이지의 위젯에서 pdf.js와 같은 규칙으로 전체 이름을 만들어 값을 넣는다(복제한 페이지의 복사된 필드 포함). 한글 값은 **나눔고딕 서브셋으로 외관(`/AP`)**을 만들고, DA를 `/JustPDFKRn` 글꼴로 바꿔 AcroForm `/DR`에 등록한다. 다른 뷰어가 외관을 다시 만들어도 한글 글꼴을 쓰게 하기 위해서다. 라틴만 있는 값은 Helvetica 그대로 둔다. pdf.js와 PDFium(양식 환경 `FPDF_FFLDraw` — Chrome 뷰어와 같은 경로) 모두에서 한글 글리프가 그려지는지 테스트한다.
   - 양식 레이어의 화면 표시: 캔버스는 `AnnotationMode.ENABLE`로 원래 외관을 그린다(ENABLE_FORMS는 `annotationCanvasMap` 없이 쓰면 체크박스의 두 상태를 모두 그린다). 그 위의 HTML 입력란은 포커스를 받거나 값이 바뀌기 전까지 투명하다. 값이 바뀐 필드는 원래 외관의 테두리를 남긴 채 안쪽만 덮는다.
 - **조건 4 — 인쇄·압축**
   - **인쇄** (`services/print/printDocument.ts`): `exportTabPdf`로 저장과 똑같이 합성(영구 마스킹·Leak Guard·양식 값·주석 `/AP`·워터마크)한 뒤 페이지마다 200 DPI PNG를 `intent: 'print'`로 그린다(인쇄 플래그가 있는 주석만, 숨긴 주석 제외). 편집이 없는 문서는 열려 있는 원본을 그대로 쓴다(암호 걸린 원본도 인쇄 가능). 크기가 같은 쪽끼리 **이름 붙은 `@page`**로 묶어 가로·세로가 섞인 문서도 쪽마다 용지 방향이 맞다. 인쇄 중에는 문서 제목을 탭 이름으로 바꿔 "PDF로 저장" 기본 파일 이름이 맞게 하고, `afterprint`에서 컨테이너·Object URL을 정리한다. 브라우저 메뉴로 인쇄하면 빈 앱 화면 대신 인쇄 버튼 안내가 나온다. 보기 회전(저장하지 않는 회전)은 인쇄에 들어가지 않는다.
   - **압축** (`services/export/compress.ts`, 대화상자 `dialogs/CompressDialog.tsx`): 저장과 같은 최종 PDF를 합성한 뒤 압축하고, **압축 전·후 크기와 감소율(%)**과 수행한 일(재압축 이미지 수, 합친 중복, 제거한 미리보기·객체)을 보여 준다. 이미지 목표 크기는 이미지가 놓인 **페이지의 긴 변 × 목표 DPI**로 정한다. 페이지를 가득 채워도 목표 DPI 이상이므로 작게 놓인 이미지가 지나치게 뭉개지지 않는다(보수적). 결과가 원본보다 크면 원본을 그대로 돌려준다. 결과는 [새 탭에서 열기](화질 확인)나 [저장…](`이름 (압축).pdf`)으로 내보내고, 열려 있는 문서와 원본 파일은 바꾸지 않는다. 합성 결과는 대화상자가 열려 있는 동안 재사용해 단계를 바꿔 다시 눌러도 합성을 반복하지 않는다. 텍스트·벡터·주석·양식·북마크·재편집 데이터는 그대로이며, 압축한 파일도 앱 주석이 복원되는지 테스트한다. 측정: 스캔 흉내 픽스처 10.2 MB → 균형 276 KB(−97.4%), 최소 용량 94 KB(−99.1%), 무손실 0%(원본 유지).
 
 **검증 중 발견해 고친 결함**
-- **메모 아이콘의 엔진 차이**: `NoRotate` 플래그를 PDFium·Acrobat은 지키지만 pdf.js 캔버스 렌더(인쇄·썸네일·앱 뷰어)는 무시해 회전한 페이지에서 아이콘 방향이 엔진마다 달랐다(교차 엔진 테스트로 발견). 플래그를 쓰지 않고 다른 주석처럼 페이지와 함께 돌게 했다.
+- **메모 아이콘의 엔진 차이**: `NoRotate` 플래그를 PDFium 등 다른 엔진은 지키지만 pdf.js 캔버스 렌더(인쇄·썸네일·앱 뷰어)는 무시해 회전한 페이지에서 아이콘 방향이 엔진마다 달랐다(교차 엔진 테스트로 발견). 플래그를 쓰지 않고 다른 주석처럼 페이지와 함께 돌게 했다.
 - **PDFium의 양식 위젯**: `FPDF_RenderPageBitmap`은 `FPDF_ANNOT`을 줘도 양식 위젯을 그리지 않는다. 테스트 렌더러를 Chrome 뷰어와 같은 순서(일반 렌더 → `FPDF_FFLDraw`)로 바꿔 실제로 한글 값이 그려지는지 확인한다.
 - **잘린 라틴 낱말 때문에 Leak Guard가 놓치던 경우**: "Quarterly R"처럼 낱말 가운데가 잘리면 다른 쪽의 "Quarterly Report"와 낱말 경계 정규식이 맞지 않았다. 잘린 끝 낱말을 비밀 문구에서 빼서 해결했다.
 
@@ -173,7 +173,7 @@
     - 쿠키·Origin·Referer·sec-* 헤더는 넘기지 않고, 아무것도 로그로 남기지 않는다.
   - **실측** (로컬 모의 서버 `npm run mock:ai`, 120 ms 간격 송신): 프록시를 거쳐 첫 이벤트가 8 ms에 왔고, 이후 간격은 120~131 ms였다(버퍼링 없음). 멈추기를 누르면 모의 서버에 "클라이언트가 끊음"이 바로 찍혔다.
   - **키 보관소** (`services/security/keyVault.ts`):
-    - 키는 localStorage `pdfstudio.apiKeys.v1`에만 둔다(옵션: sessionStorage).
+    - 키는 localStorage `justpdf.apiKeys.v1`에만 둔다(옵션: sessionStorage).
     - 설정 스토어·문서 모델(IndexedDB 자동 저장)·AI 대화 기록·zustand 상태에는 키가 없다. 예전 설정의 `apiKey`는 보관소로 옮기고 지운다.
     - 키를 읽는 곳은 요청을 보내기 직전의 AI 클라이언트뿐이다.
     - 화면에는 `••••끝 4자리`만 보이고, 입력란은 저장하는 즉시 비운다.
@@ -237,7 +237,7 @@
 - **대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다.** 열기·저장·폴더 대화상자는 Rust 명령이 띄운다. 웹뷰 코드가 임의 경로(예: `C:\Windows\…`)를 읽거나 쓰려 하면 `not_granted`로 거부한다.
 - **파일 허용 목록** (`services/file_grants.rs`): 웹뷰는 사용자가 직접 고른 파일만 읽고 쓴다. 대상은 대화상자에서 고른 파일, 탐색기에서 끌어다 놓은 파일, 실행 인자(파일 연결·두 번째 실행)로 받은 파일, 폴더 대화상자로 고른 폴더의 바로 아래다. 자동 복구가 원본 경로를 다시 열 수 있도록 목록을 앱 데이터 폴더에 보관한다(최근 파일 1,000개·폴더 100개).
 - **로그 없음**: Rust는 아무것도 출력하지 않는다. E2E가 프로세스 출력 0자를 확인한다.
-- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.7.0). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
+- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `JustPDF/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.7.0). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
 
 **조건별 구현**
 - **조건 1 — 네이티브 NetworkAdapter** (`platform/tauri/TauriNetworkAdapter.ts`)
@@ -249,10 +249,10 @@
   - 프로덕션 앱에는 Vite 프록시가 없으므로 Provider의 `transport: 'proxy'` 설정은 무시한다(CORS 제약 자체가 없음).
 - **조건 2 — 네이티브 StorageAdapter·단일 인스턴스** (`platform/tauri/TauriStorageAdapter.ts`)
   - 연 파일은 `{ kind: 'tauri-path', path }`를 기억한다. `Ctrl+S`는 대화상자 없이 같은 폴더의 임시 파일에 쓰고 `sync_all` → 교체(rename)한다. 쓰다가 실패해도 원본이 깨지지 않는다. 큰 내보내기는 `write_stream_*`로 조각을 이어 쓴다.
-  - **탐색기 드롭**: 웹뷰 HTML5 드롭 대신 Tauri의 네이티브 드래그 이벤트를 쓴다. 경로를 알아야 덮어쓰기가 되기 때문이다. Rust가 경로를 허용 목록에 넣은 뒤 `pdfstudio://files-dropped`(물리 좌표 포함)를 보낸다. 웹뷰는 `devicePixelRatio`로 좌표를 바꾸고, `app/fileDropTargets.ts`가 그 자리의 드롭 영역에 넘긴다(페이지 구성 그리드에 끼워 넣기, 이미지→PDF 목록). 드롭 영역이 아니면 PDF는 새 탭으로, 이미지는 현재 페이지에 넣는다.
-  - **파일 연결·단일 인스턴스**: NSIS 설치 파일이 `.pdf`를 "PDF Studio"(Editor 역할)로 연결한다. 이미 실행 중일 때 다른 PDF를 열면 `tauri-plugin-single-instance`가 두 번째 프로세스의 argv를 기존 프로세스로 넘긴다. 두 번째 프로세스는 바로 끝난다. 기존 창은 앞으로 나오고 `pdfstudio://open-files` → `take_launch_files`로 새 탭을 연다. 이미 열린 경로면 탭을 늘리지 않고 그 탭을 활성화한다(`isSamePath`: 구분자·대소문자 무시).
+  - **탐색기 드롭**: 웹뷰 HTML5 드롭 대신 Tauri의 네이티브 드래그 이벤트를 쓴다. 경로를 알아야 덮어쓰기가 되기 때문이다. Rust가 경로를 허용 목록에 넣은 뒤 `justpdf://files-dropped`(물리 좌표 포함)를 보낸다. 웹뷰는 `devicePixelRatio`로 좌표를 바꾸고, `app/fileDropTargets.ts`가 그 자리의 드롭 영역에 넘긴다(페이지 구성 그리드에 끼워 넣기, 이미지→PDF 목록). 드롭 영역이 아니면 PDF는 새 탭으로, 이미지는 현재 페이지에 넣는다.
+  - **파일 연결·단일 인스턴스**: NSIS 설치 파일이 `.pdf`를 "JustPDF"(Editor 역할)로 연결한다. 이미 실행 중일 때 다른 PDF를 열면 `tauri-plugin-single-instance`가 두 번째 프로세스의 argv를 기존 프로세스로 넘긴다. 두 번째 프로세스는 바로 끝난다. 기존 창은 앞으로 나오고 `justpdf://open-files` → `take_launch_files`로 새 탭을 연다. 이미 열린 경로면 탭을 늘리지 않고 그 탭을 활성화한다(`isSamePath`: 구분자·대소문자 무시).
   - **닫기 확인**: 저장하지 않은 탭이 있으면 창을 닫기 전에 네이티브 확인창(TaskDialog, [저장하지 않고 닫기]/[취소])을 띄운다. 닫을 때는 자동 복구 저장을 마저 끝내고(`flushPersistence`) 창을 없앤다. 그래서 다음 실행 때 복구 대화상자로 되살릴 수 있다.
-  - 창 제목은 `문서 이름 • — PDF Studio`(•는 저장 안 됨)로 활성 탭을 따라간다.
+  - 창 제목은 `문서 이름 • — JustPDF`(•는 저장 안 됨)로 활성 탭을 따라간다.
 - **조건 3 — 오프라인 번들·CSP·WASM**
   - **필수 자산 검사** (`server/desktopBundlePlugin.ts`): 데스크톱 빌드(`TAURI_ENV_PLATFORM`)는 나눔고딕, pdf.js CMap·표준 폰트·wasm·ICC, PP-OCRv5 모델 3개(최소 크기 포함), ORT mjs/wasm이 `public/`에 없으면 빌드를 실패시킨다. 검증용 `fixtures/`는 설치본에서 뺀다. 소스맵도 만들지 않는다.
   - **CSP** (`tauri.conf.json`): `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self' blob:`, `connect-src 'self' ipc: http://ipc.localhost blob: data:`. 외부 출처는 하나도 없다(모든 외부 통신은 Rust를 거친다). `style-src`만 Tauri의 nonce 주입을 끈다(`'unsafe-inline'`이 무시되지 않게).
@@ -261,7 +261,7 @@
 - **조건 4 — 인쇄 머리글·바닥글 제거**: 인쇄 CSS에 `@page { margin: 0; }`을 넣었다. 여백이 없으면 Chromium·WebView2가 날짜·제목·주소·쪽 번호를 찍을 자리가 없다. 웹(Chrome·Edge)과 데스크톱 모두에 적용된다. 쪽 여백은 각 인쇄 페이지 이미지가 이미 갖고 있다.
 - **조건 5 — 웹 타깃 유지**: `createPlatform()`만 비동기로 바뀌었다. Tauri 어댑터는 `detectPlatformKind() === 'tauri'`일 때만 동적 import한다. 그래서 웹 번들에는 `@tauri-apps/api`가 들어가지 않는다. 웹 어댑터·Vite 프록시는 그대로이고, 오류 처리 공통부만 `httpCommon.ts`로 옮겼다.
 
-**실측 (실제 빌드한 `pdf-studio.exe`, `npm run test:desktop` 27개 검사)**
+**실측 (실제 빌드한 `justpdf.exe`, `npm run test:desktop` 27개 검사)**
 - 자산 12종(50 MB)을 앱에서 제공하고, wasm은 `application/wasm`으로 온다. `crossOriginIsolated`와 `SharedArrayBuffer`가 켜진다.
 - **로컬 OCR**: WebGPU로 6.5초, 쪽별 CER 0.74% / 0% / 0%. CSP 위반은 0건이다.
 - **SSE**: 서버가 150 ms 간격으로 보낸 6개 조각이 141~153 ms 간격으로 도착했다(버퍼링 없음). 멈추면 4 ms 안에 서버 쪽 연결이 끊겼다.
@@ -308,7 +308,7 @@
 - **로컬 OCR(바뀐 ORT 경로)**: WebGPU 6.6초, 쪽별 CER 0.74% / 0% / 0%로 Phase 6과 같다.
 
 **검증 중 발견해 고친 결함**
-- **E2E가 설치본 창으로 넘어감 → 데이터 폴더별 단일 인스턴스**: single-instance 플러그인은 앱 identifier로 Windows 뮤텍스 이름을 만든다. 그래서 설치본이 켜져 있으면 `PDFSTUDIO_DATA_DIR`로 따로 띄운 E2E 실행도 인자만 설치본 창에 넘기고 끝났다. 검증용 파일이 사용자의 창에 열리고 E2E는 대상을 찾지 못했다. 데이터 폴더를 지정한 실행은 식별자 뒤에 폴더 경로 해시를 붙여 범위를 나눈다(`services/launch.rs` `instance_identifier`, FNV-1a, 대소문자·구분자 무시). 보통 실행(설치본)의 식별자는 그대로이고, 같은 데이터 폴더끼리는 여전히 한 인스턴스다.
+- **E2E가 설치본 창으로 넘어감 → 데이터 폴더별 단일 인스턴스**: single-instance 플러그인은 앱 identifier로 Windows 뮤텍스 이름을 만든다. 그래서 설치본이 켜져 있으면 `JUSTPDF_DATA_DIR`로 따로 띄운 E2E 실행도 인자만 설치본 창에 넘기고 끝났다. 검증용 파일이 사용자의 창에 열리고 E2E는 대상을 찾지 못했다. 데이터 폴더를 지정한 실행은 식별자 뒤에 폴더 경로 해시를 붙여 범위를 나눈다(`services/launch.rs` `instance_identifier`, FNV-1a, 대소문자·구분자 무시). 보통 실행(설치본)의 식별자는 그대로이고, 같은 데이터 폴더끼리는 여전히 한 인스턴스다.
 - 발표 화면이 "준비 중"에서 멈출 수 있었다. 일부 환경(임베디드 브라우저)에서 `requestFullscreen()` 약속이 끝나지 않았는데 준비가 그것을 기다렸기 때문이다. 전체 화면 진입을 기다리지 않고 준비와 병렬로 돌리도록 바꿨다.
 - 레이저 포인터가 마우스를 움직이지 않고 클릭만 하면 그려지지 않았다. `pointerdown`에서도 점을 찍는다.
 - 한 줄짜리 `$$x$$`가 인라인 수식으로 렌더됐다(remark-math는 `$$`가 줄을 따로 차지해야 블록으로 본다). `normalizeMathDelimiters()`가 블록으로 바꾼다.
@@ -358,7 +358,7 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
 - **Gemini**: 공지에 따르면 2026-06-18부터 무료·Google One 사용자의 Gemini CLI는 Antigravity CLI로 바뀌었다. 미설치라 실제 사양을 확인하지 못했다. 문서 사양으로 프리셋을 두되 "미검증"으로 표시하고, 맞지 않으면 사용자 지정(Custom) 프리셋을 쓰게 한다.
 - **MCP 등록 명령**:
   - Claude Code(`claude mcp add --help`로 확인): `claude mcp add --transport http <이름> <URL> --header "Authorization: Bearer …"`.
-  - Codex(`codex mcp add --help`로 확인): `codex mcp add <이름> --url <URL> --bearer-token-env-var <변수>`. Codex는 토큰을 환경 변수로만 받으므로 `setx PDFSTUDIO_MCP_TOKEN …`도 함께 안내한다.
+  - Codex(`codex mcp add --help`로 확인): `codex mcp add <이름> --url <URL> --bearer-token-env-var <변수>`. Codex는 토큰을 환경 변수로만 받으므로 `setx JUSTPDF_MCP_TOKEN …`도 함께 안내한다.
   - Cursor: `mcp.json`의 `url` + `headers` 형식.
   - Antigravity: `mcp_config.json`의 `serverUrl` + `headers` 형식(공식 문서 기준).
 
@@ -375,7 +375,7 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
   - `jump_to_page`는 문서를 바꾸지 않는 보기 이동이라 히스토리에 남지 않는다. read-only는 거절하고, ask·auto는 바로 실행한다(제안 카드 없음).
   - `mark_redaction`은 마스킹 표시(`RedactionAnnotation`)만 만든다. **영구 마스킹(평탄화 확정)과 디스크 저장(Ctrl+S)은 엔진에 도구가 없다.** 사용자만 실행할 수 있다.
 - **누출 방지(검색 오라클 차단)**: 글자 위치를 찾을 때(`edit_text`·`add_highlight`·`mark_redaction` 텍스트·`search_document`) 가린 영역과 겹치는 일치는 버린다. 마스킹 문구 목록에 든 문구도 버린다. 그래서 AI가 "이 글자가 가려진 자리에 있나"를 성공·실패로 떠볼 수 없다.
-- **채팅 액션 블록**: ask·auto 모드의 direct(호출 1회) 실행에만 시스템 프롬프트에 편집 도구 설명을 넣는다. 모델이 답 끝에 ```` ```pdfstudio-actions ```` JSON 배열 블록을 쓰면, 답에서 떼어 엔진으로 넘긴다. read-only 모드는 설명을 넣지 않고, 블록이 와도 무시한다(답에서는 떼고 안내만 남김).
+- **채팅 액션 블록**: ask·auto 모드의 direct(호출 1회) 실행에만 시스템 프롬프트에 편집 도구 설명을 넣는다. 모델이 답 끝에 ```` ```justpdf-actions ```` JSON 배열 블록을 쓰면, 답에서 떼어 엔진으로 넘긴다. read-only 모드는 설명을 넣지 않고, 블록이 와도 무시한다(답에서는 떼고 안내만 남김).
 - **제안 카드의 전후 미리 보기**: 대상 쪽(최대 2쪽)을 현재 모델과 제안을 적용한 가상 모델(immer `produce`, 커밋 없음)로 각각 `compileDocument(…, { pageIds })` → pdf.js 썸네일로 그린다. 저장본과 같은 파이프라인이라 실제 결과와 같다. 글자 수정은 "전 → 후" 글로, 쪽 순서·삭제는 쪽 번호 줄로도 보여 준다.
 
 **결정 2 — 로컬 CLI 브리지** (`src-tauri/src/services/agents/`, `commands/agents.rs`)
@@ -391,10 +391,10 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
   - 일시 중지 상태에서 Job Object(`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`)에 넣고, 스레드 스냅샷으로 주 스레드를 찾아 재개한다. 그래서 손자 프로세스가 Job 밖에서 생길 틈이 없다.
   - 멈춤·탭 닫기·창 닫기·새로고침·앱 비정상 종료(Job 핸들 닫힘) 때 `TerminateJobObject`로 트리 전체를 끝낸다.
 - **스트리밍**: stdout은 받은 조각을 그대로 Tauri `Channel` raw 메시지로 보낸다(모으지 않음). UTF-8 경계는 웹뷰의 `TextDecoder({stream:true})`가 잇는다. stdin은 별도 작업으로 쓰고 닫는다(64 KB 넘는 입력도 파이프가 막히지 않음). stderr은 오류 안내용으로 마지막 4 KB만 보관하고 기록하지 않는다.
-- **임시 폴더**: 실행마다 `%TEMP%\pdfstudio-agent-<무작위>\`를 만든다.
+- **임시 폴더**: 실행마다 `%TEMP%\justpdf-agent-<무작위>\`를 만든다.
   - `work\`(빈 폴더)는 cwd이자 `-C`다.
   - `input\page.png`는 레드액션을 적용한 스냅샷이고, Codex의 `-i`·Custom의 `{image}`에만 쓴다.
-  - 끝·취소·오류 어느 경우든 폴더째 지운다. 앱이 그 전에 죽었을 때를 대비해 다음 실행 때 오래된 `pdfstudio-agent-*`도 지운다.
+  - 끝·취소·오류 어느 경우든 폴더째 지운다. 앱이 그 전에 죽었을 때를 대비해 다음 실행 때 오래된 `justpdf-agent-*`도 지운다.
 - **출력 해석(웹뷰)**: 프리셋별 줄 파서가 조각을 `ChatFn`의 `onDelta`로 바꾼다. 그래서 기존 러너·실행 계획 카드·청킹·`***` 마스킹·메모 삽입·Markdown+KaTeX를 그대로 쓴다.
   - Claude: `text_delta`.
   - Codex: `agent_message` 항목 단위.
@@ -468,7 +468,7 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
 - **크기**: 설치 파일 22.88 MiB → 22.99 MiB, 실행 파일 26.50 MB → 26.83 MB(hyper·MCP 서버·에이전트 브리지). 모의 CLI는 설치본에 들어가지 않는다(examples).
 - **CLI 브리지** (PATH 맨 앞의 모의 CLI를 앱이 자동으로 찾음, 버전 `9.9.9 (Mock Agent)`):
   - 허용 목록 밖 `cmd.exe`는 프로세스를 띄우기 전에 `not_granted`로 거절된다.
-  - 스캔 문서(OCR) 질문 → 2.8초 동안 화면 갱신 42회(스트리밍), U+FFFD 0개. 작업 폴더는 `%TEMP%\pdfstudio-agent-…\work`(항목 0개), 콘솔 창 없음, Job 개체 안.
+  - 스캔 문서(OCR) 질문 → 2.8초 동안 화면 갱신 42회(스트리밍), U+FFFD 0개. 작업 폴더는 `%TEMP%\justpdf-agent-…\work`(항목 0개), 콘솔 창 없음, Job 개체 안.
   - 2쪽 OCR 낱말 "4127"을 마스킹 표시하면 보낸 글에 "4127"이 없고, 1쪽 "(내선 4127)"은 `***`로 바뀐다(안내: 가린 자리 3곳 제외, 다른 곳 1번 치환).
   - [중지] → 답 `aborted`, 모의 CLI 프로세스 1개 → 0개.
   - 77,900바이트 stdin(64 KB 초과)이 끝까지 전달된다.
@@ -557,7 +557,7 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
 ## 3. 폴더 구조
 
 ```
-pdf-studio/
+justpdf/
 ├─ index.html
 ├─ package.json
 ├─ vite.config.ts              # React · Tailwind v4 · 정적 자산 복사 · 프록시 플러그인
@@ -681,7 +681,7 @@ interface PageRef { id: PageId; content: PageContent; rotation: Rotation }
 | `useDocumentsStore` | 탭 목록·순서·활성 탭, 탭별 `DocModel`·히스토리·보기 상태(줌/스크롤/레이아웃)·선택·페이지 기하 | IndexedDB (autosave) |
 | `useUiStore` | 테마, 리본 탭, 활성 도구 + 도구별 옵션, 좌/우 패널, 대화상자, 검색, 드래그 미리보기, 토스트 | 테마·도구 옵션만 localStorage |
 | `useSettingsStore` | AI Provider 목록(Base URL·Model·전송 방식), OCR·내보내기 설정, 최근 URL. **API 키는 두지 않는다** | localStorage |
-| `keyVault` (스토어 아님, `services/security/keyVault.ts`) | Provider별 API 키. 설정·문서 상태와 격리하고 `subscribe`/`version`으로 UI에 알린다. 콘솔·오류 문구 가림(`secrets()`)의 원천 | localStorage `pdfstudio.apiKeys.v1` (옵션: 이 세션만 → sessionStorage) |
+| `keyVault` (스토어 아님, `services/security/keyVault.ts`) | Provider별 API 키. 설정·문서 상태와 격리하고 `subscribe`/`version`으로 UI에 알린다. 콘솔·오류 문구 가림(`secrets()`)의 원천 | localStorage `justpdf.apiKeys.v1` (옵션: 이 세션만 → sessionStorage) |
 | `useOcrStore` | OCR 작업 큐·진행률·백엔드(webgpu/wasm) | 휘발 |
 | `useAiStore` | 탭별 대화 스레드·스트리밍 상태 | 휘발 |
 | `useSignatureStore` | 서명·도장 보관함 메타 (PNG는 IndexedDB assets) | IndexedDB |
@@ -763,7 +763,7 @@ type FileHandleRef = { kind: 'web-fsa'; handle } | { kind: 'web-blob'; name } | 
 | 동작 | 웹 (Phase 1) | Tauri (Phase 6, [코드](../src/services/platform/tauri/TauriStorageAdapter.ts)) |
 |---|---|---|
 | 열기 | `showOpenFilePicker`, 없으면 `<input type=file>` | Rust `open_file_dialog`(고른 경로를 허용 목록에 넣음) + `read_file`(raw 바이트) |
-| 드롭 | `item.getAsFileSystemHandle()`(덮어쓰기 가능), 없으면 `getAsFile()` | Tauri 네이티브 드래그 이벤트 → `pdfstudio://files-dropped`(경로·좌표) → 드롭 영역 |
+| 드롭 | `item.getAsFileSystemHandle()`(덮어쓰기 가능), 없으면 `getAsFile()` | Tauri 네이티브 드래그 이벤트 → `justpdf://files-dropped`(경로·좌표) → 드롭 영역 |
 | 덮어쓰기 | `handle.requestPermission({mode:'readwrite'})` → `createWritable()` | `write_file(path)`: 같은 폴더 임시 파일 → `sync_all` → 교체 (대화상자 없음) |
 | 다른 이름 | `showSaveFilePicker`, 없으면 `<a download>` | Rust `save_file_dialog` |
 | 여러 파일 | `showDirectoryPicker`, 없으면 파일마다 다운로드 | `pick_folder_dialog` + `write_file_in_dir` |
@@ -880,7 +880,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 10. Leak Guard (레드액션 또는 removeOriginal이 있을 때, 원칙 P3) → 통과해야 저장
 ```
 - **암호화 PDF**: pdf-lib은 복호화하거나 암호화 상태로 저장할 수 없다. 비밀번호로 연 문서는 보기, 주석, OCR, AI만 허용하고, 저장은 "래스터 PDF로 내보내기" 하나로 제한한다. 이 사실을 명시적으로 안내한다.
-- **앱 재편집 round-trip**: 앱이 만든 네이티브 주석에 `/NM pdfstudio:<id>`와 JSON 데이터를 같이 기록한다. 다시 열면 pdf-lib 전처리로 이 주석을 모델로 되살리고 렌더용 바이트에서는 제거한다. 저장했다가 다시 열어도 편집할 수 있다. 기록하는 JSON은 반드시 `sanitizeForEmbed()` 정제를 거친다(원칙 P3: 레드액션 객체·`originalText`·영역과 겹치는 객체 제외).
+- **앱 재편집 round-trip**: 앱이 만든 네이티브 주석에 `/NM justpdf:<id>`와 JSON 데이터를 같이 기록한다. 다시 열면 pdf-lib 전처리로 이 주석을 모델로 되살리고 렌더용 바이트에서는 제거한다. 저장했다가 다시 열어도 편집할 수 있다. 기록하는 JSON은 반드시 `sanitizeForEmbed()` 정제를 거친다(원칙 P3: 레드액션 객체·`originalText`·영역과 겹치는 객체 제외).
 
 ### 10.10 변환 · 압축 · 인쇄
 - **PDF → 이미지**: 최종 PDF를 pdf.js로 렌더한다(150/300 DPI, PNG/JPG). 페이지가 여러 개면 자체 스트리밍 STORE ZIP 작성기(`lib/zip/storeZipWriter.ts`)로 묶는다. 한 장씩 렌더 → 인코딩 → ZIP 항목으로 바로 흘려보내고 매번 해제해서 메모리를 일정하게 유지한다. jszip은 모든 파일을 메모리에 모은 뒤에야 압축을 만들기 때문에 앱에서는 쓰지 않고, 출력 ZIP을 jszip으로 다시 읽는 호환성 테스트에만 쓴다(devDependency).
@@ -918,7 +918,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 - 원클릭 프리셋 5종을 두고, 응답마다 **[현재 페이지에 노트로 삽입]** 버튼으로 `NoteAnnotation(origin: 'ai')`을 만든다.
 
 ### 10.13 자동 저장 · 복구 (IndexedDB)
-- DB `pdf-studio` v1의 저장소: `sources`(sha256 → Blob), `sessions`(tabId → { model, view, title, saveTarget(FileSystemFileHandle 포함), version, savedAt }), `assets`(assetId → Blob), `signatures`.
+- DB `justpdf` v1의 저장소: `sources`(sha256 → Blob), `sessions`(tabId → { model, view, title, saveTarget(FileSystemFileHandle 포함), version, savedAt }), `assets`(assetId → Blob), `signatures`.
 - 모델이 바뀐 탭만 1.5초 디바운스(Phase 3 조건 3: 1~2초)로 세션 JSON을 쓰고, `visibilitychange: hidden`·`pagehide`일 때 대기 중인 저장을 바로 처리한다. 원본 바이트는 처음 열 때 한 번만 저장한다.
 - 정상 저장(Ctrl+S)으로 깨끗해지거나 탭을 닫으면 세션을 삭제한다. 앱이 시작될 때 남아 있는 세션이 있으면 **복구 대화상자**를 띄운다(세션별 복구/버리기, 모두 복구/모두 버리기). 복구한 탭은 같은 TabId를 다시 쓰고 "미저장" 상태로 연다.
 - 저장 용량 초과(`QuotaExceededError`)는 한 번만 안내하고 자동 저장을 멈춘다. 원본·자산은 남은 공간(`navigator.storage.estimate`)이 모자라면 저장을 건너뛴다.
@@ -955,7 +955,7 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 
 **조합 문자열과 정규화** (`comboOf`): 형식은 `mod+alt+shift+키`이고 mod는 Ctrl 또는 ⌘다. 글자·숫자·기호는 `KeyboardEvent.code`(물리 키)로 읽는다. 그래서 한글 입력 상태에서 `key`가 `ㅔ`나 `Process`로 와도 `KeyP` → `p`로 같은 단축키가 된다. Shift+숫자는 자판과 관계없이 숫자로, Ctrl+Shift+=와 숫자패드 +는 `mod+=`로 읽는다. 수정 키 단독, 한/영·한자 키는 단축키로 보지 않는다(null). IME 조합 중(`isComposing`)인 키는 무시한다.
 
-### 11.2 사용자 변경분 (`useSettingsStore.shortcuts`, localStorage `pdfstudio.settings.v1`)
+### 11.2 사용자 변경분 (`useSettingsStore.shortcuts`, localStorage `justpdf.settings.v1`)
 - **바꾼 항목만** `Partial<Record<CommandId, string | null>>`로 저장한다(`null` = 해제). 기본값 표는 저장하지 않는다. 그래서 새 버전에서 명령이나 기본 키가 추가돼도 기존 설정을 덮어쓰지 않고, 새 명령에는 기본 키가 그대로 적용된다.
 - 해석(`resolveShortcuts`) 우선순위는 고정 키 > 사용자가 바꾼 키 > 바꾸지 않은 기본 키(선언 순서)다. 새 기본 키가 사용자가 이미 쓰는 조합이면 그 기본 키만 밀려난다(`shadowed`). 설정 화면은 이것을 "이미 쓰여 이 명령에는 동작하지 않습니다"로 알린다.
 - 고정 명령의 변경값, 모르는 명령 ID(다른 버전에서 저장한 값), 형식이 틀린 값은 적용하지 않는다. 읽을 때 `sanitizeOverrides`(설정 스토어 `merge`)가 틀린 항목만 버리고, 모르는 ID는 보존한다.
@@ -1073,11 +1073,11 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 
 ## 15. 결정 사항 (2026-12-06 확정: 1~4 승인, 5·6은 기본값으로 진행)
 
-1. **주석 저장 방식**: **하이브리드(권장)**. 마크업, 펜, 도형, 노트, 링크는 *네이티브 PDF 주석*(Acrobat/Foxit에서 편집 가능)으로 저장한다. 텍스트 박스, 이미지, 서명, 본문 수정, 워터마크는 *페이지 콘텐츠*로 넣는다. Foxit의 '주석' 탭과 '편집' 탭 구분과 같다. 대안은 전부 평탄화다. 설정에서 바꿀 수 있다.
+1. **주석 저장 방식**: **하이브리드(권장)**. 마크업, 펜, 도형, 노트, 링크는 *네이티브 PDF 주석*(다른 PDF 편집기에서도 편집 가능)으로 저장한다. 텍스트 박스, 이미지, 서명, 본문 수정, 워터마크는 *페이지 콘텐츠*로 넣는다. 리본 UI 기반 PDF 편집기에서 흔한 '주석' 탭과 '편집' 탭 구분과 같다. 대안은 전부 평탄화다. 설정에서 바꿀 수 있다.
 2. **앱 재편집 round-trip**(§10.9): 저장 후 다시 열어도 앱이 만든 주석을 편집할 수 있게 한다. **권장: 포함**(Phase 4).
 3. **스마트 본문 수정 기본 동작**: 가림 + 덧쓰기가 기본이고 "원문 완전 제거"는 옵션이다. **권장: 이대로**.
 4. **로컬 자산 조달**: 폰트와 OCR 모델을 `npm run fetch-assets`로 받는다(체크섬 검증, git 제외). **권장: 이대로**. 직접 파일을 넣는 방식도 지원한다.
-5. **프로젝트명**: 가칭 `pdf-studio` / "PDF Studio".
+5. **프로젝트명**: `justpdf` / "JustPDF" — Apache-2.0 공개 오픈소스(v0.7.0 공개 정비에서 확정).
 6. **추가 의존성 승인**: `@dnd-kit/*`(드래그 정렬), `remark-math` + `rehype-katex` + `katex`(수식 렌더, v0.6.1에서 채택). 오프라인 자산 복사는 플러그인 없이 `scripts/copy-vendor-assets.mjs`(postinstall)로 한다(Phase 1 변경, §1).
 
 ---
@@ -1095,9 +1095,25 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | 폴리싱 | v0.6.1 (`polish/v0.6-ux`) | Space 임시 손, 발표 모드, 데스크톱 탭 단축키, KaTeX 수식, ORT wasm 중복 제거, "새로 열기" 메뉴, 문서 정리 — 위 "구현 중 확정한 변경 (v0.6.1 폴리싱)" |
 | 단축키 | v0.6.2 (`feature/v0.6.2-shortcuts`) | 선언형 명령 레지스트리, 사용자 지정 단축키(바꾼 항목만 저장), 물리 키 정규화(한글 입력 상태), 설정 > 단축키 탭(치트시트·녹화·충돌 처리), 툴팁 즉시 갱신, Ctrl+. AI 패널·Ctrl+/ 단축키 — §11, 위 "구현 중 확정한 변경 (v0.6.2 …)" |
 | Phase 7 | v0.7.0 (`phase-7/agents-mcp`) | 통합 AI 편집 엔진·권한 3단계, 로컬 CLI 에이전트 브리지(Claude Code·Codex·Gemini·사용자 지정), 내장 로컬 MCP 서버(Streamable HTTP·127.0.0.1·Bearer·도구 15개), 모의 CLI 자동 검증 — 위 "Phase 7 착수 전 확정 사양"·"구현 중 확정한 변경 (Phase 7)" |
+| 공개 정비 | v0.7.0 (`chore/public-release-justpdf`) | JustPDF로 이름·내부 식별자 통일, Apache-2.0 `LICENSE`·`NOTICE`·`THIRD_PARTY_NOTICES.md`, 추적 파일·이력 감사, 공개용 README·`docs/MANUAL_TESTING.md` 분리 — 아래 "공개 정비 메모" |
 
-**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.7.0)을 쓴다. 데스크톱 UA(`PDFStudio/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
+**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.7.0)을 쓴다. 데스크톱 UA(`JustPDF/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
 
-**검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets`(`cargo test`는 `--lib` 없이 — 모의 CLI example을 함께 빌드) · `npx tauri build` 후 `npm run test:desktop`(모의 CLI를 빌드한 뒤 실제 빌드한 exe를 CDP로 구동).
+**검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets`(`cargo test`는 `--lib` 없이 — 모의 CLI example을 함께 빌드) · `npm run desktop:build`(= `tauri build` + Rust 경로 접두사 치환) 후 `npm run test:desktop`(모의 CLI를 빌드한 뒤 실제 빌드한 exe를 CDP로 구동).
 
 **남은 위험·다음 후보**: Codex `unified_exec`는 끌 수 없어 읽기 전용 샌드박스·빈 작업 폴더로만 막는다. Gemini CLI 프리셋은 미설치라 문서 사양 기준(미검증)이다. MCP는 상태 없는 JSON 응답만 지원한다(서버 → 클라이언트 SSE·세션 없음).
+
+**공개 정비 메모** (v0.7.0, Apache-2.0 공개 전 첫 정식 정리)
+- **이름·식별자**: 표시명·창 제목(`… — JustPDF`)·`productName`·설치 파일(`JustPDF_<버전>_x64-setup.exe`)·실행 파일(`justpdf.exe`)·파일 연결(`JustPDF.pdf`)·UA(`JustPDF/<버전>`)를 통일했다.
+  - Tauri identifier는 `io.github.just-pdf.justpdf`다(GitHub 조직 `JUST-PDF`, 저장소 <https://github.com/JUST-PDF/JustPDF>). 앱 데이터·WebView2 저장소 폴더가 이 값으로 정해지므로 이후에는 바꾸지 않는다.
+  - 저작권자·게시자 표기는 `JUST-PDF`다(`NOTICE`, `tauri.conf.json` `publisher`·`copyright`, `package.json` `author`, `Cargo.toml` `authors`). 저장소·이슈 URL은 `package.json` `repository`·`homepage`·`bugs`, `Cargo.toml` `repository`, `tauri.conf.json` `bundle.homepage`에 둔다(Cargo는 저장소와 같은 `homepage`를 중복 경고하므로 넣지 않는다).
+  - 내부 식별자도 함께 바꿨다: 이벤트 `justpdf://…`, IndexedDB `justpdf`, localStorage `justpdf.*`, 환경 변수 `JUSTPDF_*`, 액션 블록 ```` ```justpdf-actions ````, MCP 서버 이름 `justpdf`.
+  - PDF 재편집 표식도 바꿨다: `/NM justpdf:<id>`, `/JustPDF`, Info `/JustPDFAnnotations`, 양식 폰트 리소스 `JustPDFKR<n>`.
+- **이전 개발명 데이터와 호환하지 않는다**: 공개 전이라 이전 키·태그를 읽는 코드를 두지 않았다. 이전 빌드의 설정·API 키·자동 복구는 새 앱에서 보이지 않는다. 이전 빌드로 저장한 PDF의 앱 주석은 일반 PDF 주석으로 열린다(재편집 표식 미인식).
+- **라이선스**: 루트에 `LICENSE`(Apache-2.0 전문)·`NOTICE`·`THIRD_PARTY_NOTICES.md`를 두었다. `package.json`·`Cargo.toml`·`tauri.conf.json`(`bundle.license`)은 `Apache-2.0`이다. 고지 목록은 npm `dependencies`의 전이 의존성과 justpdf.exe에 링크되는 Rust 크레이트(normal 의존성) 기준이다.
+- **E2E 자산 검사 보강**: 앱은 없는 경로에도 `index.html`을 200으로 돌려준다. 그래서 pdf.js 6에 없는 표준 폰트 경로가 그동안 "있음"으로 통과했다. 모르는 확장자(`.bcmap`·`.icc`·`.onnx`)는 실제 파일도 `text/html`로 오므로 응답 형식으로도 가릴 수 없다. 이제 받은 바이트 수가 빌드에 들어간 원본(`public/…`) 크기와 같을 때만 통과로 보고, 검사 경로는 실제로 배포되는 `LiberationSans-Regular.ttf`로 바꿨다.
+- **배포 바이너리의 로컬 경로 제거**: Rust는 의존 크레이트의 패닉 위치에 소스 절대 경로를 넣는다. 그래서 그대로 빌드한 `justpdf.exe`에는 `<CARGO_HOME>\registry\src\…` 경로가 313곳 들어 있었고, 이 경로에 빌드한 PC의 Windows 사용자 이름이 포함된다.
+  - 안정판 cargo(1.100.1)는 `trim-paths`를 지원하지 않는다. 그래서 `npm run desktop:build`(`scripts/desktop-build.mjs`)가 `CARGO_ENCODED_RUSTFLAGS`에 `--remap-path-prefix`를 넣는다: `<CARGO_HOME>` → `/cargo`, `<RUSTUP_HOME>` → `/rustup`, 프로젝트 루트 → `/justpdf`. 그 뒤 `tauri build`를 실행한다.
+  - 배포용 빌드는 `npx tauri build`를 직접 부르지 말고 이 명령을 쓴다.
+- **테스트 입력 경로**: 경로 비노출 검사에 쓰는 가짜 절대 경로를 사용자 프로필 형태(`C:\Users\…`)가 아닌 `D:\…`로 바꿨다(의미 동일).
+- **비공개 정보 감사**: 추적 파일·새 파일·커밋 이력 19개 모두에서 실제 API 키·토큰, 로컬 절대 경로, 개인 아이디, PDF·로그·빌드 산출물을 찾지 못했다. 공개 시 드러나는 것은 커밋 작성자 이름·이메일(git 메타데이터)뿐이다.

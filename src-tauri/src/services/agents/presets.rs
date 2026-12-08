@@ -239,7 +239,7 @@ mod tests {
         ArgsInput {
             preset,
             model: None,
-            workdir: Path::new(r"C:\Temp\pdfstudio-agent-x\work"),
+            workdir: Path::new(r"C:\Temp\justpdf-agent-x\work"),
             image_path: None,
             claude_image: false,
             codex_disable: &[],
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn codex_read_only_sandbox_and_empty_workdir_last() {
         let features = vec!["shell_tool".to_owned(), "apps".to_owned()];
-        let image = PathBuf::from(r"C:\Temp\pdfstudio-agent-x\input\page.png");
+        let image = PathBuf::from(r"C:\Temp\justpdf-agent-x\input\page.png");
         let args = strings(&build_args(&ArgsInput { codex_disable: &features, image_path: Some(&image), model: Some("gpt-5"), ..input(Preset::Codex) }));
         assert_eq!(args[0], "exec");
         assert!(args.windows(2).any(|w| w == ["--sandbox", "read-only"]));
@@ -286,7 +286,7 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--disable", "apps"]));
         assert!(args.windows(2).any(|w| w == ["-c", "web_search=\"disabled\""]));
         assert!(args.windows(2).any(|w| w[0] == "-i" && w[1].ends_with("page.png")));
-        assert_eq!(&args[args.len() - 2..], ["-C", r"C:\Temp\pdfstudio-agent-x\work"]);
+        assert_eq!(&args[args.len() - 2..], ["-C", r"C:\Temp\justpdf-agent-x\work"]);
     }
 
     #[test]

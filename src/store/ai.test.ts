@@ -224,7 +224,7 @@ describe('useAiStore', () => {
 });
 
 describe('사이드 채팅 편집 액션 블록 (Phase 7)', () => {
-  const BLOCK = '1쪽을 돌리겠습니다.\n\n```pdfstudio-actions\n[{"tool":"rotate_pages","pages":[1],"degrees":90}]\n```\n';
+  const BLOCK = '1쪽을 돌리겠습니다.\n\n```justpdf-actions\n[{"tool":"rotate_pages","pages":[1],"degrees":90}]\n```\n';
 
   /** 답에 편집 블록을 쓰는 가짜 모델 — 받은 시스템 프롬프트를 남긴다 */
   function answerWithBlock(systems: string[], answer = BLOCK): ChatFn {
@@ -254,7 +254,7 @@ describe('사이드 채팅 편집 액션 블록 (Phase 7)', () => {
     const systems: string[] = [];
     useChat(answerWithBlock(systems));
     const answer = await ask(tabId);
-    expect(systems[0]).toContain('```pdfstudio-actions');
+    expect(systems[0]).toContain('```justpdf-actions');
     expect(answer.status).toBe('done');
     expect(answer.content).toBe('1쪽을 돌리겠습니다.');
     expect(answer.proposalIds).toHaveLength(1);
@@ -277,7 +277,7 @@ describe('사이드 채팅 편집 액션 블록 (Phase 7)', () => {
     const systems: string[] = [];
     useChat(answerWithBlock(systems));
     const answer = await ask(tabId);
-    expect(systems[0]).not.toContain('pdfstudio-actions');
+    expect(systems[0]).not.toContain('justpdf-actions');
     expect(systems[0]).not.toContain('edit_text');
     expect(answer.content).toBe('1쪽을 돌리겠습니다.');
     expect(answer.proposalIds).toEqual([]);
@@ -288,7 +288,7 @@ describe('사이드 채팅 편집 액션 블록 (Phase 7)', () => {
 
   it('형식이 틀린 블록은 하나도 실행하지 않고 이유를 남긴다', async () => {
     const tabId = readyTab('auto');
-    useChat(answerWithBlock([], '돌립니다.\n```pdfstudio-actions\n[{"tool":"rotate_pages","pages":[1],"degrees":90},{"tool":"rotate_pages","pages":[1],"degrees":45}]\n```'));
+    useChat(answerWithBlock([], '돌립니다.\n```justpdf-actions\n[{"tool":"rotate_pages","pages":[1],"degrees":90},{"tool":"rotate_pages","pages":[1],"degrees":45}]\n```'));
     const answer = await ask(tabId);
     expect(answer.notes.join('\n')).toContain('편집 제안을 실행하지 않았습니다');
     expect(useDocumentsStore.getState().tabs[tabId]!.model.pages[0]!.rotation).toBe(0);
@@ -296,7 +296,7 @@ describe('사이드 채팅 편집 액션 블록 (Phase 7)', () => {
 
   it('채팅에서는 다른 탭을 편집할 수 없다', async () => {
     const tabId = readyTab('auto');
-    useChat(answerWithBlock([], '```pdfstudio-actions\n[{"tool":"rotate_pages","tabId":"tab_other","pages":[1],"degrees":90}]\n```'));
+    useChat(answerWithBlock([], '```justpdf-actions\n[{"tool":"rotate_pages","tabId":"tab_other","pages":[1],"degrees":90}]\n```'));
     const answer = await ask(tabId);
     expect(answer.notes.join('\n')).toContain('이 탭의 문서만');
     expect(useDocumentsStore.getState().tabs[tabId]!.model.pages[0]!.rotation).toBe(0);

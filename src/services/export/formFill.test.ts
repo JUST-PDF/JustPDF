@@ -142,7 +142,7 @@ describe('양식 값 키·편집 판정 (순수 함수)', () => {
   });
 
   it('DA 글꼴만 바꾸고 크기·색은 유지', () => {
-    expect(withDaFont('/Helv 12 Tf 0 0 1 rg', 'PDFStudioKR1')).toBe('/PDFStudioKR1 12 Tf 0 0 1 rg');
+    expect(withDaFont('/Helv 12 Tf 0 0 1 rg', 'JustPDFKR1')).toBe('/JustPDFKR1 12 Tf 0 0 1 rg');
     expect(withDaFont('0 g /Helv 0 Tf', 'K')).toBe('0 g /K 0 Tf');
     expect(withDaFont(null, 'K')).toBe('/K 0 Tf 0 g');
     expect(withDaFont('1 0 0 rg', 'K')).toBe('/K 0 Tf 1 0 0 rg');
@@ -207,13 +207,13 @@ describe.skipIf(!hasKoreanFont)('AcroForm 값 반영', () => {
     expect(apFonts.some((n) => n.includes('NanumGothic'))).toBe(true);
     const daRaw = nameField.acroField.dict.lookup(PDFName.of('DA'));
     const da = daRaw instanceof PDFString || daRaw instanceof PDFHexString ? daRaw.decodeText() : '';
-    expect(da).toMatch(/(^|\s)\/PDFStudioKR1 [\d.]+ Tf/);
+    expect(da).toMatch(/(^|\s)\/JustPDFKR1 [\d.]+ Tf/);
     expect(da).not.toContain('/Helv');
     const dr = reread.catalog.getOrCreateAcroForm().dict.lookup(PDFName.of('DR'));
     expect(fontBaseNames(dr).some((n) => n.includes('NanumGothic'))).toBe(true);
     // 라틴 값만 있는 드롭다운은 표준 Helvetica 그대로 (DA 변경 없음)
     const cityDaRaw = form.getDropdown('city').acroField.dict.lookup(PDFName.of('DA'));
-    expect(cityDaRaw instanceof PDFString ? cityDaRaw.decodeText() : '').not.toContain('PDFStudioKR');
+    expect(cityDaRaw instanceof PDFString ? cityDaRaw.decodeText() : '').not.toContain('JustPDFKR');
 
     // pdf.js: 값을 읽고, 외관을 그리면 한글 글리프가 실제로 칠해진다
     const { doc, destroy } = await openNodePdf(out);

@@ -49,7 +49,7 @@ export function desktopBundle(): Plugin {
   let publicDir = 'public';
   let root = process.cwd();
   return {
-    name: 'pdf-studio-desktop-bundle',
+    name: 'justpdf-desktop-bundle',
     apply: 'build',
     configResolved(config) {
       root = config.root;

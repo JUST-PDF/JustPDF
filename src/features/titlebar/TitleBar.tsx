@@ -209,7 +209,7 @@ export function TitleBar() {
       <div className="flex items-center gap-0.5 self-center pr-2">
         <div className="mr-1 flex items-center gap-1.5 pr-1 text-sm font-semibold">
           <span className="grid size-5 place-items-center rounded bg-accent text-[10px] font-bold text-accent-fg">P</span>
-          <span className="hidden md:inline">PDF Studio</span>
+          <span className="hidden md:inline">JustPDF</span>
         </div>
         <IconButton icon={Save} label="저장" command="file.save" disabled={!flags.ready} onClick={() => saveActive(false)} />
         <IconButton icon={Undo2} label="실행 취소" command="edit.undo" disabled={!flags.canUndo} onClick={undo} />

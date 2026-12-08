@@ -8,8 +8,8 @@
  *  - Antigravity: mcp_config.json `mcpServers.<이름>.serverUrl` + `headers`
  */
 
-export const MCP_SERVER_NAME = 'pdf-studio';
-export const MCP_TOKEN_ENV = 'PDFSTUDIO_MCP_TOKEN';
+export const MCP_SERVER_NAME = 'justpdf';
+export const MCP_TOKEN_ENV = 'JUSTPDF_MCP_TOKEN';
 
 export type McpClientId = 'claude-code' | 'codex' | 'cursor' | 'antigravity';
 

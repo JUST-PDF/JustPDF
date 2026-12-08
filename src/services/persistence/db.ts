@@ -57,7 +57,7 @@ export interface StudioDB extends DBSchema {
   signatures: { key: string; value: SignatureRecord };
 }
 
-export const DB_NAME = 'pdf-studio';
+export const DB_NAME = 'justpdf';
 export const DB_VERSION = 1;
 
 export function openStudioDb(name: string = DB_NAME): Promise<IDBPDatabase<StudioDB>> {

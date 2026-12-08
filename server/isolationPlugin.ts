@@ -26,7 +26,7 @@ export function crossOriginIsolation(): Plugin {
     });
   };
   return {
-    name: 'pdf-studio-cross-origin-isolation',
+    name: 'justpdf-cross-origin-isolation',
     configureServer(server) {
       mount(server.middlewares);
     },

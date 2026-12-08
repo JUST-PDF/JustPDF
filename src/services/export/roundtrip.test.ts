@@ -131,7 +131,7 @@ function infoMarker(doc: PDFDocument): string | undefined {
   return value === undefined ? undefined : textOf(value);
 }
 
-/** 파일 안 모든 간접 객체 중 앱 데이터(/NM pdfstudio:, /PDFStudio)가 남은 사전 수 */
+/** 파일 안 모든 간접 객체 중 앱 데이터(/NM justpdf:, /JustPDF)가 남은 사전 수 */
 function appDataLeftovers(doc: PDFDocument): number {
   return doc.context.enumerateIndirectObjects().filter(([, obj]) => {
     const dict = obj instanceof PDFDict ? obj : obj instanceof PDFStream ? obj.dict : null;

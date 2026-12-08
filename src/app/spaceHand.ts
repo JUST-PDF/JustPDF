@@ -1,5 +1,5 @@
 /**
- * Space를 누르고 있는 동안 임시 손 도구 (Acrobat·Photoshop과 같은 동작)
+ * Space를 누르고 있는 동안 임시 손 도구 (일반적인 문서·그래픽 편집기와 같은 동작)
  *
  * - 입력 요소(<input>·<textarea>·<select>·contenteditable)와 대화상자·메뉴 밖에서, 문서를 보고 있는 동안
  *   Space의 keydown(첫 입력과 자동 반복 e.repeat 모두)·keyup에서 preventDefault 한다.

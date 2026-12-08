@@ -5,10 +5,10 @@ import { defineConfig } from 'vitest/config';
 import { katexWoff2Only, noDuplicateOrtWasm } from './server/bundleTrimPlugin.ts';
 import { desktopBundle, isDesktopBuild } from './server/desktopBundlePlugin.ts';
 import { crossOriginIsolation } from './server/isolationPlugin.ts';
-import { pdfStudioProxy } from './server/proxyPlugin.ts';
+import { justPdfProxy } from './server/proxyPlugin.ts';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), crossOriginIsolation(), pdfStudioProxy(), desktopBundle(), katexWoff2Only(), noDuplicateOrtWasm()],
+  plugins: [react(), tailwindcss(), crossOriginIsolation(), justPdfProxy(), desktopBundle(), katexWoff2Only(), noDuplicateOrtWasm()],
   resolve: {
     // onnxruntime-web: wasm을 품지 않는 외부 wasm용 빌드(ort.min.mjs) — 런타임은 env.wasm.wasmPaths(public/vendor/ort)에서만 불러온다
     // (기본 ort.bundle.min.mjs는 같은 29.5MB wasm을 dist/assets에 한 번 더 내보낸다, server/bundleTrimPlugin.ts)

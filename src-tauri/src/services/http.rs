@@ -344,7 +344,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn forbidden_headers_are_not_forwarded_and_no_accept_encoding() {
         let (url, server) = serve_once(vec!["ok"], Duration::from_millis(1), SSE_HEAD).await;
-        let client = build_client("PDFStudio-test").unwrap();
+        let client = build_client("JustPDF-test").unwrap();
         let mut request = spec(url);
         request.headers = vec![
             ("Authorization".into(), "Bearer sk-test-secret".into()),
@@ -359,7 +359,7 @@ mod tests {
         assert!(!raw.contains("cookie:"));
         assert!(!raw.contains("origin:"));
         assert!(!raw.contains("accept-encoding"), "압축 요청을 보내면 SSE가 압축 단계에서 모일 수 있다: {raw}");
-        assert!(raw.contains("user-agent: pdfstudio-test"));
+        assert!(raw.contains("user-agent: justpdf-test"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

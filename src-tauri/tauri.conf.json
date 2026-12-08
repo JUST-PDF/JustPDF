@@ -1,9 +1,9 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "PDF Studio",
-  "mainBinaryName": "pdf-studio",
+  "productName": "JustPDF",
+  "mainBinaryName": "justpdf",
   "version": "0.7.0",
-  "identifier": "com.pdfstudio.desktop",
+  "identifier": "io.github.just-pdf.justpdf",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "PDF Studio",
+        "title": "JustPDF",
         "width": 1360,
         "height": 860,
         "minWidth": 960,
@@ -52,8 +52,10 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "PDF Studio",
-    "copyright": "© 2026 PDF Studio",
+    "publisher": "JUST-PDF",
+    "copyright": "Copyright 2026 JUST-PDF",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/JUST-PDF/JustPDF",
     "category": "Productivity",
     "shortDescription": "로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기",
     "longDescription": "PDF 보기·편집·주석·영구 마스킹·로컬 OCR(PP-OCRv5)·AI 요약을 인터넷 없이도 쓸 수 있는 데스크톱 앱",
@@ -61,7 +63,7 @@
     "fileAssociations": [
       {
         "ext": ["pdf"],
-        "name": "PDFStudio.pdf",
+        "name": "JustPDF.pdf",
         "description": "PDF 문서",
         "role": "Editor",
         "mimeType": "application/pdf"

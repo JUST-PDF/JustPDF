@@ -34,8 +34,8 @@ const outDir = join(root, 'public', 'fixtures');
 
 async function makeLarge() {
   const doc = await PDFDocument.create();
-  doc.setTitle('PDF Studio 300 page fixture');
-  doc.setAuthor('pdf-studio fixtures');
+  doc.setTitle('JustPDF 300 page fixture');
+  doc.setAuthor('justpdf fixtures');
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const pages = [];
@@ -223,7 +223,7 @@ function photoCanvas(width, height, seed) {
 
 async function makeScan() {
   const doc = await PDFDocument.create();
-  doc.setTitle('PDF Studio scan fixture');
+  doc.setTitle('JustPDF scan fixture');
   const font = await doc.embedFont(StandardFonts.Helvetica);
 
   // 1쪽: Letter 가득 200DPI 사진, 무손실 Flate (RGB)
@@ -275,7 +275,7 @@ const OCR_PAGES = [
       '4. 일정: 1단계 시범 적용 12월 15일, 2단계 전사 확대 2027년 2월',
       '5. 담당: 정보보호팀 김하늘 (내선 4127), 문서관리팀 이준서',
       '6. 비고: 개인정보가 들어 있는 페이지는 먼저 마스킹한 뒤 처리한다.',
-      'PDF Studio 0.5 기준 목표 처리 속도는 쪽당 3초 이하이다.',
+      'JustPDF 0.5 기준 목표 처리 속도는 쪽당 3초 이하이다.',
     ],
     note: '※ 이 문서는 OCR 통합 시험용으로 만든 가상의 자료입니다.',
   },

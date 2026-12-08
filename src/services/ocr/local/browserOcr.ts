@@ -105,7 +105,7 @@ async function detectEnvironment(): Promise<RuntimeEnvironment> {
 }
 
 const deps: LocalOcrClientDeps = {
-  createWorker: () => new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module', name: 'pdfstudio-ocr' }) as unknown as WorkerLike,
+  createWorker: () => new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module', name: 'justpdf-ocr' }) as unknown as WorkerLike,
   loadModels,
   environment: detectEnvironment,
   // 절대 URL: 개발 서버가 동적 import에 ?import 꼬리표를 붙이지 않게 하고, pthread 워커도 같은 파일을 쓰게 한다

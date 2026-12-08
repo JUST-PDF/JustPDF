@@ -107,7 +107,7 @@ export function slideCommandForKey(
 
 const clampIndex = (index: number, count: number) => Math.max(0, Math.min(index, count - 1));
 
-/** 명령 적용. 화면을 가린 동안의 이동 명령은 가림만 푼다 (PowerPoint와 같음 — 청중이 모르게 쪽이 넘어가지 않게) */
+/** 명령 적용. 화면을 가린 동안의 이동 명령은 가림만 푼다 (일반적인 발표 프로그램과 같음 — 청중이 모르게 쪽이 넘어가지 않게) */
 export function applySlideCommand(state: SlideState, command: SlideCommand): SlideState {
   const move = (index: number): SlideState =>
     state.blank ? { ...state, blank: null, digits: '' } : { ...state, index: clampIndex(index, state.count), digits: '' };

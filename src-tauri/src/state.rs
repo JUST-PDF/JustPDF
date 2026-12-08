@@ -105,13 +105,13 @@ pub struct AppState {
     pub streams: WriteStreams,
     pub grants: FileGrants,
     pub launch: LaunchQueue,
-    /// 자동 E2E 검증 모드 (환경 변수 PDFSTUDIO_E2E=1) — 웹뷰가 검증용 훅을 연다
+    /// 자동 E2E 검증 모드 (환경 변수 JUSTPDF_E2E=1) — 웹뷰가 검증용 훅을 연다
     pub e2e: bool,
 }
 
 impl AppState {
     pub fn new(data_dir: PathBuf, e2e: bool) -> Result<Self, CommandError> {
-        let user_agent = format!("PDFStudio/{} (Windows; desktop)", env!("CARGO_PKG_VERSION"));
+        let user_agent = format!("JustPDF/{} (Windows; desktop)", env!("CARGO_PKG_VERSION"));
         Ok(Self {
             client: http::build_client(&user_agent)?,
             http: Arc::new(TaskRegistry::default()),

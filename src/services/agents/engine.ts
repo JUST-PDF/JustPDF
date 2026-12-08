@@ -86,7 +86,7 @@ export type SubmitResult =
   | { readonly status: 'applied'; readonly proposalId: string; readonly summary: string; readonly tabId: TabId; readonly pagesChanged: number }
   | { readonly status: 'done'; readonly message: string };
 
-export const READ_ONLY_MESSAGE = '읽기 전용 모드라 편집할 수 없습니다. PDF Studio의 AI 패널 위쪽이나 설정 > 외부 연동(MCP)에서 권한을 바꿀 수 있습니다.';
+export const READ_ONLY_MESSAGE = '읽기 전용 모드라 편집할 수 없습니다. JustPDF의 AI 패널 위쪽이나 설정 > 외부 연동(MCP)에서 권한을 바꿀 수 있습니다.';
 
 /** 한 번에 만들 수 있는 사각형·주석 상한 (지나치게 넓은 패턴 방지) */
 const MAX_TOTAL_RECTS = 2000;

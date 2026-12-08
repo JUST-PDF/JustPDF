@@ -29,10 +29,10 @@ export interface NativeFileInfo {
   readonly modifiedMs: number | null;
 }
 
-const PATH_HEADER = 'x-pdfstudio-path';
-const DIR_HEADER = 'x-pdfstudio-dir';
-const NAME_HEADER = 'x-pdfstudio-name';
-const STREAM_HEADER = 'x-pdfstudio-stream';
+const PATH_HEADER = 'x-justpdf-path';
+const DIR_HEADER = 'x-justpdf-dir';
+const NAME_HEADER = 'x-justpdf-name';
+const STREAM_HEADER = 'x-justpdf-stream';
 
 function filterArgs(filters: readonly FileTypeFilter[]) {
   return filters.map((f) => ({ name: f.description, extensions: f.extensions.map((e) => e.replace(/^\./, '')) }));
@@ -108,7 +108,7 @@ export class TauriStorageAdapter implements StorageAdapter {
   }
 
   /**
-   * 데스크톱에서는 탐색기 드롭이 네이티브 이벤트(pdfstudio://files-dropped, 경로 포함)로 온다.
+   * 데스크톱에서는 탐색기 드롭이 네이티브 이벤트(justpdf://files-dropped, 경로 포함)로 온다.
    * 이 경로는 HTML 드롭(경로 없음)이 들어온 드문 경우용 — 덮어쓰기는 안 되고 "다른 이름으로 저장".
    */
   async readDropped(dataTransfer: DataTransfer): Promise<OpenedFile[]> {

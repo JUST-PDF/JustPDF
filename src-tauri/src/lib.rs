@@ -1,4 +1,4 @@
-//! PDF Studio 데스크톱 (Tauri v2) — Rust 백엔드
+//! JustPDF 데스크톱 (Tauri v2) — Rust 백엔드
 //!
 //! 구조 (기능별 모듈, Phase 7 확장 대비)
 //! ```text
@@ -37,13 +37,13 @@ use crate::services::{agents, file_io, launch};
 use crate::state::AppState;
 
 /// 두 번째 실행·파일 연결로 파일이 들어왔음을 알림 (경로는 take_launch_files로 가져간다)
-pub const EVENT_OPEN_FILES: &str = "pdfstudio://open-files";
+pub const EVENT_OPEN_FILES: &str = "justpdf://open-files";
 /// 탐색기에서 끌어다 놓은 파일 (허용 목록에 넣은 뒤 보낸다 → 웹뷰가 곧바로 읽을 수 있다)
-pub const EVENT_FILES_DROPPED: &str = "pdfstudio://files-dropped";
+pub const EVENT_FILES_DROPPED: &str = "justpdf://files-dropped";
 
 const MAIN_WINDOW: &str = "main";
 /// 데이터 폴더 바꾸기 (E2E 검증 격리·휴대용 실행). 단일 인스턴스 범위도 이 폴더 단위로 나뉜다 (launch::instance_identifier)
-const DATA_DIR_ENV: &str = "PDFSTUDIO_DATA_DIR";
+const DATA_DIR_ENV: &str = "JUSTPDF_DATA_DIR";
 /// wry 기본값과 같다 (직접 인자를 줄 때도 유지해야 함): 미니 메뉴·PDF UI·SmartScreen 끄기
 const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
@@ -108,7 +108,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         None => app.path().app_data_dir()?,
     };
     std::fs::create_dir_all(&data_dir)?;
-    let e2e = env_flag("PDFSTUDIO_E2E");
+    let e2e = env_flag("JUSTPDF_E2E");
     let state = AppState::new(data_dir, e2e)?;
     // 앱이 비정상 종료해 남은 CLI 임시 폴더 정리 (다른 인스턴스가 쓰는 중일 수 있어 6시간 넘은 것만)
     let temp_base = state.agents.temp_base().to_path_buf();
@@ -137,8 +137,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(dir) = custom_data_dir {
         builder = builder.data_directory(dir.join("webview"));
     }
-    // PDFSTUDIO_E2E_CDP_PORT: 자동 검증 스크립트가 실제 실행 파일의 WebView2에 DevTools 프로토콜로 붙는다 (E2E 모드에서만)
-    if e2e && let Ok(port) = std::env::var("PDFSTUDIO_E2E_CDP_PORT") && port.parse::<u16>().is_ok() {
+    // JUSTPDF_E2E_CDP_PORT: 자동 검증 스크립트가 실제 실행 파일의 WebView2에 DevTools 프로토콜로 붙는다 (E2E 모드에서만)
+    if e2e && let Ok(port) = std::env::var("JUSTPDF_E2E_CDP_PORT") && port.parse::<u16>().is_ok() {
         builder = builder.additional_browser_args(&format!("{DEFAULT_BROWSER_ARGS} --remote-debugging-port={port}"));
     }
     builder.build()?;
@@ -200,5 +200,5 @@ pub fn run() {
             commands::mcp::mcp_respond,
         ])
         .run(context)
-        .expect("PDF Studio를 시작하지 못했습니다");
+        .expect("JustPDF를 시작하지 못했습니다");
 }

@@ -15,7 +15,7 @@
 //! 그 밖(실제 CLI 인자로 불린 경우)은 형식을 흉내 낸다
 //!   Claude(`-p … --output-format stream-json`)·Codex(`exec --json`)·Gemini(`-o stream-json`)·그 밖(평문)
 //!   답 내용은 stdin 프롬프트로 정한다:
-//!     - `MOCK:ACTIONS <JSON>` 줄이 있으면 → "요청한 편집을 제안합니다." + pdfstudio-actions 블록
+//!     - `MOCK:ACTIONS <JSON>` 줄이 있으면 → "요청한 편집을 제안합니다." + justpdf-actions 블록
 //!     - 없으면 → 받은 프롬프트를 그대로 되돌려 준다 (마스킹 검증: 보낸 글에 비밀 문구가 없는지)
 //!       되돌린 글의 ``` 는 ''' 로 바꾼다 (시스템 지시문의 예시 블록이 편집 블록으로 읽히지 않게)
 //!       16KB를 넘으면 크기·FNV-1a 해시·끝부분만 보고한다 (64KB 초과 stdin 검증)
@@ -176,7 +176,7 @@ fn defang(text: &str) -> String {
 
 fn answer_for(prompt: &str) -> String {
     if let Some(json) = prompt.lines().find_map(|l| l.trim().strip_prefix("MOCK:ACTIONS ")) {
-        return format!("요청한 편집을 제안합니다.\n\n```pdfstudio-actions\n{}\n```\n", json.trim());
+        return format!("요청한 편집을 제안합니다.\n\n```justpdf-actions\n{}\n```\n", json.trim());
     }
     if prompt.len() > ECHO_LIMIT {
         let chars: Vec<char> = prompt.trim_end().chars().collect();

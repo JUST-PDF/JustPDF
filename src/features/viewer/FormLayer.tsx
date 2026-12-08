@@ -20,7 +20,7 @@ import type { SourceId, TabId } from '../../types/brand';
 import type { FormValue } from '../../types/document';
 import { screenFrame } from '../annotations/EditingOverlay';
 
-const FIELD_FONT = 'Helvetica, Arial, "PDFStudio KR", "Malgun Gothic", sans-serif';
+const FIELD_FONT = 'Helvetica, Arial, "JustPDF KR", "Malgun Gothic", sans-serif';
 const HOVER_TINT = 'hover:bg-[rgba(0,84,255,0.12)]';
 
 interface FrameBox {

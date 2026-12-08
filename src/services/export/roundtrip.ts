@@ -2,9 +2,9 @@
  * 앱 주석 왕복(round-trip) 형식 (Phase 4 조건 1)
  *
  * 저장: 형광펜·펜·도형·메모·링크는 /AP를 가진 네이티브 PDF 주석으로 쓰고, 각 주석 사전에
- *   /NM (pdfstudio:<id>)   — 앱이 만든 주석 표시
- *   /PDFStudio <JSON>      — 앱 객체 데이터 { v, fp, a } (UTF-16BE 16진 문자열)
- * 를 넣는다. 문서 Info에는 /PDFStudioAnnotations (개수)를 넣어 다시 열 때 빠르게 알아본다 (pdf.js info.Custom).
+ *   /NM (justpdf:<id>)   — 앱이 만든 주석 표시
+ *   /JustPDF <JSON>      — 앱 객체 데이터 { v, fp, a } (UTF-16BE 16진 문자열)
+ * 를 넣는다. 문서 Info에는 /JustPDFAnnotations (개수)를 넣어 다시 열 때 빠르게 알아본다 (pdf.js info.Custom).
  *
  * 다시 열기: 표식이 있으면 앱 주석을 PDF에서 떼어 내 문서 모델로 복원한다 → 화면에는 앱 레이어 하나만 그려진다.
  *   (원본 레이어 + 앱 레이어 이중 렌더링 없음, 지운 주석은 다음 저장에 쓰이지 않으므로 고스트 없음)
@@ -19,11 +19,11 @@ import { PDFArray, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import type { Annotation, AnnotationType } from '../../types/annotations';
 import type { AnnotationId, DistributiveOmit } from '../../types/brand';
 
-export const NM_PREFIX = 'pdfstudio:';
+export const NM_PREFIX = 'justpdf:';
 /** 주석 사전 안의 앱 데이터 키 */
-export const PAYLOAD_KEY = 'PDFStudio';
+export const PAYLOAD_KEY = 'JustPDF';
 /** 문서 Info의 표식 키 (값 = 앱 주석 개수) */
-export const INFO_MARKER_KEY = 'PDFStudioAnnotations';
+export const INFO_MARKER_KEY = 'JustPDFAnnotations';
 export const ROUNDTRIP_VERSION = 1;
 
 /** 네이티브 주석으로 쓰고 다시 열 때 복원하는 타입 (나머지는 페이지 콘텐츠로 평탄화) */

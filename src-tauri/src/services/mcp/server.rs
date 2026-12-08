@@ -424,7 +424,7 @@ mod tests {
         let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test-client","version":"1"}}}"#;
         let (status, text) = raw(addr, &post(port, "127.0.0.1:{port}", &auth, init)).await;
         assert_eq!(status, 200);
-        assert_eq!(body_of(&text)["result"]["serverInfo"]["name"], "pdf-studio");
+        assert_eq!(body_of(&text)["result"]["serverInfo"]["name"], "justpdf");
         assert_eq!(f.stats.last_client.lock().unwrap().as_deref(), Some("test-client"));
 
         let (_, text) = raw(addr, &post(port, "127.0.0.1:{port}", &auth, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).await;

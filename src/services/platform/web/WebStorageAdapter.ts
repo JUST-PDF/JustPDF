@@ -107,7 +107,7 @@ export class WebStorageAdapter implements StorageAdapter {
         handles = await window.showOpenFilePicker({
           multiple: options.multiple,
           types: toPickerTypes(options.filters),
-          id: 'pdf-studio-open',
+          id: 'justpdf-open',
         });
       } catch (error) {
         if (isAbortError(error)) return [];
@@ -160,7 +160,7 @@ export class WebStorageAdapter implements StorageAdapter {
         handle = await window.showSaveFilePicker({
           suggestedName: request.suggestedName,
           types: toPickerTypes(request.filters),
-          id: 'pdf-studio-save',
+          id: 'justpdf-save',
         });
       } catch (error) {
         if (isAbortError(error)) return { status: 'cancelled' };
@@ -180,7 +180,7 @@ export class WebStorageAdapter implements StorageAdapter {
     if (typeof window.showDirectoryPicker === 'function') {
       let dir: FileSystemDirectoryHandle;
       try {
-        dir = await window.showDirectoryPicker({ id: 'pdf-studio-export', mode: 'readwrite' });
+        dir = await window.showDirectoryPicker({ id: 'justpdf-export', mode: 'readwrite' });
       } catch (error) {
         if (isAbortError(error)) return { status: 'cancelled' };
         throw error;
@@ -209,7 +209,7 @@ export class WebStorageAdapter implements StorageAdapter {
         handle = await window.showSaveFilePicker({
           suggestedName: request.suggestedName,
           types: toPickerTypes(request.filters),
-          id: 'pdf-studio-export',
+          id: 'justpdf-export',
         });
       } catch (error) {
         if (isAbortError(error)) return { status: 'cancelled' };

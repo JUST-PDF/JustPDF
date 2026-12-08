@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function fakePublic(skip: string[] = []): string {
-  const dir = mkdtempSync(join(tmpdir(), 'pdfstudio-public-'));
+  const dir = mkdtempSync(join(tmpdir(), 'justpdf-public-'));
   dirs.push(dir);
   for (const asset of REQUIRED_DESKTOP_ASSETS) {
     if (skip.includes(asset.path)) continue;

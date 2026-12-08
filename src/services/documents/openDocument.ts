@@ -2,7 +2,7 @@
  * 문서 열기 파이프라인: 파일/URL → (다운로드) → sha256 → pdf.js 로드 → 페이지 기하 → 문서 모델 → 탭 준비 완료
  * 병합(Phase 2)도 같은 loadSourceForTab()으로 소스를 불러온다.
  *
- * 앱이 저장한 PDF(Info에 /PDFStudioAnnotations 표식)는 pdf.js로 연 직후 앱 주석을 떼어 내고(roundtripImport),
+ * 앱이 저장한 PDF(Info에 /JustPDFAnnotations 표식)는 pdf.js로 연 직후 앱 주석을 떼어 내고(roundtripImport),
  * 떼어 낸 바이트를 이 문서의 원본으로 삼는다 → 화면에는 앱 레이어 하나만 그려져 이중 렌더링이 없다.
  */
 import type { PDFDocumentProxy } from 'pdfjs-dist';

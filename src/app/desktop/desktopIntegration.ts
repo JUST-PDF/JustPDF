@@ -21,10 +21,10 @@ import { handleOpenedFiles, notifyError } from '../commands';
 import { dropTargetAt, nativeDragEnd, nativeDragMove } from '../fileDropTargets';
 
 /** Rust lib.rs와 같은 이름 */
-export const EVENT_OPEN_FILES = 'pdfstudio://open-files';
-export const EVENT_FILES_DROPPED = 'pdfstudio://files-dropped';
+export const EVENT_OPEN_FILES = 'justpdf://open-files';
+export const EVENT_FILES_DROPPED = 'justpdf://files-dropped';
 
-export const APP_NAME = 'PDF Studio';
+export const APP_NAME = 'JustPDF';
 
 interface AppInfo {
   readonly version: string;
@@ -36,7 +36,7 @@ interface PhysicalPoint {
   readonly y: number;
 }
 
-/** 창 제목: "문서.pdf • — PDF Studio" (• = 저장하지 않은 변경) */
+/** 창 제목: "문서.pdf • — JustPDF" (• = 저장하지 않은 변경) */
 export function windowTitle(tab: { title: string } | null | undefined, dirty: boolean): string {
   return tab ? `${tab.title}${dirty ? ' •' : ''} — ${APP_NAME}` : APP_NAME;
 }

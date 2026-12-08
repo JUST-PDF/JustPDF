@@ -1,0 +1,20 @@
+JustPDF
+Copyright 2026 JUST-PDF
+
+This product is licensed under the Apache License, Version 2.0
+(see the LICENSE file).
+
+This product bundles third-party software and assets that are distributed
+under their own licenses, including:
+
+  - NanumGothic font (SIL Open Font License 1.1),
+    Copyright (c) 2010, NHN Corporation
+  - PP-OCRv5 OCR models by PaddleOCR (PaddlePaddle Authors), converted to
+    ONNX by RapidOCR (RapidAI) (Apache License 2.0)
+  - pdf.js / pdfjs-dist by Mozilla Foundation (Apache License 2.0)
+  - ONNX Runtime Web by Microsoft Corporation (MIT License)
+  - pdf-lib, React, KaTeX, Tauri and other libraries (MIT, ISC, BSD,
+    Apache-2.0 and other permissive licenses)
+
+See THIRD_PARTY_NOTICES.md for the complete list of third-party components,
+their copyright notices and license texts.

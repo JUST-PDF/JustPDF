@@ -28,7 +28,7 @@ export function duplicateOrtAssets(fileNames: readonly string[]): string[] {
 
 export function katexWoff2Only(): Plugin {
   return {
-    name: 'pdf-studio-katex-woff2-only',
+    name: 'justpdf-katex-woff2-only',
     enforce: 'pre',
     transform(code, id) {
       if (!KATEX_CSS.test(id.split('?')[0] ?? id)) return null;
@@ -40,7 +40,7 @@ export function katexWoff2Only(): Plugin {
 export function noDuplicateOrtWasm(): Plugin {
   let assetsDir = 'dist/assets';
   return {
-    name: 'pdf-studio-no-duplicate-ort-wasm',
+    name: 'justpdf-no-duplicate-ort-wasm',
     apply: 'build',
     configResolved(config) {
       assetsDir = resolve(config.root, config.build.outDir, config.build.assetsDir);

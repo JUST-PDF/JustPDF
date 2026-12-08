@@ -59,12 +59,12 @@ describe('mcpSnippets', () => {
   });
 
   it('Claude Code: http 전송 + Authorization 헤더 / Codex: 환경 변수 토큰', () => {
-    expect(byId['claude-code']!.text).toBe(`claude mcp add --transport http --scope user pdf-studio http://127.0.0.1:40123/mcp --header "Authorization: Bearer ${token}"`);
-    expect(byId.codex!.text.split('\n')).toEqual([`setx ${MCP_TOKEN_ENV} "${token}"`, `codex mcp add pdf-studio --url http://127.0.0.1:40123/mcp --bearer-token-env-var ${MCP_TOKEN_ENV}`]);
+    expect(byId['claude-code']!.text).toBe(`claude mcp add --transport http --scope user justpdf http://127.0.0.1:40123/mcp --header "Authorization: Bearer ${token}"`);
+    expect(byId.codex!.text.split('\n')).toEqual([`setx ${MCP_TOKEN_ENV} "${token}"`, `codex mcp add justpdf --url http://127.0.0.1:40123/mcp --bearer-token-env-var ${MCP_TOKEN_ENV}`]);
   });
 
   it('Cursor(url)·Antigravity(serverUrl) JSON', () => {
-    expect(JSON.parse(byId.cursor!.text)).toEqual({ mcpServers: { 'pdf-studio': { url: 'http://127.0.0.1:40123/mcp', headers: { Authorization: `Bearer ${token}` } } } });
-    expect(JSON.parse(byId.antigravity!.text)).toEqual({ mcpServers: { 'pdf-studio': { serverUrl: 'http://127.0.0.1:40123/mcp', headers: { Authorization: `Bearer ${token}` } } } });
+    expect(JSON.parse(byId.cursor!.text)).toEqual({ mcpServers: { 'justpdf': { url: 'http://127.0.0.1:40123/mcp', headers: { Authorization: `Bearer ${token}` } } } });
+    expect(JSON.parse(byId.antigravity!.text)).toEqual({ mcpServers: { 'justpdf': { serverUrl: 'http://127.0.0.1:40123/mcp', headers: { Authorization: `Bearer ${token}` } } } });
   });
 });

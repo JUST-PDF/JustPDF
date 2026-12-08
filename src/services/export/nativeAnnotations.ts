@@ -9,7 +9,7 @@
  *   스티키 노트              → /Text (아이콘 /AP)
  *   링크                     → /Link (테두리가 있을 때만 /AP)
  *
- * 외관 스트림 규칙 (pdf.js·PDFium·Acrobat에서 같은 모습이 되도록)
+ * 외관 스트림 규칙 (pdf.js·PDFium 등 주요 PDF 엔진에서 같은 모습이 되도록)
  *  - /BBox = /Rect, /Matrix = 단위 행렬 → 외관을 PDF 사용자 공간 좌표 그대로 그린다.
  *    페이지 /Rotate는 뷰어가 페이지 전체와 함께 돌리므로 회전된 페이지에서도 위치·모양이 같다.
  *  - 투명도·블렌드는 외관 안의 ExtGState로만 준다. 주석 사전의 /CA는 뷰어마다 외관에 다시 곱하기도 하고
@@ -67,7 +67,7 @@ const KAPPA = 0.5522847498;
 export interface NativeContext {
   /** 링크 대상 페이지 (내보내는 문서에 없으면 null → 링크 생략) */
   readonly pageRef: (pageId: PageId) => PDFRef | null;
-  /** 앱 데이터(/NM pdfstudio:…, /PDFStudio JSON)를 넣을지. '모든 메타데이터 제거'면 넣지 않는다 */
+  /** 앱 데이터(/NM justpdf:…, /JustPDF JSON)를 넣을지. '모든 메타데이터 제거'면 넣지 않는다 */
   readonly embedData: boolean;
 }
 
@@ -142,7 +142,7 @@ function addDict(page: PDFPage, a: RoundTripAnnotation, fields: CommonFields, ct
     ...(fields.ap ? { AP: { N: fields.ap } } : {}),
     ...(fields.markup
       ? {
-          T: PDFHexString.fromText(a.author ?? (a.type === 'note' && a.origin === 'ai' ? 'AI' : 'PDF Studio')),
+          T: PDFHexString.fromText(a.author ?? (a.type === 'note' && a.origin === 'ai' ? 'AI' : 'JustPDF')),
           CreationDate: PDFString.of(pdfDate(new Date(a.createdAt || a.updatedAt || Date.now()))),
         }
       : {}),
@@ -176,7 +176,7 @@ function addMarkup(page: PDFPage, a: HighlightAnnotation, ctx: NativeContext): v
   }
   body.push(fill());
   const ap = appearance(page, box, body, { opacity: a.opacity, blend: a.markup === 'highlight' ? 'Multiply' : 'Normal' });
-  // 사각형마다 (좌상, 우상, 좌하, 우하) — Acrobat 순서. pdf.js·PDFium 모두 이 순서를 읽는다
+  // 사각형마다 (좌상, 우상, 좌하, 우하) — 널리 쓰이는 사실상 표준 순서. pdf.js·PDFium 모두 이 순서를 읽는다
   const quads = a.rects.flatMap((r) => [r.x, r.y + r.height, r.x + r.width, r.y + r.height, r.x, r.y, r.x + r.width, r.y]);
   const subtype = a.markup === 'highlight' ? 'Highlight' : a.markup === 'underline' ? 'Underline' : 'StrikeOut';
   addDict(
@@ -403,7 +403,7 @@ function addNote(page: PDFPage, a: NoteAnnotation, ctx: NativeContext): void {
       rect: box,
       ap: noteAppearance(page, a, box),
       markup: true,
-      // NoRotate는 쓰지 않는다: PDFium·Acrobat은 아이콘을 세워 두지만 pdf.js 캔버스 렌더(인쇄·썸네일·앱 뷰어)는 무시해
+      // NoRotate는 쓰지 않는다: PDFium 등 다른 엔진은 아이콘을 세워 두지만 pdf.js 캔버스 렌더(인쇄·썸네일·앱 뷰어)는 무시해
       // 엔진마다 모양이 달라진다 → 다른 주석처럼 페이지와 함께 돌게 해서 어느 엔진에서나 같게 (crossEngine.test.ts)
       extra: { Contents: PDFHexString.fromText(a.content), Name: 'Comment', C: rgbArray(a.color), Open: false },
     },

@@ -51,7 +51,7 @@ export async function buildPdfFromImages(files: readonly Blob[], options: Images
   }
   ctx.report(files.length, files.length, 'PDF 저장 중…');
   doc.setTitle(options.title);
-  doc.setCreator('PDF Studio');
-  doc.setProducer('PDF Studio');
+  doc.setCreator('JustPDF');
+  doc.setProducer('JustPDF');
   return doc.save({ useObjectStreams: true });
 }

@@ -3,13 +3,13 @@
 
 /* 워터마크·머리글 미리보기용 한글 폰트 (내보내기와 같은 나눔고딕, npm run fetch-assets) */
 @font-face {
-  font-family: 'PDFStudio KR';
+  font-family: 'JustPDF KR';
   src: url('/fonts/NanumGothic-Regular.ttf') format('truetype');
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
-  font-family: 'PDFStudio KR';
+  font-family: 'JustPDF KR';
   src: url('/fonts/NanumGothic-Bold.ttf') format('truetype');
   font-weight: 700;
   font-display: swap;
@@ -159,7 +159,7 @@ body {
 }
 
 /* ── 인쇄 (services/print/printDocument.ts) ─────────────────────── */
-#pdfstudio-print {
+#justpdf-print {
   display: none;
 }
 
@@ -180,15 +180,15 @@ body {
   }
 
   /* 앱 화면은 인쇄하지 않는다 — 인쇄 버튼(Ctrl+P)이 만든 컨테이너만 */
-  body > *:not(#pdfstudio-print) {
+  body > *:not(#justpdf-print) {
     display: none !important;
   }
 
-  body[data-printing] > #pdfstudio-print {
+  body[data-printing] > #justpdf-print {
     display: block;
   }
 
-  #pdfstudio-print > .ps-sheet {
+  #justpdf-print > .justpdf-sheet {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -197,11 +197,11 @@ body {
     break-inside: avoid;
   }
 
-  #pdfstudio-print > .ps-sheet:last-child {
+  #justpdf-print > .justpdf-sheet:last-child {
     break-after: auto;
   }
 
-  #pdfstudio-print img {
+  #justpdf-print img {
     display: block;
     max-width: 100%;
     max-height: 100%;
@@ -209,7 +209,7 @@ body {
 
   /* 브라우저 메뉴로 인쇄했을 때: 빈 앱 화면 대신 안내 */
   body:not([data-printing])::before {
-    content: '문서를 인쇄하려면 PDF Studio의 인쇄 버튼(Ctrl+P)을 사용하세요.';
+    content: '문서를 인쇄하려면 JustPDF의 인쇄 버튼(Ctrl+P)을 사용하세요.';
     display: block;
     padding: 24px;
     font: 14px var(--font-sans);

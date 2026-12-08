@@ -12,7 +12,7 @@ use crate::state::AppState;
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     version: &'static str,
-    /// 자동 E2E 검증 모드 (PDFSTUDIO_E2E=1로 실행했을 때만 true)
+    /// 자동 E2E 검증 모드 (JUSTPDF_E2E=1로 실행했을 때만 true)
     e2e: bool,
 }
 
@@ -39,14 +39,14 @@ pub async fn confirm_close(window: WebviewWindow, unsaved: Vec<String>) -> bool 
     }
     // 웹뷰가 닫기 직전에 자동 복구 저장을 마치므로, 다음 실행 때 '복구'로 되살릴 수 있다 (src/app/desktop/desktopIntegration.ts)
     let message = format!(
-        "저장하지 않은 문서가 있습니다.\n\n{}\n\n저장하지 않고 닫아도 다음에 PDF Studio를 열 때 자동 복구로 되살릴 수 있습니다.\n원본 파일에 반영하려면 취소한 뒤 저장(Ctrl+S)하세요.",
+        "저장하지 않은 문서가 있습니다.\n\n{}\n\n저장하지 않고 닫아도 다음에 JustPDF를 열 때 자동 복구로 되살릴 수 있습니다.\n원본 파일에 반영하려면 취소한 뒤 저장(Ctrl+S)하세요.",
         names.join("\n")
     );
     let (tx, rx) = oneshot::channel();
     window
         .dialog()
         .message(message)
-        .title("PDF Studio — 닫기")
+        .title("JustPDF — 닫기")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("저장하지 않고 닫기".into(), "취소".into()))
         .parent(&window)

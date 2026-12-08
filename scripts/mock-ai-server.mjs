@@ -89,7 +89,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && url.pathname === '/') {
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(`PDF Studio 모의 AI 서버\nPOST /v1/chat/completions (SSE, ${INTERVAL_MS}ms 간격)\nGET /__last`);
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(`JustPDF 모의 AI 서버\nPOST /v1/chat/completions (SSE, ${INTERVAL_MS}ms 간격)\nGET /__last`);
     return;
   }
   if (req.method !== 'POST' || url.pathname !== '/v1/chat/completions') {

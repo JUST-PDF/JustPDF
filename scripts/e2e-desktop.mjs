@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * 데스크톱(Tauri) 설치본 자동 검증 — 실제로 빌드된 실행 파일(src-tauri/target/release/pdf-studio.exe)을 띄워
+ * 데스크톱(Tauri) 설치본 자동 검증 — 실제로 빌드된 실행 파일(src-tauri/target/release/justpdf.exe)을 띄워
  * WebView2 DevTools 프로토콜(CDP)로 앱이 실제로 쓰는 함수를 부르고 결과를 확인한다.
  *
  *   npm run desktop:build   (또는 npx tauri build)
  *   npm run test:desktop    [-- --exe <경로>] [--keep]
  *
- * 격리: 데이터 폴더(PDFSTUDIO_DATA_DIR)·문서 폴더를 임시 폴더에 새로 만든다 → 사용자 설정·복구 데이터·파일에 손대지 않는다.
+ * 격리: 데이터 폴더(JUSTPDF_DATA_DIR)·문서 폴더를 임시 폴더에 새로 만든다 → 사용자 설정·복구 데이터·파일에 손대지 않는다.
  *       단일 인스턴스 범위도 데이터 폴더별이라(services/launch.rs instance_identifier) 설치본이 켜져 있어도 그 창으로 넘어가지 않는다.
- * E2E 모드(PDFSTUDIO_E2E=1)에서만 DevTools 포트(PDFSTUDIO_E2E_CDP_PORT)가 열리고 window.__pdfstudioE2E가 생긴다.
+ * E2E 모드(JUSTPDF_E2E=1)에서만 DevTools 포트(JUSTPDF_E2E_CDP_PORT)가 열리고 window.__justpdfE2E가 생긴다.
  * 외부 인터넷을 쓰지 않는다: AI·웹 PDF는 이 스크립트가 127.0.0.1에 띄운 서버(CORS 헤더 없음)로 대신한다.
  *
  * 확인 항목
@@ -56,7 +56,7 @@ const argValue = (name) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const EXE = resolve(argValue('exe') ?? join(root, 'src-tauri', 'target', 'release', 'pdf-studio.exe'));
+const EXE = resolve(argValue('exe') ?? join(root, 'src-tauri', 'target', 'release', 'justpdf.exe'));
 const KEEP = args.includes('--keep');
 const GOOD_KEY = 'mock-key-e2e-GOODSECRET-7f3a9c1d5e';
 const LEAK_KEY = 'sk-e2e-LEAKCHECK-0123456789abcdefXYZ';
@@ -182,7 +182,7 @@ async function connectCdp(port, timeoutMs = 30_000) {
   while (!target) {
     if (Date.now() - start > timeoutMs) {
       throw new Error(
-        'DevTools 대상을 찾지 못했습니다 (E2E 모드로 실행됐는지, v0.6.1 이전 빌드라면 켜져 있는 PDF Studio 창으로 실행이 넘어가지 않았는지 확인)',
+        'DevTools 대상을 찾지 못했습니다 (E2E 모드로 실행됐는지, v0.6.1 이전 빌드라면 켜져 있는 JustPDF 창으로 실행이 넘어가지 않았는지 확인)',
       );
     }
     try {
@@ -341,7 +341,7 @@ async function holdSpace(cdp, repeats) {
 
 /* ── 창 닫기·네이티브 대화상자 (Windows UI Automation) ───────────────────── */
 
-const CLOSE_DIALOG_TITLE = 'PDF Studio — 닫기';
+const CLOSE_DIALOG_TITLE = 'JustPDF — 닫기';
 
 /** 사용자가 X 버튼을 누른 것과 같은 WM_CLOSE */
 function requestWindowClose(pid) {
@@ -359,7 +359,7 @@ function requestWindowClose(pid) {
 const UIA_CLICK_PS1 = [
   'param([int]$ProcessId, [string]$Title, [string]$Button, [int]$TimeoutMs = 10000)',
   'Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes',
-  'Add-Type -Namespace PdfStudioE2E -Name User32 -MemberDefinition \'[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);\'',
+  'Add-Type -Namespace JustPdfE2E -Name User32 -MemberDefinition \'[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);\'',
   '$AE = [System.Windows.Automation.AutomationElement]',
   '$Scope = [System.Windows.Automation.TreeScope]',
   '$Any = [System.Windows.Automation.Condition]::TrueCondition',
@@ -382,7 +382,7 @@ const UIA_CLICK_PS1 = [
   '      if (-not $isButton) { continue }',
   '      $seen += $c.Name',
   '      if ($c.Name -ne $Button) { continue }',
-  '      if ($isTaskButton) { [PdfStudioE2E.User32]::PostMessageW($hwnd, $TDM_CLICK_BUTTON, [IntPtr]$taskId, [IntPtr]::Zero) | Out-Null; exit 0 }',
+  '      if ($isTaskButton) { [JustPdfE2E.User32]::PostMessageW($hwnd, $TDM_CLICK_BUTTON, [IntPtr]$taskId, [IntPtr]::Zero) | Out-Null; exit 0 }',
   '      $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); exit 0',
   '    }',
   '  }',
@@ -514,7 +514,7 @@ async function main() {
     }
   }
 
-  const work = mkdtempSync(join(tmpdir(), 'pdfstudio-e2e-'));
+  const work = mkdtempSync(join(tmpdir(), 'justpdf-e2e-'));
   const dataDir = join(work, 'data');
   const docsDir = join(work, '문서 폴더');
   mkdirSync(dataDir);
@@ -540,7 +540,7 @@ async function main() {
   const cdpPort = await freePort();
   // PATH 맨 앞에 모의 CLI 폴더 (Windows 환경 변수 이름은 대소문자를 가리지 않으므로 기존 키 이름을 그대로 쓴다)
   const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-  const env = { PDFSTUDIO_E2E: '1', PDFSTUDIO_E2E_CDP_PORT: String(cdpPort), PDFSTUDIO_DATA_DIR: dataDir, [pathKey]: `${binDir};${process.env[pathKey] ?? ''}` };
+  const env = { JUSTPDF_E2E: '1', JUSTPDF_E2E_CDP_PORT: String(cdpPort), JUSTPDF_DATA_DIR: dataDir, [pathKey]: `${binDir};${process.env[pathKey] ?? ''}` };
   let mcpToken = null;
   console.log(`실행 파일: ${EXE}\n작업 폴더: ${work}\n테스트 서버: ${base}\n`);
 
@@ -573,12 +573,12 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable'); // 붙기 전에 쌓인 로그(CSP 위반 등)도 받는다
     await cdp.send('Network.enable');
-    await cdp.evaluate(`new Promise((r) => { const t = setInterval(() => { if (window.__pdfstudioE2E?.info) { clearInterval(t); r(true); } }, 100); })`, 30_000);
+    await cdp.evaluate(`new Promise((r) => { const t = setInterval(() => { if (window.__justpdfE2E?.info) { clearInterval(t); r(true); } }, 100); })`, 30_000);
   };
 
   try {
     await attach();
-    const E = (call, timeout) => cdp.evaluate(`window.__pdfstudioE2E.${call}`, timeout);
+    const E = (call, timeout) => cdp.evaluate(`window.__justpdfE2E.${call}`, timeout);
 
     /* 1. 환경·CSP·오프라인 자산 */
     const env1 = await E('env()');
@@ -588,7 +588,7 @@ async function main() {
       '/fonts/NanumGothic-Regular.ttf',
       '/fonts/NanumGothic-Bold.ttf',
       '/vendor/pdfjs/cmaps/UniKS-UCS2-H.bcmap',
-      '/vendor/pdfjs/standard_fonts/FoxitSans.pfb',
+      '/vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf',
       '/vendor/pdfjs/wasm/openjpeg.wasm',
       '/vendor/pdfjs/wasm/qcms_bg.wasm',
       '/vendor/pdfjs/iccs/CGATS001Compat-v2-micro.icc',
@@ -600,11 +600,22 @@ async function main() {
     ];
     const assets = await E(`assets(${JSON.stringify([...assetPaths, '/fixtures/scan-ko-en.pdf'])})`);
     const bundled = assets.filter((a) => a.path !== '/fixtures/scan-ko-en.pdf');
-    const missing = bundled.filter((a) => a.status !== 200 || a.bytes === 0);
+    // 없는 경로에도 앱은 index.html을 200으로 돌려주고, 모르는 확장자(.bcmap·.icc·.onnx)는 실제 파일도 text/html로 준다.
+    // 그래서 상태·형식이 아니라 받은 바이트 수가 빌드에 들어간 원본(public/…)과 같은지로 판정한다.
+    const expectedBytes = (path) => {
+      try {
+        return statSync(join(root, 'public', ...path.split('/').filter(Boolean))).size;
+      } catch {
+        return -1;
+      }
+    };
+    const missing = bundled.filter((a) => a.status !== 200 || a.bytes === 0 || a.bytes !== expectedBytes(a.path));
     check(
       '오프라인 번들 자산 (나눔고딕·CMap·표준 폰트·pdf.js wasm·ICC·OCR 모델·ORT 런타임)',
       missing.length === 0,
-      missing.length ? missing.map((m) => `${m.path}=${m.status}`).join(', ') : `${bundled.length}개, ${(bundled.reduce((n, a) => n + a.bytes, 0) / 1024 / 1024).toFixed(1)}MB`,
+      missing.length
+        ? missing.map((m) => `${m.path}=${m.status} ${m.bytes}B (원본 ${expectedBytes(m.path)}B)`).join(', ')
+        : `${bundled.length}개, ${(bundled.reduce((n, a) => n + a.bytes, 0) / 1024 / 1024).toFixed(1)}MB, 모두 원본과 같은 크기`,
     );
     const wasm = assets.find((a) => a.path.endsWith('.jsep.wasm'));
     check('WASM이 application/wasm으로 제공됨 (instantiateStreaming)', wasm?.contentType === 'application/wasm', String(wasm?.contentType));
@@ -644,7 +655,7 @@ async function main() {
     const forbidden = ['origin', 'cookie', 'referer', 'accept-encoding', 'sec-fetch-mode'].filter((h) => chatReq?.headerNames.includes(h));
     check(
       'Rust HTTP 요청: 키는 Authorization으로만, Origin·Cookie·Referer·Accept-Encoding 없음 (CORS 무관)',
-      chatReq?.authIsGoodKey === true && forbidden.length === 0 && /^PDFStudio\//.test(chatReq?.userAgent ?? ''),
+      chatReq?.authIsGoodKey === true && forbidden.length === 0 && /^JustPDF\//.test(chatReq?.userAgent ?? ''),
       `UA ${chatReq?.userAgent}${forbidden.length ? `, 있으면 안 되는 헤더: ${forbidden.join(',')}` : ''}`,
     );
     const aborted = await E(`aiStream(${JSON.stringify(`${base}/v1`)}, ${JSON.stringify(GOOD_KEY)}, { abortAfterDeltas: 2 })`, 30_000);
@@ -664,7 +675,7 @@ async function main() {
     /* 5. 웹 URL PDF (리다이렉트·CORS 없음) */
     const urlTab = await E(`openUrl(${JSON.stringify(`${base}/redirect`)})`, 40_000);
     check('웹 URL PDF 열기 (CORS 헤더 없는 서버·리다이렉트·파일 이름)', urlTab?.status === 'ready' && urlTab.title === '보고서 원본.pdf', `${urlTab?.title} · ${urlTab?.pages}쪽`);
-    const notPdf = await cdp.evaluate(`window.__pdfstudioE2E.fetchBinary(${JSON.stringify(`${base}/html`)}).then(() => 'ok', (e) => e.kind)`);
+    const notPdf = await cdp.evaluate(`window.__justpdfE2E.fetchBinary(${JSON.stringify(`${base}/html`)}).then(() => 'ok', (e) => e.kind)`);
     check('PDF가 아닌 응답은 not_pdf', notPdf === 'not_pdf', String(notPdf));
 
     /* 6. Ctrl+S 덮어쓰기 (대화상자 없음) */
@@ -701,12 +712,12 @@ async function main() {
     check('이미 열린 파일을 다시 실행 → 탭을 늘리지 않고 그 탭으로', thirdExit === 0 && st.tabs.length === tabsBefore + 1 && st.activeTabId === scanTab.id, `탭 ${st.tabs.length}개`);
 
     /* 8. 인쇄 머리글/바닥글 */
-    await cdp.evaluate(`window.__pdfstudioE2E.printMount(${JSON.stringify(scanTab.id)})`, 60_000);
+    await cdp.evaluate(`window.__justpdfE2E.printMount(${JSON.stringify(scanTab.id)})`, 60_000);
     const printOptions = { displayHeaderFooter: true, printBackground: true, preferCSSPageSize: true };
     const clean = Buffer.from((await cdp.send('Page.printToPDF', printOptions)).data, 'base64');
     await cdp.evaluate(`(() => { const s = document.createElement('style'); s.id = 'e2e-margin'; s.textContent = '@page { margin: 1.5cm !important; }'; document.head.append(s); })()`);
     const withMargin = Buffer.from((await cdp.send('Page.printToPDF', printOptions)).data, 'base64');
-    await cdp.evaluate(`document.getElementById('e2e-margin')?.remove(); window.__pdfstudioE2E.printCleanup()`);
+    await cdp.evaluate(`document.getElementById('e2e-margin')?.remove(); window.__justpdfE2E.printCleanup()`);
     const cleanText = await pdfText(clean);
     const marginText = await pdfText(withMargin);
     const headerPattern = /tauri\.localhost|localhost|\d{1,4}[./-]\s?\d{1,2}[./-]\s?\d{1,4}/;
@@ -1154,7 +1165,7 @@ async function main() {
       return res.json?.result ?? { isError: true, content: [{ type: 'text', text: `HTTP ${res.status} ${JSON.stringify(res.json?.error ?? res.body.slice(0, 200))}` }] };
     };
     const textOf = (result) => (result.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
-    const initParams = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pdfstudio-e2e-client', version: '1.0' } };
+    const initParams = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'justpdf-e2e-client', version: '1.0' } };
     const initBody = JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: initParams });
 
     const noToken = await httpRaw(mcpPort, { headers: jsonHeaders, body: initBody });
@@ -1311,7 +1322,7 @@ async function main() {
     const mcpState = await E('mcpStatus()');
     check(
       '설정 화면용 상태: 웹뷰 연결됨 · 요청 수 · 마지막 클라이언트 이름',
-      mcpState.attached === true && mcpState.requests > 0 && mcpState.lastClient === 'pdfstudio-e2e-client',
+      mcpState.attached === true && mcpState.requests > 0 && mcpState.lastClient === 'justpdf-e2e-client',
       `요청 ${mcpState.requests}회, ${mcpState.lastClient}`,
     );
     const allBodies = mcpBodies.join('\n');

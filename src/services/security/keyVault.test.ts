@@ -1,6 +1,6 @@
 /**
  * API 키 격리 (Phase 5 조건 3)
- *  - 키는 보관소(localStorage 'pdfstudio.apiKeys.v1' 또는 sessionStorage)에만 있다
+ *  - 키는 보관소(localStorage 'justpdf.apiKeys.v1' 또는 sessionStorage)에만 있다
  *  - 예전 설정(v1)의 providers[].apiKey는 보관소로 옮기고 설정에서 지운다 · 저장할 설정에는 키 필드가 없다
  *  - 콘솔 가리기: 키가 들어간 문자열·Error·요청 객체를 찍어도 출력에 키가 없다
  */

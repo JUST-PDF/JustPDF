@@ -3,7 +3,7 @@
  * 탭 바·리본·사이드바·패널·상태 표시줄은 이 화면이 덮고, 앱 루트는 inert(presentation.ts).
  *
  * 조작: slides.ts 참고. 마우스를 화면 아래쪽으로 옮기면 반투명 조작 막대(HUD)가 잠깐 나타난다.
- * 레이저 포인터가 켜져 있으면 클릭으로 쪽을 넘기지 않는다 (가리키다 실수로 넘어가지 않게, PowerPoint와 같음).
+ * 레이저 포인터가 켜져 있으면 클릭으로 쪽을 넘기지 않는다 (가리키다 실수로 넘어가지 않게, 일반적인 발표 프로그램과 같음).
  */
 import { ChevronLeft, ChevronRight, Crosshair, LoaderCircle, X } from 'lucide-react';
 import type { ComponentType, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';

@@ -1,16 +1,17 @@
 [package]
-name = "pdf-studio"
+name = "justpdf"
 version = "0.7.0"
-description = "PDF Studio — 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기 (데스크톱)"
-authors = ["PDF Studio"]
-license = "UNLICENSED"
+description = "JustPDF — 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기 (데스크톱)"
+authors = ["JUST-PDF"]
+license = "Apache-2.0"
+repository = "https://github.com/JUST-PDF/JustPDF"
 edition = "2024"
 rust-version = "1.94"
 publish = false
 
 [lib]
 # main.rs는 얇은 진입점이고 실제 앱은 라이브러리에 둔다 (통합 테스트·향후 모바일 진입점 공용)
-name = "pdf_studio_lib"
+name = "justpdf_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

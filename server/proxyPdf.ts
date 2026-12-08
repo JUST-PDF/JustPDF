@@ -13,7 +13,7 @@ const TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
 const UPSTREAM_HEADERS = {
   accept: 'application/pdf, application/octet-stream;q=0.9, */*;q=0.8',
-  'user-agent': 'Mozilla/5.0 (compatible; PDF-Studio-Proxy/0.1)',
+  'user-agent': 'Mozilla/5.0 (compatible; JustPDF-Proxy/0.1)',
 };
 
 export async function handleProxyPdf(req: IncomingMessage, res: ServerResponse): Promise<void> {

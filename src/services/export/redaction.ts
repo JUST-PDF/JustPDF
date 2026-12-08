@@ -27,7 +27,7 @@ export const REDACTION_MIN_DPI = 150;
 /** 래스터 픽셀 상한 (≈160MB RGBA) */
 export const REDACTION_MAX_PIXELS = 40_000_000;
 /** 보이지 않는 텍스트를 감싸는 marked-content 태그 (Leak Guard가 위치 검사에 사용) */
-export const INVISIBLE_TEXT_TAG = 'PDFStudioText';
+export const INVISIBLE_TEXT_TAG = 'JustPDFText';
 /** 자동 정리할 때 비밀 문구 대신 넣는 문자열 */
 export const SCRUB_REPLACEMENT = '***';
 
@@ -358,7 +358,7 @@ function overlapsRedaction(a: Annotation, rects: readonly PdfRect[]): boolean {
 /**
  * 결과에 쓸 앱 주석 정리:
  *  - 마스킹 표시 자체는 주석으로 쓰지 않는다 (비트맵 단계에서 적용 + 덮어쓸 문구만 따로 그림)
- *  - 마스킹 영역과 겹치는 주석은 뺀다 (Acrobat의 레드액션 적용과 같은 규칙)
+ *  - 마스킹 영역과 겹치는 주석은 뺀다 (일반적인 PDF 편집기의 레드액션 적용과 같은 규칙)
  *  - 원문 제거 영역과 겹치는 형광펜은 '선택한 원문' 기록을 비운다 (지운 글자가 앱 데이터에 남지 않게)
  *  - 모든 주석의 글(메모·코멘트·선택 원문·작성자)에서 비밀 문구를 지운다. 링크 주소에 있으면 링크를 뺀다
  *  - 화면에 그려지는 글(텍스트 상자·본문 수정)은 건드리지 않는다 → 본문 검사(다른 위치)에서 사용자가 결정

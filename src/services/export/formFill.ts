@@ -123,8 +123,8 @@ function registerDrFont(doc: PDFDocument, font: PDFFont, registered: Map<PDFFont
   }
   const fonts = fontDict as PDFDict;
   let n = 1;
-  while (fonts.has(PDFName.of(`PDFStudioKR${n}`))) n++;
-  const key = `PDFStudioKR${n}`;
+  while (fonts.has(PDFName.of(`JustPDFKR${n}`))) n++;
+  const key = `JustPDFKR${n}`;
   fonts.set(PDFName.of(key), font.ref);
   registered.set(font, key);
   return key;

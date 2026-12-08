@@ -3,9 +3,12 @@
  * API 키는 여기 두지 않는다 → services/security/keyVault.ts
  *  - v1 → v2: 예전 형식에서 공급자 설정에 들어 있던 apiKey를 키 보관소로 옮기고 설정에서 지운다.
  *  - 저장할 때도 혹시 섞여 들어온 apiKey 필드는 버린다 (partialize).
+ *  - 단축키(shortcuts)는 사용자가 바꾼 항목만 저장한다. 읽을 때 형식을 검사하고(mergeSettings), 기본값은 저장하지 않으므로
+ *    새 버전에서 명령이 추가돼도 기존 설정을 덮어쓰지 않는다 (app/shortcuts.ts).
  */
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { sanitizeOverrides } from '../app/shortcuts';
 import { keyVault } from '../services/security/keyVault';
 import type { AiProviderConfig, SettingsStore } from './contracts';
 
@@ -16,14 +19,22 @@ export function stripProviderSecrets(provider: AiProviderConfig & { apiKey?: unk
 }
 
 /** localStorage에 쓰는 설정 (함수 제외, 공급자 설정의 키 필드 제거) */
-export function persistedSettings(s: SettingsStore): Pick<SettingsStore, 'ai' | 'ocr' | 'export' | 'recentUrls' | 'autosaveIntervalSec'> {
+export function persistedSettings(s: SettingsStore): Pick<SettingsStore, 'ai' | 'ocr' | 'export' | 'recentUrls' | 'autosaveIntervalSec' | 'shortcuts'> {
   return {
     ai: { ...s.ai, providers: s.ai.providers.map(stripProviderSecrets) },
     ocr: s.ocr,
     export: s.export,
     recentUrls: s.recentUrls,
     autosaveIntervalSec: s.autosaveIntervalSec,
+    shortcuts: s.shortcuts,
   };
+}
+
+/** 저장된 설정 + 현재(기본) 상태. 단축키 변경분은 형식을 검사해 틀린 항목만 버린다 (직접 고친 값·다른 버전 값) */
+export function mergeSettings(persisted: unknown, current: SettingsStore): SettingsStore {
+  if (!persisted || typeof persisted !== 'object') return current;
+  const saved = persisted as Partial<SettingsStore> & { shortcuts?: unknown };
+  return { ...current, ...saved, shortcuts: sanitizeOverrides(saved.shortcuts) };
 }
 
 /** 저장된 설정 이전: v1의 providers[].apiKey → 키 보관소 */
@@ -62,6 +73,7 @@ export const useSettingsStore = create<SettingsStore>()(
       },
       recentUrls: [],
       autosaveIntervalSec: 3,
+      shortcuts: {},
 
       upsertProvider: (config) =>
         set((s) => {
@@ -84,6 +96,7 @@ export const useSettingsStore = create<SettingsStore>()(
         set((s) => ({ recentUrls: [url, ...s.recentUrls.filter((u) => u !== url)].slice(0, MAX_RECENT_URLS) })),
       update: (patch) => set(patch),
       updateAi: (patch) => set((s) => ({ ai: { ...s.ai, ...patch } })),
+      setShortcuts: (shortcuts) => set({ shortcuts }),
     }),
     {
       name: 'pdfstudio.settings.v1',
@@ -95,6 +108,7 @@ export const useSettingsStore = create<SettingsStore>()(
           keyVault.set(providerId, key, sessionOnly);
         }) as SettingsStore,
       partialize: persistedSettings,
+      merge: mergeSettings,
     },
   ),
 );

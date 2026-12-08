@@ -1,8 +1,8 @@
-# PDF Studio — 설계 문서 (v0.6.1)
+# PDF Studio — 설계 문서 (v0.6.2)
 
 > 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기
 > Vite 로컬 웹앱과 Tauri v2 설치형 데스크톱 앱(Windows)을 같은 코드로 제공한다
-> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~6 완료 + v0.6.1 폴리싱**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
+> 작성일: 2026-12-06 · 최종 갱신: 2026-12-08 · 상태: **Phase 1~6 완료 + v0.6.1 폴리싱 + v0.6.2 단축키 사용자 지정**(현황은 §16). §15 권장 기본값 1~4 승인, 추가 조건 3개는 §0 원칙 P1~P3로 반영
 > 아래 §1~§15는 1단계 설계안을 바탕으로 하되, 구현하면서 바뀐 내용을 반영해 두었다. 단계별 확정 사항은 각 Phase 메모에 있다.
 
 이 문서는 설명과 결정 사항을 담고, **핵심 계약(타입·인터페이스·좌표 변환)은 실제 컴파일되는 코드로 작성**해 두었다. 문서와 코드가 어긋나지 않도록 코드 파일이 단일 진실 공급원(Single Source of Truth)이다.
@@ -237,7 +237,7 @@
 - **대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다.** 열기·저장·폴더 대화상자는 Rust 명령이 띄운다. 웹뷰 코드가 임의 경로(예: `C:\Windows\…`)를 읽거나 쓰려 하면 `not_granted`로 거부한다.
 - **파일 허용 목록** (`services/file_grants.rs`): 웹뷰는 사용자가 직접 고른 파일만 읽고 쓴다. 대상은 대화상자에서 고른 파일, 탐색기에서 끌어다 놓은 파일, 실행 인자(파일 연결·두 번째 실행)로 받은 파일, 폴더 대화상자로 고른 폴더의 바로 아래다. 자동 복구가 원본 경로를 다시 열 수 있도록 목록을 앱 데이터 폴더에 보관한다(최근 파일 1,000개·폴더 100개).
 - **로그 없음**: Rust는 아무것도 출력하지 않는다. E2E가 프로세스 출력 0자를 확인한다.
-- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.6.1). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
+- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `PDFStudio/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.6.2). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
 
 **조건별 구현**
 - **조건 1 — 네이티브 NetworkAdapter** (`platform/tauri/TauriNetworkAdapter.ts`)
@@ -291,7 +291,7 @@
 **기능**
 - **Space 임시 손 도구** (§10.15): 기존에는 뷰포트 `onKeyDown`에서만 Space를 다뤄서 첫 `keydown`만 막혔다. 그래서 자동 반복 `keydown`이 화면을 아래로 밀어 내리고, 포커스된 툴바 버튼이 Space `keyup`에 다시 눌렸다. 창 전체 캡처 리스너(`app/spaceHand.ts`)로 옮기고, 최초·반복 `keydown`과 `keyup`을 모두 막는다. 도구는 플래그로만 바꾸므로 떼거나 창 포커스를 잃으면 이전 도구로 돌아간다.
 - **발표 모드** (§10.14): 홈 탭 [발표]·F5·Ctrl+L. 최종본(마스킹·수정·주석·워터마크 반영)을 검은 배경에 쪽 맞춤으로 보여 준다. 웹은 Fullscreen API, 데스크톱은 Tauri 창 전체 화면(`core:window:allow-set-fullscreen` 하나만 추가)을 쓴다. 종료하면 전체 화면·레이아웃·줌·패널·도구를 진입 전으로 되돌린다.
-- **데스크톱 단축키** (§11): Ctrl+W 탭 닫기, Ctrl+Tab/Ctrl+Shift+Tab 다음/이전 탭(순환), Ctrl+1~9 탭 직접 전환. 겹치는 Ctrl+1/2(100%·너비 맞춤)는 데스크톱에서 Ctrl+Shift+1/2로 옮겼다. 웹은 Alt+W/Alt+1~9 그대로다. 단축키 표를 순수 모듈(`app/keymap.ts`)로 분리해 플랫폼별 표와 툴팁 표기를 테스트한다.
+- **데스크톱 단축키** (§11): Ctrl+W 탭 닫기, Ctrl+Tab/Ctrl+Shift+Tab 다음/이전 탭(순환), Ctrl+1~9 탭 직접 전환. 겹치는 Ctrl+1/2(100%·너비 맞춤)는 데스크톱에서 Ctrl+Shift+1/2로 옮겼다. 웹은 Alt+W/Alt+1~9 그대로다. 단축키 표를 순수 모듈(`app/keymap.ts`)로 분리해 플랫폼별 표와 툴팁 표기를 테스트한다. (v0.6.2에서 `app/shortcuts.ts` 레지스트리로 대체, §11)
 - **수식(KaTeX)** (§10.12): AI 응답과 메모 Markdown에 `remark-math` + `rehype-katex`. KaTeX CSS는 `main.tsx`에서 import해 번들에 넣는다. `server/bundleTrimPlugin.ts`의 `katexWoff2Only()`가 CSS의 woff/ttf 대체 경로를 빼서 글꼴은 woff2만 남긴다(WebView2·최신 브라우저는 모두 woff2 지원). 외부 출처가 없으므로 Tauri CSP를 바꾸지 않았다(`font-src 'self' blob: data:`).
 - **"새로 열기" 메뉴**: 탭 막대의 [+] 메뉴가 열리지 않거나, 탭 막대의 `overflow` 때문에 잘려서 테마 버튼 옆에 스크롤 막대가 생기던 문제를 고쳤다. 메뉴를 `document.body` 포털로 띄우고 버튼 위치에 맞춰 놓는다.
 
@@ -312,6 +312,34 @@
 - 발표 화면이 "준비 중"에서 멈출 수 있었다. 일부 환경(임베디드 브라우저)에서 `requestFullscreen()` 약속이 끝나지 않았는데 준비가 그것을 기다렸기 때문이다. 전체 화면 진입을 기다리지 않고 준비와 병렬로 돌리도록 바꿨다.
 - 레이저 포인터가 마우스를 움직이지 않고 클릭만 하면 그려지지 않았다. `pointerdown`에서도 점을 찍는다.
 - 한 줄짜리 `$$x$$`가 인라인 수식으로 렌더됐다(remark-math는 `$$`가 줄을 따로 차지해야 블록으로 본다). `normalizeMathDelimiters()`가 블록으로 바꾼다.
+
+### 구현 중 확정한 변경 (v0.6.2 단축키 사용자 지정)
+Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세한 규칙은 §11에 있다.
+
+**설계**
+- `app/keymap.ts`(플랫폼별 고정 표)를 선언형 레지스트리 `app/shortcuts.ts`로 바꿨다. 명령마다 ID·범주·한국어 이름·범위·변경 가능 여부·플랫폼별 기본 키가 한 줄이다. Phase 7 명령도 한 줄로 추가한다. 실행 함수 표가 `Record<GlobalCommandId, …>`라서 빠뜨리면 컴파일되지 않는다.
+- 사용자 설정은 바꾼 항목만 `settings.shortcuts`에 저장한다(`null` = 해제). 기본값과 합치는 순서는 고정 > 사용자 > 기본이다. 새 기본 키가 사용자 키와 겹치면 기본 키가 밀려난다. 저장값은 읽을 때 검증하고, 모르는 ID는 보존한다.
+- 정규화는 `KeyboardEvent.code`(물리 키) 기준이다. 그래서 한글 입력 상태(`key`가 `ㅔ`, `Process`)에서도 같은 단축키가 된다. 발표 화면 키도 같은 정규화를 쓴다. 전에는 `key` 비교라 한글 상태에서 L·B·W가 동작하지 않았다.
+- 설정 > 단축키 탭(치트시트 겸용)을 추가했다.
+  - 검색, 범주별 목록, '고정'·'발표 중'·'변경됨' 배지, 항목별 되돌리기, 전체 기본값 복원.
+  - 녹화기는 창 캡처 단계에서 키를 받는다. 녹화 중에는 전역 디스패처가 멈추고, 대화상자는 Esc로 닫히지 않는다.
+  - 고정 키 충돌은 막고, 변경 가능 키 충돌은 덮어쓸지 묻는다. 웹 예약 키는 경고한다.
+- 툴팁·라벨은 `useShortcutLabel`/`formatShortcut`으로 레지스트리를 읽어 즉시 갱신된다. 하드코딩된 키 표기는 리본·빠른 실행·상태 표시줄·검색 막대·속성 막대·페이지 그리드·메뉴·안내 문구·발표 HUD에서 모두 걷어 냈다.
+- 기본 키 2개를 새로 정했다. **Ctrl+.** AI 패널 열기/닫기, **Ctrl+/** 단축키 설정·목록(제목 표시줄 키보드 버튼도 같음).
+
+**실측** — (실제 빌드한 설치본, `npm run test:desktop` 51개 검사 모두 통과. v0.6.2에서 9개 추가)
+- **크기**: 설치 파일 22.87 MiB → 22.88 MiB, 실행 파일 26.49 MB → 26.50 MB.
+- **한글 입력**: CDP로 `key: 'ㅔ', code: 'KeyP'` → 펜, `key: 'Process', code: 'KeyE'` → 본문 수정.
+- **녹화·충돌**:
+  - Ctrl만 누르면 "Ctrl+…"만 보이고 확정하지 않는다.
+  - R → '사각형' 충돌 확인이 뜨고, Esc는 확인만 취소한다(대화상자 유지).
+  - Ctrl+Z → 고정 키('실행 취소')라 차단된다.
+- **적용**:
+  - 펜에 G를 지정하면 localStorage에 `{"tool.pen":"g"}`만 남고, 리본 툴팁이 '펜 (P)'에서 '펜 (G)'로 바로 바뀐다.
+  - G·ㅎ → 펜이 되고, P는 아무것도 하지 않는다.
+  - 전체 복원 → `{}`.
+- **F5**: 발표 시작 키를 해제해도 데스크톱 F5는 웹뷰를 새로고침하지 않는다.
+- **단위 테스트**: 559개(57파일). `shortcuts.test.ts` 38개와 `settings.test.ts` 4개는 새로 추가했고, `slides.test.ts`에는 한글·사용자 키 사례 2개를 더했다.
 
 ---
 
@@ -757,7 +785,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 - **시작**: 홈 탭 [발표] · F5 · Ctrl+L. 현재 쪽부터 시작한다. **Esc**로 끝낸다.
 - **화면**: `document.body`에 포털로 띄운 전용 화면(z 80)이 앱 전체를 덮는다. 검은 배경에 쪽 하나를 화면에 맞춰(fit-page, HiDPI) 그린다. 앱 루트(`#root`)는 `inert` + `aria-hidden`이라 리본·탭·사이드바·편집 도구·포커스된 버튼이 키를 받지 않는다. 마우스를 화면 아래 120px로 옮기면 반투명 조작 막대(HUD: 이전/다음·쪽 번호·레이저·종료)가 나타나고, 마우스가 가만히 있으면 커서를 숨긴다.
 - **내용은 최종본**: 인쇄와 같은 합성 경로(`exportTabPdf`)로 만든 PDF를 그린다. 주석·본문 수정·영구 마스킹·양식 값·워터마크·머리글/바닥글·회전이 저장 결과와 같다. 편집이 없는 문서(`isPristine`)는 이미 열려 있는 원본을 그대로 쓴다. Leak Guard에 걸리면 발표를 멈추고 인쇄·저장과 같은 확인창을 띄운다([모두 마스킹하고 발표]).
-- **조작** (`slides.ts`, 순수 함수 + 테스트): 다음 쪽 → ↓ PageDown Space Enter·좌클릭·휠 아래 / 이전 쪽 ← ↑ PageUp Backspace Shift+Space·우클릭·휠 위(휠은 한 동작에 한 쪽) / Home·End 처음·끝 / 숫자 입력 후 Enter로 그 쪽 / **L** 레이저 포인터(빨간 빛 + 220 ms 꼬리, 캔버스) / **B**(또는 `.`) 검은 화면 · **W**(또는 `,`) 흰 화면, 같은 키나 아무 넘김 키로 돌아옴. Ctrl 조합은 모두 삼키고(발표 중 저장·인쇄 방지), Alt 조합(Alt+Tab·Alt+F4)과 F11·F12는 그대로 둔다.
+- **조작** (`slides.ts`, 순수 함수 + 테스트): 다음 쪽 → ↓ PageDown Space Enter·좌클릭·휠 아래 / 이전 쪽 ← ↑ PageUp Backspace Shift+Space·우클릭·휠 위(휠은 한 동작에 한 쪽) / Home·End 처음·끝 / 숫자 입력 후 Enter로 그 쪽 / **L** 레이저 포인터(빨간 빛 + 220 ms 꼬리, 캔버스) / **B**(또는 `.`) 검은 화면 · **W**(또는 `,`) 흰 화면, 같은 키나 아무 넘김 키로 돌아옴. Ctrl 조합은 모두 삼키고(발표 중 저장·인쇄 방지), Alt 조합(Alt+Tab·Alt+F4)과 F11·F12는 그대로 둔다. v0.6.2부터 키 표는 단축키 레지스트리의 `presentation` 범위(§11)에서 온다. 레이저·검은 화면·흰 화면은 설정에서 바꿀 수 있고, 물리 키 기준이라 한글 입력 상태에서도 L·B·W가 동작한다.
 - **전체 화면** (`fullscreen.ts`): 웹은 Fullscreen API(`documentElement.requestFullscreen`), 데스크톱은 Tauri 창 `setFullscreen`(권한 `core:window:allow-set-fullscreen` 하나만 추가). 전체 화면 진입은 기다리지 않고 준비와 병렬로 진행한다(일부 환경은 `requestFullscreen` 약속이 끝나지 않음). 발표 전에 이미 전체 화면이었다면 종료 후에도 그대로 둔다. **사용자가 OS·브라우저 쪽에서 전체 화면을 빠져나오면**(웹 `fullscreenchange`, 데스크톱 `onResized` + `isFullscreen`) 발표도 함께 끝난다.
 - **복원**: 진입 전 활성 탭·도구·리본 탭·좌우 패널·페이지 구성 그리드·보기 상태(레이아웃·줌·맞춤·보기 회전)·포커스를 스냅샷으로 남겼다가 종료할 때 그대로 되돌린다. 마지막으로 보여 준 쪽으로 뷰어를 옮긴다(쪽을 넘기지 않았으면 스크롤 위치까지 그대로).
 - 발표 중에는 전역 단축키(`useGlobalShortcuts`)·붙여넣기(`useClipboardPaste`)·Space 임시 손이 모두 꺼진다.
@@ -772,28 +800,74 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 
 ## 11. 단축키
 
-| 범주 | 키 |
-|---|---|
-| 파일 | Ctrl+O 열기 · **Ctrl+Shift+O URL 열기** · Ctrl+S 저장 · Ctrl+Shift+S 다른 이름 · Ctrl+P 인쇄 |
-| 탭 | 아래 플랫폼별 표 |
-| 편집 | Ctrl+Z 실행취소 · Ctrl+Y / Ctrl+Shift+Z 다시실행 · Ctrl+C/V 복사·붙여넣기 · Ctrl+D 복제 · Delete 삭제 · 방향키 1pt 이동(Shift 10pt) · Esc 취소/선택 해제 |
-| 보기 | Ctrl+F 검색 · Enter/Shift+Enter(F3) 다음/이전 · Ctrl+휠 · Ctrl+= / Ctrl+- 줌 · Ctrl+0 페이지 맞춤 · 100%·너비 맞춤은 아래 플랫폼별 표 |
-| 발표 | **F5 · Ctrl+L** 발표 시작 (L 단독은 직선 도구 그대로) · 발표 중 키는 §10.14 |
-| 도구 | V 선택 · H 손 · **Space 누르는 동안 임시 손**(떼거나 창이 포커스를 잃으면 원래 도구) · E 본문 수정 · T 텍스트 박스 · P 펜 · Shift+E 지우개 · R 사각형 · O 원 · L 직선 · A 화살표 · N 노트 · K 형광펜 (스냅샷은 홈 탭 버튼). 같은 도구를 다시 누르거나 Esc → 선택 도구 |
-| 인라인 편집기 | 본문 수정: Enter 확정 · 텍스트 박스·메모: Enter 줄바꿈, Ctrl+Enter 확정 · Esc 취소 · 바깥 클릭 확정. 한글 조합 중의 키는 IME에 맡긴다 |
+v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온다. 사용자는 설정 > 단축키에서 바꿀 수 있다.
 
-**플랫폼별 조합** (`src/app/keymap.ts`, v0.6.1). 웹에서는 브라우저가 Ctrl+W·Ctrl+Tab·Ctrl+1~9를 가로채서 Alt 조합을 쓴다. 데스크톱(Tauri)에는 가로챌 브라우저가 없으므로 일반 문서 앱과 같은 Ctrl 조합을 쓰고, 그 때문에 100%·너비 맞춤을 Ctrl+Shift+1/2로 옮겼다. 웹의 Alt 조합과 Ctrl+Shift+1/2는 두 플랫폼 공통 별칭으로 남아 있다.
+### 11.1 레지스트리 (`src/app/shortcuts.ts`, 순수 모듈 + `shortcuts.test.ts`)
+명령마다 한 줄로 선언한다: `define('tool.pen', 'tool', '펜', 'p')`. 한 줄에 명령 ID(`CommandId`), 범주, 한국어 이름, 범위(`global`/`presentation`), 변경 가능 여부, 플랫폼별 기본 키(`{ web, tauri }`), 입력란·대화상자에서도 동작하는지가 들어간다. 표는 세 개다.
+- `GLOBAL_COMMANDS`: 전역 디스패처(`useGlobalShortcuts.ts`)가 실행한다. 실행 함수 표가 `COMMAND_RUNNERS: Record<GlobalCommandId, …>`라서, 레지스트리에 명령을 추가하고 실행 함수를 빠뜨리면 컴파일 오류가 난다.
+- `EXTERNAL_SHORTCUTS`: 다른 곳이 처리하는 고정 키다. 브라우저 기본 복사·붙여넣기, 뷰포트의 화살표·Home/End, Space 임시 손, 인라인 편집기 Enter가 여기 속한다. 치트시트와 충돌 검사에만 쓴다.
+- `PRESENTATION_COMMANDS`: 발표 화면(`slides.ts`)이 처리한다. 범위가 다르므로 전역 키와 겹쳐도 충돌이 아니다. 예를 들어 L은 평소에는 직선 도구, 발표 중에는 레이저다.
+
+**Phase 7 확장**: `define('agent.run', 'ai', '에이전트 실행', 'mod+shift+k')` 한 줄과 실행 함수 한 줄을 더하면 된다. 기본 키·치트시트·툴팁·충돌 검사·사용자 변경이 모두 따라온다.
+
+**조합 문자열과 정규화** (`comboOf`): 형식은 `mod+alt+shift+키`이고 mod는 Ctrl 또는 ⌘다. 글자·숫자·기호는 `KeyboardEvent.code`(물리 키)로 읽는다. 그래서 한글 입력 상태에서 `key`가 `ㅔ`나 `Process`로 와도 `KeyP` → `p`로 같은 단축키가 된다. Shift+숫자는 자판과 관계없이 숫자로, Ctrl+Shift+=와 숫자패드 +는 `mod+=`로 읽는다. 수정 키 단독, 한/영·한자 키는 단축키로 보지 않는다(null). IME 조합 중(`isComposing`)인 키는 무시한다.
+
+### 11.2 사용자 변경분 (`useSettingsStore.shortcuts`, localStorage `pdfstudio.settings.v1`)
+- **바꾼 항목만** `Partial<Record<CommandId, string | null>>`로 저장한다(`null` = 해제). 기본값 표는 저장하지 않는다. 그래서 새 버전에서 명령이나 기본 키가 추가돼도 기존 설정을 덮어쓰지 않고, 새 명령에는 기본 키가 그대로 적용된다.
+- 해석(`resolveShortcuts`) 우선순위는 고정 키 > 사용자가 바꾼 키 > 바꾸지 않은 기본 키(선언 순서)다. 새 기본 키가 사용자가 이미 쓰는 조합이면 그 기본 키만 밀려난다(`shadowed`). 설정 화면은 이것을 "이미 쓰여 이 명령에는 동작하지 않습니다"로 알린다.
+- 고정 명령의 변경값, 모르는 명령 ID(다른 버전에서 저장한 값), 형식이 틀린 값은 적용하지 않는다. 읽을 때 `sanitizeOverrides`(설정 스토어 `merge`)가 틀린 항목만 버리고, 모르는 ID는 보존한다.
+
+### 11.3 고정 vs 변경 가능
+
+| 구분 | 명령 |
+|---|---|
+| 변경 가능 | 도구(선택·손·본문 수정·텍스트 박스·펜·지우개·사각형·원·직선·화살표·노트·형광펜), 보기(검색·다음/이전 결과·확대·축소·페이지 맞춤·100%·너비 맞춤), 발표 시작, 파일(열기·URL 열기·저장·다른 이름·인쇄), 탭(닫기·다음/이전·1~9번째), AI 패널, 단축키 설정 열기, 발표 중 레이저·검은 화면·흰 화면 |
+| 고정 (치트시트에 '고정' 배지) | Ctrl+C/X/V, Ctrl+Z/Y(Ctrl+Shift+Z), Ctrl+D, Ctrl+A(페이지 그리드), Delete/Backspace, 방향키 이동(Shift 10pt), Home/End/PageUp/PageDown, Esc, Space 임시 손, 인라인 편집기 Enter·Shift+Enter·Ctrl+Enter, 발표 중 이동·숫자·Esc |
+
+### 11.4 기본 키
+
+| 범주 | 키 (플랫폼마다 다른 것은 아래 표) |
+|---|---|
+| 파일 | Ctrl+O 열기 · Ctrl+Shift+O URL 열기 · Ctrl+S 저장 · Ctrl+Shift+S 다른 이름 · Ctrl+P 인쇄 |
+| 보기 | Ctrl+F 검색 · F3/Shift+F3(검색창에서는 Enter/Shift+Enter) 다음/이전 결과 · Ctrl+= / Ctrl+- 줌 · Ctrl+0 페이지 맞춤 · Ctrl+휠 |
+| 발표 | **F5 · Ctrl+L** 시작(L 단독은 직선 도구) · 발표 중 L 레이저 · B(또는 .) 검은 화면 · W(또는 ,) 흰 화면 · 나머지는 §10.14 |
+| 도구 | V 선택 · H 손 · Space 누르는 동안 임시 손 · E 본문 수정 · T 텍스트 박스 · P 펜 · Shift+E 지우개 · R 사각형 · O 원 · L 직선 · A 화살표 · N 노트 · K 형광펜. 같은 도구를 다시 누르거나 Esc → 선택 도구 |
+| AI·일반 (v0.6.2 추가) | **Ctrl+.** AI 패널 열기/닫기 · **Ctrl+/** 단축키 설정·목록 |
+| 편집 (고정) | Ctrl+Z 실행 취소 · Ctrl+Y / Ctrl+Shift+Z 다시 실행 · Ctrl+C/X/V · Ctrl+D 복제 · Delete 삭제 · 방향키 1pt(Shift 10pt) · Esc 취소/선택 해제 |
+| 인라인 편집기 (고정) | 본문 수정: Enter 확정 · 텍스트 박스·메모: Enter 줄바꿈, Ctrl+Enter 확정 · Esc 취소 · 바깥 클릭 확정 |
+
+**플랫폼별 기본값**. 웹에서는 브라우저가 Ctrl+W·Ctrl+Tab·Ctrl+1~9를 가로채므로 Alt 조합을 쓴다. 데스크톱(Tauri)에는 가로챌 브라우저가 없으므로 일반 문서 앱처럼 Ctrl 조합을 쓰고, 그래서 100%·너비 맞춤을 Ctrl+Shift+1/2로 옮겼다. 웹의 Alt 조합과 Ctrl+Shift+1/2는 두 플랫폼 공통 별칭으로 남아 있다.
 
 | 명령 | 웹 | 데스크톱 (Tauri) |
 |---|---|---|
 | 탭 닫기 | Alt+W | **Ctrl+W** (Alt+W도 됨) |
-| 다음 / 이전 탭 | — | **Ctrl+Tab / Ctrl+Shift+Tab** (끝에서 처음으로 순환, 입력란에서도 동작) |
+| 다음 / 이전 탭 | 없음 | **Ctrl+Tab / Ctrl+Shift+Tab** (끝에서 처음으로 순환, 입력란에서도 동작) |
 | 탭 직접 전환 | Alt+1~9 | **Ctrl+1~9** (Alt+1~9도 됨). 9는 마지막 탭 |
 | 100% | Ctrl+1 (Ctrl+Shift+1도 됨) | **Ctrl+Shift+1** |
 | 너비 맞춤 | Ctrl+2 (Ctrl+Shift+2도 됨) | **Ctrl+Shift+2** |
-| 발표 F5 | 문서가 없으면 브라우저 새로고침 그대로 | 항상 소비(웹뷰 새로고침 방지) |
+| F5 | 문서가 없으면 브라우저 새로고침 그대로 | 항상 소비(웹뷰 새로고침 방지). 발표 키를 해제하거나 F5를 다른 명령에 줘도 같다 |
 
-툴팁의 단축키 표기(`shortcutLabel`)도 플랫폼에 맞춰 바뀐다. 입력 필드나 `contenteditable`에 포커스가 있으면 단일 키 단축키는 무시한다. Ctrl+S, Esc 등은 그대로 동작한다. 발표 중에는 전역 단축키·붙여넣기가 모두 꺼지고 발표 화면만 키를 받는다.
+### 11.5 설정 > 단축키 (`features/dialogs/ShortcutSettings.tsx`)
+제목 표시줄의 키보드 버튼이나 Ctrl+/로 연다. 치트시트를 겸한다.
+- **목록**: 범주별로 보여 주고, 기능 이름·범주·키 표기로 검색한다(`ctrl+s`, `Ctrl S`, `F5` 모두 됨). 키는 배지로 보인다. 고정 항목에는 '고정', 발표 중에만 쓰는 키에는 '발표 중', 바꾼 항목에는 '변경됨' 배지와 [되돌리기]가 붙는다. [전체 기본값 복원]은 한 번 더 확인한다.
+- **녹화**: [변경]을 누르면 "원하는 키를 누르세요 · Esc 취소 · Backspace 해제"가 뜬다. 창 캡처 단계에서 모든 키를 받아 기본 동작과 전파를 막는다(버튼의 Enter/Space 클릭, 웹 F5 새로고침 포함). 녹화·확인 중에는 UI 스토어의 `shortcutRecording`이 켜진다. 그동안 전역 디스패처가 멈추고, 설정 대화상자는 Esc로 닫히지 않는다(`Dialog`의 `closeOnEscape`). 조합 키만 누른 상태는 "Ctrl+…"로 보여 주기만 하고 확정하지 않는다. 창 포커스를 잃거나 다른 줄을 누르면 녹화를 끝낸다.
+- **검사** (`checkAssignment`, 같은 범위 안에서만):
+  - Tab·Shift+Tab·Alt+Tab·Alt+F4·Alt+Space·Ctrl+Esc는 지정할 수 없다.
+  - 고정 키와 겹치면 막는다("고정 단축키 '실행 취소'에 쓰여 지정할 수 없습니다").
+  - 변경 가능한 키와 겹치면 [덮어쓰기(기존 해제)]/[취소]를 묻는다. 덮어쓰면 기존 명령은 그 키만 해제되고, 다른 키가 있으면 그 키는 남는다.
+  - 웹에서 브라우저가 가로채는 키(Ctrl+W/T/N, Ctrl+Tab, Ctrl+PageUp/Down, F11)는 경고하고 [그래도 지정]/[취소]를 묻는다.
+- **툴팁·라벨**: 리본, 빠른 실행, 상태 표시줄, 검색 막대, 속성 막대, 페이지 그리드, [+] 메뉴, 빈 화면 안내, 발표 HUD가 모두 `useShortcutLabel(id)`·`formatShortcut(id)`(`app/shortcutRuntime.ts`)로 레지스트리에서 키를 읽는다. 설정을 바꾸면 바로 갱신되고, 해제한 명령은 키 표기 없이 보인다.
+
+### 11.6 디스패처 (`useGlobalShortcuts.ts`)
+처리 순서는 이렇다.
+1. `isComposing`이거나 발표 중이거나 녹화 중이면 무시한다.
+2. `comboOf`로 조합을 만든다.
+3. 지금 유효한 표(`getResolvedShortcuts()`)에서 명령을 찾는다. 이 표는 변경분 객체가 바뀔 때만 다시 계산한다.
+4. 대화상자·입력란 조건을 확인한다.
+5. `when()`을 확인한다.
+6. 실행한다.
+
+입력 필드나 `contenteditable`에 포커스가 있으면 `inInput` 명령(저장·인쇄·검색·탭 전환 등)만 동작한다. 데스크톱에서는 F5를 항상 소비한다. 발표 중에는 전역 단축키와 붙여넣기가 모두 꺼지고 발표 화면만 키를 받는다. 발표 키도 같은 레지스트리의 `presentation` 범위 표를 쓰므로, 바꾼 레이저·화면 가림 키가 HUD와 시작 안내에도 반영된다.
 
 ---
 
@@ -826,8 +900,9 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 | 주석 호환성 (P2) | Vitest + pdf.js + PDFium WASM | 모든 네이티브 주석의 `/AP /N` 존재·BBox 검사 ✅, 회전 0/90/180/270에서 두 엔진의 주석 픽셀 위치·색 비교 ✅ (`crossEngine.test.ts`), 한글 양식 값 외관 ✅ (`formFill.test.ts`) |
 | 레드액션 보안 (P3) | Vitest | 비밀 문자열 픽스처 → **출력 전체 스트림·메타데이터·앱 JSON·텍스트 추출 기준 0건** ✅, 정책상 남는 항목은 Leak Guard가 보고 ✅ |
 | 압축 | Vitest + @napi-rs/canvas | 단계별 크기 순서, 다운샘플 DPI 상한, 마스크·글자·양식·앱 주석 보존, 중복 스트림 합치기, PNG 예측자 ✅ (`compress.test.ts`) |
-| 단축키·발표·수식 (v0.6.1) | Vitest | 플랫폼별 키맵·툴팁 표기(`keymap.test.ts`), Space 반복 입력 시 `scrollTop` 불변·버튼 재클릭 없음(`spaceHand.test.ts`), 발표 키·휠·쪽 맞춤(`slides.test.ts`), 수식 구분자 정규화·KaTeX 렌더(`math.test.ts`), 번들 검사(`bundleTrimPlugin.test.ts`) |
-| 데스크톱 E2E | `scripts/e2e-desktop.mjs` (CDP → WebView2) | 실제 빌드한 exe: 오프라인 자산·CSP·로컬 OCR·SSE·키 비노출·Ctrl+S·단일 인스턴스·인쇄·닫기 확인 + Space 손·탭 단축키·발표 모드·KaTeX·ORT 번들 |
+| 단축키 레지스트리 (v0.6.2) | Vitest | `shortcuts.test.ts`: 조합 정규화(한글 `key`·`Process`·숫자패드·Shift+숫자·수정 키 단독), 레지스트리 무결성(ID 중복·정규형·범위별 기본 키 겹침 없음), 웹/Tauri 기본값, 기본값 + 변경분 병합(`null` 해제·고정 보호·잘못된 값·새 명령 추가 시 기존 설정 유지), 범위별 충돌 판정·덮어쓰기, 웹 예약 키 경고, 검색. `settings.test.ts`: 저장·불러오기 검증. `slides.test.ts`: 한글 입력·바꾼 발표 키 |
+| 단축키·발표·수식 (v0.6.1) | Vitest | Space 반복 입력 시 `scrollTop` 불변·버튼 재클릭 없음(`spaceHand.test.ts`), 발표 키·휠·쪽 맞춤(`slides.test.ts`), 수식 구분자 정규화·KaTeX 렌더(`math.test.ts`), 번들 검사(`bundleTrimPlugin.test.ts`) |
+| 데스크톱 E2E | `scripts/e2e-desktop.mjs` (CDP → WebView2) | 실제 빌드한 exe: 오프라인 자산·CSP·로컬 OCR·SSE·키 비노출·Ctrl+S·단일 인스턴스·인쇄·닫기 확인 + Space 손·탭 단축키·발표 모드·KaTeX·ORT 번들 + 한글 입력 단축키·단축키 녹화·충돌·고정 차단·즉시 적용·전체 복원·F5 소비 |
 
 ---
 
@@ -860,7 +935,7 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 
 ---
 
-## 16. 현재 상태 (v0.6.1)
+## 16. 현재 상태 (v0.6.2)
 
 | 단계 | 태그 | 내용 |
 |---|---|---|
@@ -871,8 +946,9 @@ class NetworkError extends Error { kind: 'cors'|'auth'|'rate_limit'|'network'|'t
 | Phase 5 | `v0.5.0-phase5` | 하이브리드 OCR(로컬 PP-OCRv5·Vision API), Searchable PDF, AI 어시스턴트(BYOK·스트리밍·Map-Reduce) |
 | Phase 6 | `v0.6.0-phase6` | Tauri v2 설치형 데스크톱 앱(네이티브 HTTP·파일·단일 인스턴스·오프라인 번들·CSP) |
 | 폴리싱 | v0.6.1 (`polish/v0.6-ux`) | Space 임시 손, 발표 모드, 데스크톱 탭 단축키, KaTeX 수식, ORT wasm 중복 제거, "새로 열기" 메뉴, 문서 정리 — 위 "구현 중 확정한 변경 (v0.6.1 폴리싱)" |
+| 단축키 | v0.6.2 (`feature/v0.6.2-shortcuts`) | 선언형 명령 레지스트리, 사용자 지정 단축키(바꾼 항목만 저장), 물리 키 정규화(한글 입력 상태), 설정 > 단축키 탭(치트시트·녹화·충돌 처리), 툴팁 즉시 갱신, Ctrl+. AI 패널·Ctrl+/ 단축키 — §11, 위 "구현 중 확정한 변경 (v0.6.2 …)" |
 
-**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.6.1)을 쓴다. 데스크톱 UA(`PDFStudio/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
+**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.6.2)을 쓴다. 데스크톱 UA(`PDFStudio/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
 
 **검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets` · `npx tauri build` 후 `npm run test:desktop`(실제 빌드한 exe를 CDP로 구동).
 

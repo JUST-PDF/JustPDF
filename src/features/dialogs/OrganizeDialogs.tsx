@@ -4,6 +4,7 @@
 import { FileOutput, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
 import { notifyError } from '../../app/commands';
+import { useShortcutLabel } from '../../app/shortcutRuntime';
 import { Dialog } from '../../components/ui/Dialog';
 import { TextButton } from '../../components/ui/buttons';
 import { Field, NumberInput, Segmented, TextInput } from '../../components/ui/form';
@@ -20,6 +21,8 @@ import type { PageId } from '../../types/brand';
 export function MergeDialog({ tab }: { tab: DocTab }) {
   const close = useUiStore((s) => s.closeDialog);
   const [position, setPosition] = useState<MergePosition>('end');
+  const saveKey = useShortcutLabel('file.save', { primaryOnly: true });
+  const undoKey = useShortcutLabel('edit.undo', { primaryOnly: true });
 
   const pick = async () => {
     try {
@@ -57,8 +60,8 @@ export function MergeDialog({ tab }: { tab: DocTab }) {
         />
       </Field>
       <p className="text-xs leading-relaxed text-fg-muted">
-        여러 파일을 한 번에 고르면 고른 순서대로 이어 붙입니다. 원본 파일은 바뀌지 않으며, 저장(Ctrl+S)할 때 하나의 PDF로 합쳐집니다. 파일마다 Ctrl+Z로
-        되돌릴 수 있습니다. 페이지 구성 화면에 PDF를 끌어다 놓아도 병합됩니다.
+        여러 파일을 한 번에 고르면 고른 순서대로 이어 붙입니다. 원본 파일은 바뀌지 않으며, 저장{saveKey ? `(${saveKey})` : ''}할 때 하나의 PDF로
+        합쳐집니다. 파일마다 {undoKey}로 되돌릴 수 있습니다. 페이지 구성 화면에 PDF를 끌어다 놓아도 병합됩니다.
       </p>
     </Dialog>
   );

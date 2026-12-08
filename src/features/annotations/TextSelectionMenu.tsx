@@ -11,6 +11,7 @@ import { Bold, Copy, EyeOff, Highlighter, Italic, MessageSquareText, Strikethrou
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { askAiAboutSelection } from '../../app/commands';
+import { formatShortcut } from '../../app/shortcutRuntime';
 import { cn } from '../../lib/cn';
 import type { SelectionAction } from '../../services/annotations/markup';
 import { applySelectionAction } from '../../services/annotations/markup';
@@ -198,7 +199,7 @@ export function TextSelectionMenu({ tabId, hostRef }: { tabId: TabId; hostRef: R
       </Row>
       <Row label="기타">
         <OptionButton icon={EyeOff} label="마스킹" onClick={() => act('redact')} title="마스킹 표시 (저장 시 영구 제거)" />
-        <OptionButton icon={Copy} label="복사" onClick={copy} title="복사 (Ctrl+C)" />
+        <OptionButton icon={Copy} label="복사" onClick={copy} title={`복사 (${formatShortcut('edit.copy')})`} />
         <OptionButton
           icon={MessageSquareText}
           label="AI 질문"

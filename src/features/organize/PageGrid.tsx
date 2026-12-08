@@ -79,11 +79,11 @@ export function PageGrid({ tab }: { tab: DocTab }) {
         <span className="px-1 text-xs text-fg-muted">
           {tab.model.pages.length}쪽{selectedCount > 0 && ` · ${selectedCount}개 선택`}
         </span>
-        <IconButton icon={SquareCheckBig} label="모두 선택" shortcut="Ctrl+A" onClick={selectAllPages} />
+        <IconButton icon={SquareCheckBig} label="모두 선택" command="edit.selectAllPages" onClick={selectAllPages} />
         <IconButton
           icon={SquareDashed}
           label="선택 해제"
-          shortcut="Esc"
+          command="edit.escape"
           disabled={selectedCount === 0}
           onClick={() => useDocumentsStore.getState().setSelection(tab.id, { pageIds: [] })}
         />
@@ -91,7 +91,7 @@ export function PageGrid({ tab }: { tab: DocTab }) {
         <IconButton icon={RotateCcw} label={`${scope} 왼쪽으로 회전`} onClick={() => rotateSelectedPages(-90)} />
         <IconButton icon={RotateCw} label={`${scope} 오른쪽으로 회전`} onClick={() => rotateSelectedPages(90)} />
         <IconButton icon={CopyPlus} label={`${scope} 복제`} onClick={duplicateSelectedPages} />
-        <IconButton icon={Trash2} label={`${scope} 삭제`} shortcut="Delete" onClick={deleteSelectedPages} />
+        <IconButton icon={Trash2} label={`${scope} 삭제`} command="edit.delete" onClick={deleteSelectedPages} />
         <IconButton icon={FilePlus2} label="빈 페이지 삽입" onClick={insertBlankPageAfterCurrent} />
         <span className="mx-1 h-4 w-px bg-line" />
         <IconButton icon={Merge} label="PDF 병합" showLabel onClick={showMergeDialog} />

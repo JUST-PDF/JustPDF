@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight, Crosshair, LoaderCircle, X } from 'lucide-re
 import type { ComponentType, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { getResolvedShortcuts, useShortcutLabel } from '../../app/shortcutRuntime';
 import { cn } from '../../lib/cn';
 import { isCancellation } from '../../services/pdf/RenderScheduler';
 import { LaserPointer } from './LaserPointer';
@@ -173,10 +174,14 @@ function Preparing() {
   );
 }
 
+/** '레이저 포인터 (L)' — 키를 해제했으면 괄호 없이 */
+const withKey = (label: string, key: string) => (key ? `${label} (${key})` : label);
+
 function Hud({ visible }: { visible: boolean }) {
   const index = usePresentationStore((s) => s.index);
   const count = usePresentationStore((s) => s.count);
   const laser = usePresentationStore((s) => s.laser);
+  const laserKey = useShortcutLabel('presentation.laser');
   const stop = (event: ReactMouseEvent) => event.stopPropagation();
   return (
     <div
@@ -198,10 +203,32 @@ function Hud({ visible }: { visible: boolean }) {
       </span>
       <HudButton icon={ChevronRight} label="다음 쪽 (→ · PageDown · Space)" disabled={index >= count - 1} onClick={() => dispatch({ kind: 'next' })} />
       <span className="mx-1 h-5 w-px bg-white/20" />
-      <HudButton icon={Crosshair} label={laser ? '레이저 포인터 끄기 (L)' : '레이저 포인터 (L)'} active={laser} onClick={() => dispatch({ kind: 'toggleLaser' })} />
+      <HudButton
+        icon={Crosshair}
+        label={withKey(laser ? '레이저 포인터 끄기' : '레이저 포인터', laserKey)}
+        active={laser}
+        onClick={() => dispatch({ kind: 'toggleLaser' })}
+      />
       <HudButton icon={X} label="발표 종료 (Esc)" onClick={() => dispatch({ kind: 'exit' })} />
     </div>
   );
+}
+
+/** 시작 안내 (설정에서 바꾼 레이저·화면 가림 키 반영, 해제한 키는 뺀다) */
+function IntroHint() {
+  const laserKey = useShortcutLabel('presentation.laser', { primaryOnly: true });
+  const blackKey = useShortcutLabel('presentation.black', { primaryOnly: true });
+  const whiteKey = useShortcutLabel('presentation.white', { primaryOnly: true });
+  const blankKeys = [blackKey, whiteKey].filter(Boolean).join('/');
+  const parts = [
+    'Esc 종료',
+    '←/→ 이동',
+    '숫자+Enter 쪽 이동',
+    laserKey && `${laserKey} 레이저`,
+    blankKeys && `${blankKeys} 화면 가림`,
+    '아래쪽에 마우스를 두면 조작 막대',
+  ];
+  return <>{parts.filter(Boolean).join(' · ')}</>;
 }
 
 function Overlay({ children, className }: { children?: ReactNode; className?: string }) {
@@ -244,7 +271,7 @@ export function PresentationView() {
         if (event.key === 'Escape') void stopPresentation('user');
         return;
       }
-      const command = slideCommandForKey(event, state);
+      const command = slideCommandForKey(event, state, getResolvedShortcuts().lookup.presentation);
       if (!command) return;
       event.preventDefault();
       event.stopPropagation();
@@ -352,7 +379,7 @@ export function PresentationView() {
       {showing && intro && !hudVisible && (
         <Overlay className="z-40 flex items-end justify-center pb-8">
           <p className="rounded-full bg-black/60 px-4 py-1.5 text-xs text-white/75 ring-1 ring-white/10">
-            Esc 종료 · ←/→ 이동 · 숫자+Enter 쪽 이동 · L 레이저 · B/W 화면 가림 · 아래쪽에 마우스를 두면 조작 막대
+            <IntroHint />
           </p>
         </Overlay>
       )}

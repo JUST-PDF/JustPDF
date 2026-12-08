@@ -63,6 +63,7 @@ export const useUiStore = create<UiStore>()(
       ribbonTab: 'home',
       activeTool: 'select',
       spaceHand: false,
+      shortcutRecording: false,
       toolOptions: defaultToolOptions(),
       leftPanel: { open: true, panel: 'thumbnails', width: 220 },
       rightPanel: { open: false, panel: 'ai', width: 360 },
@@ -78,6 +79,7 @@ export const useUiStore = create<UiStore>()(
       setRibbonTab: (ribbonTab) => set({ ribbonTab }),
       setTool: (activeTool) => set({ activeTool }),
       setSpaceHand: (spaceHand) => set((s) => (s.spaceHand === spaceHand ? s : { spaceHand })),
+      setShortcutRecording: (shortcutRecording) => set((s) => (s.shortcutRecording === shortcutRecording ? s : { shortcutRecording })),
       setToolOptions: (tool, patch) =>
         set((s) => ({ toolOptions: { ...s.toolOptions, [tool]: { ...s.toolOptions[tool], ...patch } } })),
       toggleLeftPanel: (panel) =>

@@ -2,6 +2,7 @@ import { BookOpen, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, File,
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { firstPage, fitPage, fitWidth, goToPage, lastPage, setLayout, stepPage, zoomIn, zoomOut } from '../../app/commands';
+import { useShortcutLabel } from '../../app/shortcutRuntime';
 import { IconButton } from '../../components/ui/buttons';
 import { currentPageIndex } from '../../store/documents/selectors';
 import type { ToolId } from '../../store/contracts';
@@ -22,7 +23,6 @@ const TOOL_HINTS: Partial<Record<ToolId, string>> = {
   highlight: `형광펜 — ${MARKUP_HINT}`,
   underline: `밑줄 — ${MARKUP_HINT}`,
   strikeout: `취소선 — ${MARKUP_HINT}`,
-  pen: '펜 — 드래그해 그리기 · Shift+E 지우개 · Esc 선택 도구',
   eraser: '지우개 — 펜 획 위를 드래그 · Esc 선택 도구',
   rect: '사각형 — 드래그 · Shift 정사각형',
   ellipse: '원 — 드래그 · Shift 정원',
@@ -32,6 +32,12 @@ const TOOL_HINTS: Partial<Record<ToolId, string>> = {
   signature: '서명 — 놓을 위치를 클릭 · Esc 취소',
   redact: '영구 마스킹 표시 — 가릴 영역을 드래그 (실제 제거·저장은 Phase 4)',
 };
+
+/** 펜 안내: 지우개 단축키는 사용자가 바꿀 수 있어 지금 유효한 키로 */
+function usePenHint(): string {
+  const eraserKey = useShortcutLabel('tool.eraser', { primaryOnly: true });
+  return ['펜 — 드래그해 그리기', eraserKey && `${eraserKey} 지우개`, 'Esc 선택 도구'].filter(Boolean).join(' · ');
+}
 
 export function StatusBar() {
   const info = useDocumentsStore(
@@ -48,6 +54,7 @@ export function StatusBar() {
     }),
   );
   const tool = useUiStore((s) => s.activeTool);
+  const penHint = usePenHint();
   const [pageInput, setPageInput] = useState('');
 
   useEffect(() => {
@@ -59,8 +66,8 @@ export function StatusBar() {
   return (
     <footer className="flex h-8 shrink-0 items-center justify-between gap-3 border-t border-line bg-panel px-2 text-xs text-fg-muted">
       <div className="flex items-center gap-0.5">
-        <IconButton icon={ChevronsLeft} label="첫 페이지" shortcut="Home" disabled={disabled || info.current === 0} onClick={firstPage} />
-        <IconButton icon={ChevronLeft} label="이전 페이지" shortcut="PageUp" disabled={disabled || info.current === 0} onClick={() => stepPage(-1)} />
+        <IconButton icon={ChevronsLeft} label="첫 페이지" command="view.firstPage" disabled={disabled || info.current === 0} onClick={firstPage} />
+        <IconButton icon={ChevronLeft} label="이전 페이지" command="view.previousPage" disabled={disabled || info.current === 0} onClick={() => stepPage(-1)} />
         <form
           className="flex items-center gap-1"
           onSubmit={(event) => {
@@ -80,25 +87,25 @@ export function StatusBar() {
           />
           <span>/ {info.total || '-'}</span>
         </form>
-        <IconButton icon={ChevronRight} label="다음 페이지" shortcut="PageDown" disabled={disabled || info.current >= info.total - 1} onClick={() => stepPage(1)} />
-        <IconButton icon={ChevronsRight} label="마지막 페이지" shortcut="End" disabled={disabled || info.current >= info.total - 1} onClick={lastPage} />
+        <IconButton icon={ChevronRight} label="다음 페이지" command="view.nextPage" disabled={disabled || info.current >= info.total - 1} onClick={() => stepPage(1)} />
+        <IconButton icon={ChevronsRight} label="마지막 페이지" command="view.lastPage" disabled={disabled || info.current >= info.total - 1} onClick={lastPage} />
       </div>
 
-      <div className="hidden truncate md:block">{TOOL_HINTS[tool] ?? SELECT_HINT}</div>
+      <div className="hidden truncate md:block">{tool === 'pen' ? penHint : (TOOL_HINTS[tool] ?? SELECT_HINT)}</div>
 
       <div className="flex items-center gap-0.5">
         <IconButton icon={ScrollText} label="연속 보기" active={info.layout === 'continuous'} disabled={disabled} onClick={() => setLayout('continuous')} />
         <IconButton icon={File} label="단면 보기" active={info.layout === 'single'} disabled={disabled} onClick={() => setLayout('single')} />
         <IconButton icon={BookOpen} label="양면 보기" active={info.layout === 'spread'} disabled={disabled} onClick={() => setLayout('spread')} />
         <span className="mx-1 h-4 w-px bg-line" />
-        <IconButton icon={MoveHorizontal} label="너비 맞춤" active={info.fitMode === 'width'} disabled={disabled} onClick={fitWidth} />
-        <IconButton icon={Maximize2} label="페이지 맞춤" active={info.fitMode === 'page'} disabled={disabled} onClick={fitPage} />
-        <IconButton icon={ZoomOut} label="축소" disabled={disabled} onClick={zoomOut} />
+        <IconButton icon={MoveHorizontal} label="너비 맞춤" command="view.fitWidth" active={info.fitMode === 'width'} disabled={disabled} onClick={fitWidth} />
+        <IconButton icon={Maximize2} label="페이지 맞춤" command="view.fitPage" active={info.fitMode === 'page'} disabled={disabled} onClick={fitPage} />
+        <IconButton icon={ZoomOut} label="축소" command="view.zoomOut" disabled={disabled} onClick={zoomOut} />
         <ZoomSelect
           disabled={disabled}
           className="h-6 w-[88px] rounded border border-line bg-panel px-1 text-xs text-fg outline-none focus:border-accent disabled:opacity-40"
         />
-        <IconButton icon={ZoomIn} label="확대" disabled={disabled} onClick={zoomIn} />
+        <IconButton icon={ZoomIn} label="확대" command="view.zoomIn" disabled={disabled} onClick={zoomIn} />
       </div>
     </footer>
   );

@@ -478,6 +478,11 @@ export function openApiSettings(): void {
   useUiStore.getState().openDialog({ id: 'settings', section: 'ai' });
 }
 
+/** 설정 > 단축키 (치트시트 겸 사용자 지정) */
+export function openShortcutSettings(): void {
+  useUiStore.getState().openDialog({ id: 'settings', section: 'shortcuts' });
+}
+
 /** 오른쪽 AI 패널 열기 (이미 열려 있으면 그대로) */
 export function openAiPanel(): void {
   const ui = useUiStore.getState();

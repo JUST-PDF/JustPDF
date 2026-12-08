@@ -88,8 +88,8 @@ export function SearchBar({ tabId, pages }: { tabId: TabId; pages: readonly Page
           active={search.wholeWord}
           onClick={() => setSearch({ wholeWord: !search.wholeWord })}
         />
-        <IconButton icon={ChevronUp} label="이전 결과" shortcut="Shift+Enter" disabled={total === 0} onClick={findPrevious} />
-        <IconButton icon={ChevronDown} label="다음 결과" shortcut="Enter" disabled={total === 0} onClick={findNext} />
+        <IconButton icon={ChevronUp} label="이전 결과" command="view.findPrevious" shortcut="Shift+Enter" disabled={total === 0} onClick={findPrevious} />
+        <IconButton icon={ChevronDown} label="다음 결과" command="view.findNext" shortcut="Enter" disabled={total === 0} onClick={findNext} />
         <IconButton
           icon={EyeOff}
           label="검색 결과 모두 마스킹 표시"

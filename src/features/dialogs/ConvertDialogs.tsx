@@ -9,6 +9,7 @@ import { FileImage, ImagePlus, Images, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { notifyError } from '../../app/commands';
 import { useFileDropTarget } from '../../app/fileDropTargets';
+import { formatShortcut } from '../../app/shortcutRuntime';
 import { Dialog } from '../../components/ui/Dialog';
 import { TextButton } from '../../components/ui/buttons';
 import { Field, NumberInput, Segmented, Slider, TextInput } from '../../components/ui/form';
@@ -191,7 +192,11 @@ export function ImagesToPdfDialog() {
     try {
       const bytes = await runTask('이미지 → PDF', (ctx) => buildPdfFromImages(blobs, { pageSize, margin, title: name }, ctx));
       openGeneratedPdf(bytes, name || 'images');
-      useUiStore.getState().pushToast({ level: 'success', message: `이미지 ${blobs.length}장으로 PDF를 만들어 새 탭에 열었습니다. Ctrl+S로 저장하세요.` });
+      const saveKey = formatShortcut('file.save', { primaryOnly: true });
+      useUiStore.getState().pushToast({
+        level: 'success',
+        message: `이미지 ${blobs.length}장으로 PDF를 만들어 새 탭에 열었습니다. ${saveKey ? `${saveKey}로` : '저장 버튼으로'} 저장하세요.`,
+      });
     } catch (error) {
       const appError = toAppError(error);
       if (appError.kind === 'aborted') useUiStore.getState().pushToast({ level: 'info', message: 'PDF 만들기를 취소했습니다.' });

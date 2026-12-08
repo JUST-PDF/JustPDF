@@ -308,8 +308,8 @@ export function PropertyBar({ tabId }: { tabId: TabId }) {
         <span className="flex items-center gap-0.5 border-l border-line pl-2">
           <IconButton icon={BringToFront} label="맨 앞으로" onClick={() => annotationActions.bringToFront(tabId, ids)} />
           <IconButton icon={SendToBack} label="맨 뒤로" onClick={() => annotationActions.sendToBack(tabId, ids)} />
-          <IconButton icon={Copy} label="복제" shortcut="Ctrl+D" onClick={() => duplicateSelectedAnnotations(tabId)} disabled={selected.every((a) => a.type === 'smartTextEdit')} />
-          <IconButton icon={Trash2} label="삭제" shortcut="Delete" onClick={() => annotationActions.remove(tabId, ids)} />
+          <IconButton icon={Copy} label="복제" command="edit.duplicate" onClick={() => duplicateSelectedAnnotations(tabId)} disabled={selected.every((a) => a.type === 'smartTextEdit')} />
+          <IconButton icon={Trash2} label="삭제" command="edit.delete" onClick={() => annotationActions.remove(tabId, ids)} />
         </span>
       </Shell>
     );

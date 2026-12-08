@@ -1,6 +1,6 @@
 [package]
 name = "pdf-studio"
-version = "0.6.1"
+version = "0.6.2"
 description = "PDF Studio — 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기 (데스크톱)"
 authors = ["PDF Studio"]
 license = "UNLICENSED"

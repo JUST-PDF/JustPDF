@@ -17,6 +17,19 @@ const APP_COMMANDS: &[&str] = &[
     "write_stream_chunk",
     "write_stream_finish",
     "write_stream_abort",
+    // Phase 7: 로컬 CLI 에이전트
+    "agent_detect",
+    "agent_pick_executable",
+    "agent_run",
+    "agent_cancel",
+    // Phase 7: 내장 로컬 MCP 서버
+    "mcp_status",
+    "mcp_set_enabled",
+    "mcp_set_port",
+    "mcp_get_token",
+    "mcp_regenerate_token",
+    "mcp_attach",
+    "mcp_respond",
 ];
 
 fn main() {

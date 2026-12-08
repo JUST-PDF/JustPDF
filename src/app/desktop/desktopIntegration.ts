@@ -4,8 +4,10 @@
  *  - 탐색기 드래그 앤 드롭: 네이티브 이벤트(경로 포함) → 좌표 아래 드롭 대상 또는 새 탭. 경로를 기억해 Ctrl+S 덮어쓰기
  *  - 창 닫기: 저장하지 않은 탭이 있으면 네이티브 확인창, 닫기 전에 자동 복구 저장을 마친다
  *  - 창 제목: 현재 탭 이름 (미저장 표시 포함)
+ *  - 내장 로컬 MCP 서버의 도구 실행 통로 (Phase 7): 서버가 꺼져 있어도 걸어 둔다 (켜면 바로 쓸 수 있게)
  */
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { startMcpBridge } from '../../services/agents/mcpBridge';
 import { flushPersistence } from '../../services/persistence';
 import { getPlatform } from '../../services/platform/current';
 import { loadTauriIpc } from '../../services/platform/tauri/ipc';
@@ -132,7 +134,11 @@ export async function startDesktopIntegration(): Promise<void> {
   document.documentElement.dataset.platform = 'desktop';
 
   syncWindowTitle();
-  await Promise.all([watchNativeDrops(ipc, storage), watchClose(ipc)]);
+  await Promise.all([
+    watchNativeDrops(ipc, storage),
+    watchClose(ipc),
+    startMcpBridge().catch((error: unknown) => console.error('[mcp] 도구 통로를 걸지 못했습니다', error)),
+  ]);
   await watchLaunchFiles(ipc, storage);
 
   if (info.e2e) {

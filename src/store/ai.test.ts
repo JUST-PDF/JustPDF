@@ -12,15 +12,19 @@ vi.mock('../services/ai/context', () => ({
   prepareContext: vi.fn(),
   rgbaToJpegDataUrl: vi.fn(),
   regionImage: vi.fn(),
+  documentSecrets: vi.fn(async () => []),
 }));
+vi.mock('../app/viewerRegistry', () => ({ getViewer: () => null }));
 
-import type { ChatClientConfig, ChatFn } from '../services/ai/openaiCompatible';
+import type { ChatClientConfig, ChatFn, ChatMessage } from '../services/ai/openaiCompatible';
 import type { PreparedContext } from '../services/ai/context';
 import { NetworkError } from '../services/platform/NetworkAdapter';
 import { keyVault } from '../services/security/keyVault';
 import type { StorageLike } from '../services/security/keyVault';
 import type { PageId } from '../types/brand';
 import { aiDeps, useAiStore } from './ai';
+import { useAgentEditsStore } from './agentEdits';
+import type { AiEditMode } from './contracts';
 import { createEmptyModel } from './documents/model';
 import { useDocumentsStore } from './documents/store';
 import { persistedSettings, useSettingsStore } from './settings';
@@ -75,7 +79,8 @@ beforeEach(() => {
   chatConfigs = [];
   useDocumentsStore.setState({ tabs: {}, tabOrder: [], activeTabId: null });
   useAiStore.setState({ threads: {}, running: {}, pending: {}, draft: {} });
-  useSettingsStore.setState((s) => ({ ai: { ...s.ai, providers: [], activeProviderId: null, maxOutputTokens: 2048 } }));
+  useAgentEditsStore.setState({ proposals: {}, order: [] });
+  useSettingsStore.setState((s) => ({ ai: { ...s.ai, providers: [], activeProviderId: null, maxOutputTokens: 2048, editMode: 'ask' } }));
   useSettingsStore.getState().upsertProvider({
     id: PROVIDER_ID,
     preset: 'gemini',
@@ -215,5 +220,85 @@ describe('useAiStore', () => {
     ].join('\n');
     expect(leakCheck).not.toContain(KEY);
     expect(leakCheck).not.toContain(KEY.slice(6, 26));
+  });
+});
+
+describe('사이드 채팅 편집 액션 블록 (Phase 7)', () => {
+  const BLOCK = '1쪽을 돌리겠습니다.\n\n```pdfstudio-actions\n[{"tool":"rotate_pages","pages":[1],"degrees":90}]\n```\n';
+
+  /** 답에 편집 블록을 쓰는 가짜 모델 — 받은 시스템 프롬프트를 남긴다 */
+  function answerWithBlock(systems: string[], answer = BLOCK): ChatFn {
+    return async (messages: readonly ChatMessage[], options) => {
+      systems.push(typeof messages[0]!.content === 'string' ? messages[0]!.content : '');
+      // 블록이 여러 조각으로 나뉘어 와도 작성 중 블록은 화면에 보이지 않아야 한다
+      for (let i = 0; i < answer.length; i += 7) options.onDelta?.(answer.slice(i, i + 7));
+      return { text: answer, usage: null, finishReason: 'stop', model: 'm' };
+    };
+  }
+
+  async function ask(tabId: ReturnType<typeof setupTab>) {
+    aiDeps.prepareContext = vi.fn(async () => context(1, '1쪽'));
+    await useAiStore.getState().prepare(tabId, { prompt: '1쪽을 돌려 줘', preset: 'freeQa', context: { kind: 'page', pageId: 'p1' as PageId } });
+    return useAiStore.getState().threads[tabId]![1]!;
+  }
+
+  function readyTab(mode: AiEditMode) {
+    useSettingsStore.getState().updateAi({ editMode: mode });
+    const tabId = setupTab();
+    useDocumentsStore.getState().setTabStatus(tabId, { kind: 'ready' });
+    return tabId;
+  }
+
+  it('ask: 프롬프트에 편집 도구 설명을 넣고, 블록은 답에서 떼어 제안 카드로 붙인다 (문서는 그대로)', async () => {
+    const tabId = readyTab('ask');
+    const systems: string[] = [];
+    useChat(answerWithBlock(systems));
+    const answer = await ask(tabId);
+    expect(systems[0]).toContain('```pdfstudio-actions');
+    expect(answer.status).toBe('done');
+    expect(answer.content).toBe('1쪽을 돌리겠습니다.');
+    expect(answer.proposalIds).toHaveLength(1);
+    const proposal = useAgentEditsStore.getState().proposals[answer.proposalIds[0]!]!;
+    expect(proposal).toMatchObject({ status: 'pending', source: { kind: 'chat' } });
+    expect(useDocumentsStore.getState().tabs[tabId]!.model.pages[0]!.rotation).toBe(0);
+  });
+
+  it('auto: 바로 적용하고 카드는 적용됨 상태로 붙는다', async () => {
+    const tabId = readyTab('auto');
+    useChat(answerWithBlock([]));
+    const answer = await ask(tabId);
+    expect(useDocumentsStore.getState().tabs[tabId]!.model.pages[0]!.rotation).toBe(90);
+    expect(useAgentEditsStore.getState().proposals[answer.proposalIds[0]!]!.status).toBe('applied');
+    expect(useDocumentsStore.getState().tabs[tabId]!.history.past).toHaveLength(1);
+  });
+
+  it('read-only: 편집 지시를 넣지 않고, 블록이 와도 실행하지 않는다', async () => {
+    const tabId = readyTab('read-only');
+    const systems: string[] = [];
+    useChat(answerWithBlock(systems));
+    const answer = await ask(tabId);
+    expect(systems[0]).not.toContain('pdfstudio-actions');
+    expect(systems[0]).not.toContain('edit_text');
+    expect(answer.content).toBe('1쪽을 돌리겠습니다.');
+    expect(answer.proposalIds).toEqual([]);
+    expect(answer.notes.join('\n')).toContain('읽기 전용 모드라');
+    expect(useAgentEditsStore.getState().order).toHaveLength(0);
+    expect(useDocumentsStore.getState().tabs[tabId]!.model.pages[0]!.rotation).toBe(0);
+  });
+
+  it('형식이 틀린 블록은 하나도 실행하지 않고 이유를 남긴다', async () => {
+    const tabId = readyTab('auto');
+    useChat(answerWithBlock([], '돌립니다.\n```pdfstudio-actions\n[{"tool":"rotate_pages","pages":[1],"degrees":90},{"tool":"rotate_pages","pages":[1],"degrees":45}]\n```'));
+    const answer = await ask(tabId);
+    expect(answer.notes.join('\n')).toContain('편집 제안을 실행하지 않았습니다');
+    expect(useDocumentsStore.getState().tabs[tabId]!.model.pages[0]!.rotation).toBe(0);
+  });
+
+  it('채팅에서는 다른 탭을 편집할 수 없다', async () => {
+    const tabId = readyTab('auto');
+    useChat(answerWithBlock([], '```pdfstudio-actions\n[{"tool":"rotate_pages","tabId":"tab_other","pages":[1],"degrees":90}]\n```'));
+    const answer = await ask(tabId);
+    expect(answer.notes.join('\n')).toContain('이 탭의 문서만');
+    expect(useDocumentsStore.getState().tabs[tabId]!.model.pages[0]!.rotation).toBe(0);
   });
 });

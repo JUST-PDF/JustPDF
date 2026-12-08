@@ -30,3 +30,33 @@ describe('단축키 변경분 저장·불러오기', () => {
     }
   });
 });
+
+describe('AI 편집 권한 모드 (Phase 7)', () => {
+  const current = useSettingsStore.getState();
+
+  it('기본값은 ask (확인 후 적용)', () => {
+    expect(current.ai.editMode).toBe('ask');
+  });
+
+  it('이전 버전 설정(항목 없음)·틀린 값은 ask로, 올바른 값은 그대로', () => {
+    expect(mergeSettings({ ai: { temperature: 0.5 } }, current).ai.editMode).toBe('ask');
+    expect(mergeSettings({ ai: { editMode: 'yolo' } }, current).ai.editMode).toBe('ask');
+    expect(mergeSettings({ ai: { editMode: 'read-only' } }, current).ai.editMode).toBe('read-only');
+    expect(mergeSettings({ ai: { editMode: 'auto' } }, current).ai.editMode).toBe('auto');
+  });
+
+  it('ai 항목 일부만 저장돼 있어도 나머지 AI 설정은 현재 값으로 채운다', () => {
+    const merged = mergeSettings({ ai: { editMode: 'auto' } }, current);
+    expect(merged.ai.maxOutputTokens).toBe(current.ai.maxOutputTokens);
+    expect(merged.ai.providers).toEqual(current.ai.providers);
+  });
+
+  it('저장한다', () => {
+    useSettingsStore.getState().updateAi({ editMode: 'read-only' });
+    try {
+      expect(persistedSettings(useSettingsStore.getState()).ai.editMode).toBe('read-only');
+    } finally {
+      useSettingsStore.getState().updateAi({ editMode: 'ask' });
+    }
+  });
+});

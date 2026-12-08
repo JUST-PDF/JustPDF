@@ -211,6 +211,22 @@ describe('플랫폼별 기본값', () => {
   });
 });
 
+describe('Phase 7 명령', () => {
+  it('AI 편집 권한 순환 Ctrl+Shift+. · 외부 연동(MCP) 설정 Ctrl+Shift+, (두 플랫폼 공통, 변경 가능)', () => {
+    for (const platform of ['web', 'tauri'] as const) {
+      const resolved = resolveShortcuts(platform, {});
+      expect(resolved.lookup.global.get('mod+shift+.')).toBe('ai.cycleEditMode');
+      expect(resolved.lookup.global.get('mod+shift+,')).toBe('settings.mcp');
+      expect(resolved.lookup.global.get('mod+.')).toBe('ai.togglePanel');
+    }
+    expect(shortcutDefinition('ai.cycleEditMode').customizable).toBe(true);
+    expect(shortcutDefinition('settings.mcp').category).toBe('ai');
+    // 한글 입력 상태에서도 물리 키로
+    expect(comboOf(ev('>', { ctrlKey: true, shiftKey: true, code: 'Period' }))).toBe('mod+shift+.');
+    expect(comboOf(ev('<', { ctrlKey: true, shiftKey: true, code: 'Comma' }))).toBe('mod+shift+,');
+  });
+});
+
 describe('기본값 + 사용자 변경분 병합', () => {
   it('바꾼 키만 적용, 원래 키는 풀린다', () => {
     const resolved = resolveShortcuts('web', { 'tool.pen': 'g' });

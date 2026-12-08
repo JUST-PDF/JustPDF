@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-attach"
+description = "Enables the mcp_attach command without any pre-configured scope."
+commands.allow = ["mcp_attach"]
+
+[[permission]]
+identifier = "deny-mcp-attach"
+description = "Denies the mcp_attach command without any pre-configured scope."
+commands.deny = ["mcp_attach"]

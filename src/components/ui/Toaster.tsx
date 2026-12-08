@@ -19,9 +19,9 @@ function ToastItem({ toast }: { toast: Toast }) {
 
   useEffect(() => {
     if (showDetail) return;
-    const timeout = window.setTimeout(() => dismiss(toast.id), toast.level === 'error' ? 9000 : 4500);
+    const timeout = window.setTimeout(() => dismiss(toast.id), toast.durationMs ?? (toast.level === 'error' ? 9000 : 4500));
     return () => window.clearTimeout(timeout);
-  }, [dismiss, toast.id, toast.level, showDetail]);
+  }, [dismiss, toast.id, toast.level, toast.durationMs, showDetail]);
 
   return (
     <div
@@ -42,6 +42,19 @@ function ToastItem({ toast }: { toast: Toast }) {
             <pre className="mt-1 max-h-32 overflow-auto rounded bg-panel-muted p-2 text-[11px] whitespace-pre-wrap text-fg-muted">
               {toast.error.detail}
             </pre>
+          )}
+          {toast.action && (
+            <button
+              type="button"
+              data-toast-action
+              className="mt-1.5 rounded border border-line px-2 py-0.5 text-xs font-medium text-accent hover:bg-hover"
+              onClick={() => {
+                toast.action?.run();
+                dismiss(toast.id);
+              }}
+            >
+              {toast.action.label}
+            </button>
           )}
         </div>
         <button type="button" aria-label="닫기" className="h-5 rounded text-fg-muted hover:bg-hover" onClick={() => dismiss(toast.id)}>

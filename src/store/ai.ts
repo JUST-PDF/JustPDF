@@ -7,6 +7,8 @@
  *   - abort: 준비·실행 중인 요청의 AbortController를 끊는다 → 진행 중 호출 모두 즉시 종료, 받은 글은 남긴다.
  *  API 키는 실행 직전에 키 보관소에서 꺼내 요청 헤더에만 넣는다 (이 스토어·문서 상태에 두지 않음).
  *  AbortController·준비된 문맥(긴 글)은 스토어 밖 Map에 둔다.
+ *  편집 액션 블록 (Phase 7): 권한이 ask·auto이고 호출 1회(direct)인 실행에만 편집 도구 설명을 넣고,
+ *   답 끝의 ```pdfstudio-actions``` 블록을 떼어 통합 편집 엔진(submitEdits)으로 넘긴다. read-only는 무시한다.
  */
 import { create } from 'zustand';
 import { aiAppError, chatClient } from '../services/ai/openaiCompatible';
@@ -16,7 +18,10 @@ import { prepareContext } from '../services/ai/context';
 import type { AiRunPlan } from '../services/ai/plan';
 import { describePlan, planRun } from '../services/ai/plan';
 import { AI_PRESETS, presetPromptText } from '../services/ai/presets';
-import { activeProvider, providerReady, visionModelOf } from '../services/ai/providers';
+import { activeProvider, imageModelOf, isCliPreset, providerNotReadyReason, providerReady } from '../services/ai/providers';
+import { editInstructions, extractActionBlocks, hideActionBlocks, parseActionBlocks } from '../services/agents/actionBlocks';
+import { cliChatClient } from '../services/agents/cliChat';
+import { submitEdits } from '../services/agents/engine';
 import { runPlan } from '../services/ai/runner';
 import { estimateImageTokens, estimateTokens, MESSAGE_OVERHEAD_TOKENS } from '../services/ai/tokens';
 import { noteDraft } from '../services/annotations/factory';
@@ -32,12 +37,17 @@ import { useUiStore } from './ui';
 import { pdfPoint } from '../types/geometry';
 import type { TabId } from '../types/brand';
 
+/** 공급자 종류별 대화 함수: API(OpenAI 호환) / 로컬 CLI 에이전트(데스크톱 전용) */
+function defaultChat(config: ChatClientConfig): ChatFn {
+  return isCliPreset(config.provider.preset) ? cliChatClient(config) : chatClient(config);
+}
+
 /** 테스트에서 바꿔 끼우는 의존성 */
 export const aiDeps: {
   chat: (config: ChatClientConfig) => ChatFn;
   prepareContext: typeof prepareContext;
 } = {
-  chat: chatClient,
+  chat: defaultChat,
   prepareContext,
 };
 
@@ -85,6 +95,52 @@ function pageList(numbers: readonly number[]): string {
   return numbers.length > 8 ? `${shown} 외 ${numbers.length - 8}쪽` : `${shown}쪽`;
 }
 
+/** 채팅 답의 편집 블록 → 권한 모드대로 엔진에 넘기고, 결과를 그 답의 안내·제안 카드로 붙인다 */
+async function handleActionBlocks(tabId: TabId, messageId: string, blocks: readonly string[], instructed: boolean, providerLabel: string): Promise<void> {
+  const note = (text: string) =>
+    useAiStore.setState((s) => ({
+      threads: { ...s.threads, [tabId]: (s.threads[tabId] ?? []).map((m) => (m.id === messageId ? { ...m, notes: [...m.notes, text] } : m)) },
+    }));
+  const attach = (proposalId: string) =>
+    useAiStore.setState((s) => ({
+      threads: { ...s.threads, [tabId]: (s.threads[tabId] ?? []).map((m) => (m.id === messageId ? { ...m, proposalIds: [...m.proposalIds, proposalId] } : m)) },
+    }));
+
+  const mode = useSettingsStore.getState().ai.editMode;
+  if (mode === 'read-only') {
+    note('읽기 전용 모드라 답에 들어 있던 편집 제안은 실행하지 않았습니다.');
+    return;
+  }
+  if (!instructed) {
+    note('이 요청은 나눠 처리해 편집 제안을 받지 않으므로, 답에 들어 있던 편집 블록은 실행하지 않았습니다.');
+    return;
+  }
+  const { actions, errors } = parseActionBlocks(blocks);
+  if (errors.length > 0) {
+    // 일부만 적용하면 의도와 다를 수 있어 전부 실행하지 않는다
+    note(`편집 제안을 실행하지 않았습니다: ${errors.slice(0, 3).join(' / ')}`);
+    return;
+  }
+  if (actions.some((a) => a.tabId !== undefined && a.tabId !== tabId)) {
+    note('편집 제안을 실행하지 않았습니다: 채팅에서는 이 탭의 문서만 편집할 수 있습니다.');
+    return;
+  }
+  const result = await submitEdits({ source: { kind: 'chat', label: `AI 채팅 · ${providerLabel}` }, defaultTabId: tabId, actions });
+  switch (result.status) {
+    case 'pending_approval':
+    case 'applied':
+      attach(result.proposalId);
+      return;
+    case 'done':
+      if (result.message) note(result.message);
+      return;
+    case 'rejected':
+    case 'error':
+      note(`편집 제안을 실행하지 않았습니다: ${result.message}`);
+      return;
+  }
+}
+
 export const useAiStore = create<AiStore>()((set, get) => {
   const setPending = (tabId: TabId, pending: AiPendingRun | null) => set((s) => ({ pending: { ...s.pending, [tabId]: pending } }));
   const patchMessage = (tabId: TabId, id: string, patch: Partial<AiMessage>) =>
@@ -123,13 +179,7 @@ export const useAiStore = create<AiStore>()((set, get) => {
       const preset = AI_PRESETS[input.preset];
       const provider = activeProvider();
       if (!provider || !providerReady(provider)) {
-        fail(
-          tabId,
-          pendingId,
-          input,
-          makeAppError('auth', { message: provider ? `${provider.label}의 API 키가 없습니다.` : 'AI 공급자가 설정되지 않았습니다.', detail: '제목 표시줄의 [API 설정]에서 공급자와 API 키를 등록하세요.' }),
-          provider,
-        );
+        fail(tabId, pendingId, input, makeAppError('auth', providerNotReadyReason(provider)), provider);
         return;
       }
       if (preset.needsQuestion && !input.prompt.trim()) {
@@ -153,7 +203,8 @@ export const useAiStore = create<AiStore>()((set, get) => {
       });
 
       try {
-        const imageModel = input.context.kind === 'snapshot' ? visionModelOf(provider) : null;
+        // '' = 로컬 CLI 기본 모델 (이미지는 보낸다) / null = 이미지 입력 없음
+        const imageModel = input.context.kind === 'snapshot' ? imageModelOf(provider) : null;
         const context = await aiDeps.prepareContext(tabId, input.context, { wantImage: imageModel !== null, signal: controller.signal });
         if (controller.signal.aborted || get().pending[tabId]?.id !== pendingId) return;
 
@@ -181,14 +232,14 @@ export const useAiStore = create<AiStore>()((set, get) => {
         if (context.pagesNeedingOcr.length > 0) {
           warnings.push(`글자가 거의 없는 페이지(${pageList(context.pagesNeedingOcr)})가 있습니다. 스캔이면 OCR을 먼저 실행해야 내용이 전달됩니다.`);
         }
-        if (input.context.kind === 'snapshot' && !imageModel) warnings.push('이 모델은 이미지 입력을 지원하지 않아 영역 안의 글자만 보냅니다.');
+        if (input.context.kind === 'snapshot' && imageModel === null) warnings.push('이 모델은 이미지 입력을 지원하지 않아 영역 안의 글자만 보냅니다.');
         const image = context.image && plan.strategy === 'direct' ? context.image : null;
         if (context.image && !image) warnings.push('글이 길어 나눠 처리하므로 영역 이미지는 보내지 않습니다.');
         if (plan.totalCalls >= MANY_CALLS) warnings.push(`API를 ${plan.totalCalls}번 호출합니다. 범위를 줄이면 비용과 시간이 줄어듭니다.`);
 
         const bigScope = input.context.kind === 'range' || input.context.kind === 'document';
         const needsConfirm = bigScope || plan.strategy !== 'direct' || plan.estimatedInputTokens > AUTO_RUN_MAX_INPUT_TOKENS;
-        prepared.set(tabId, { pendingId, input, provider, context: image === context.image ? context : { ...context, image }, plan, imageModel: image ? imageModel : null, warnings });
+        prepared.set(tabId, { pendingId, input, provider, context: image === context.image ? context : { ...context, image }, plan, imageModel: image && imageModel !== null ? imageModel : null, warnings });
         setPending(tabId, {
           id: pendingId,
           input,
@@ -239,11 +290,12 @@ export const useAiStore = create<AiStore>()((set, get) => {
         model: null,
         anchorPageId: context.anchorPageId,
         notes: [],
+        proposalIds: [],
         input,
         createdAt: now,
       };
       const assistantId = newMessageId();
-      const model = ready.imageModel ?? provider.model;
+      const model = ready.imageModel || provider.model;
       pushMessages(tabId, [
         userMessage,
         {
@@ -265,12 +317,15 @@ export const useAiStore = create<AiStore>()((set, get) => {
       controllers.set(tabId, controller);
       setRunning(tabId, true);
 
-      // 흘러 들어오는 글은 FLUSH_MS마다 한 번만 반영 (긴 번역도 화면이 버벅이지 않게)
+      // 편집 도구 설명은 권한이 ask·auto이고 호출 1회(direct)일 때만 넣는다
+      const systemExtra = plan.strategy === 'direct' ? editInstructions(settings.editMode) : '';
+
+      // 흘러 들어오는 글은 FLUSH_MS마다 한 번만 반영 (긴 번역도 화면이 버벅이지 않게). 편집 블록은 작성 중에도 숨긴다
       let latest = '';
       let timer: ReturnType<typeof setTimeout> | null = null;
       const flush = () => {
         timer = null;
-        patchMessage(tabId, assistantId, { content: latest });
+        patchMessage(tabId, assistantId, { content: hideActionBlocks(latest) });
       };
       const onOutput = (text: string) => {
         latest = text;
@@ -287,18 +342,22 @@ export const useAiStore = create<AiStore>()((set, get) => {
           chat,
           maxOutputTokens: settings.maxOutputTokens,
           signal: controller.signal,
-          image: context.image && ready.imageModel ? { dataUrl: context.image.dataUrl, model: ready.imageModel } : null,
+          image: context.image && ready.imageModel !== null ? { dataUrl: context.image.dataUrl, model: ready.imageModel } : null,
+          ...(systemExtra ? { systemExtra } : {}),
           onProgress: (label) => patchMessage(tabId, assistantId, { progressLabel: label }),
           onOutput,
         });
         if (timer) clearTimeout(timer);
-        patchMessage(tabId, assistantId, { content: result.text, status: 'done', progressLabel: null, usage: result.usage, calls: result.calls });
+        const { text: visible, blocks } = extractActionBlocks(result.text);
+        patchMessage(tabId, assistantId, { content: visible, status: 'done', progressLabel: null, usage: result.usage, calls: result.calls });
+        if (blocks.length > 0) await handleActionBlocks(tabId, assistantId, blocks, systemExtra !== '', provider.label);
       } catch (error) {
         if (timer) clearTimeout(timer);
         const appError = aiAppError(error);
         const aborted = appError.kind === 'aborted' || controller.signal.aborted;
+        // 끊긴 답의 편집 블록은 실행하지 않고 떼어 낸다
         patchMessage(tabId, assistantId, {
-          content: latest,
+          content: extractActionBlocks(latest).text,
           status: aborted ? 'aborted' : 'error',
           error: aborted ? null : appError,
           progressLabel: null,

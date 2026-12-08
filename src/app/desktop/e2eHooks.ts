@@ -24,6 +24,15 @@ import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
 import type { ShortcutOverrides } from '../shortcuts';
+import { redactionDraft } from '../../services/annotations/factory';
+import { detectAgent, startAgentRun } from '../../services/agents/cliBridge';
+import { getMcpToken, mcpStatus, setMcpEnabled, setMcpPort } from '../../services/agents/mcpBridge';
+import { activeProvider, providerFromPreset, providerReady } from '../../services/ai/providers';
+import { useAgentEditsStore } from '../../store/agentEdits';
+import { useAiStore } from '../../store/ai';
+import type { AiEditMode, AiMessage } from '../../store/contracts';
+import { annotationActions } from '../../store/documents/annotationActions';
+import { pdfRect } from '../../types/geometry';
 
 const VIEWPORT_SELECTOR = '[aria-label="PDF 문서 보기"]';
 
@@ -463,6 +472,180 @@ const api = {
   closeDialog() {
     useUiStore.getState().closeDialog();
     return api.shortcutState();
+  },
+
+  /* ── Phase 7: 로컬 CLI 에이전트 · AI 편집 권한 · MCP ───────────────── */
+
+  /** Rust가 PATH·설치 위치에서 찾은 claude 실행 파일 (E2E는 PATH 맨 앞에 모의 CLI를 둔다) */
+  async cliDetect() {
+    return detectAgent('claude-cli', null);
+  },
+
+  /** Claude Code 프리셋 공급자를 만들어 활성화. path는 자동으로 찾은 파일(= 모의 CLI)로 고정해 다른 실행 파일이 끼어들 여지를 없앤다 */
+  cliUse(path: string) {
+    const id = 'e2e-cli-claude';
+    const settings = useSettingsStore.getState();
+    settings.upsertProvider({ ...providerFromPreset('claude-cli', id), cli: { path, args: [] } });
+    settings.setActiveProvider(id);
+    return { id, ready: providerReady(activeProvider()), active: activeProvider()?.id ?? null };
+  },
+
+  /** 허용 목록 밖의 실행 파일로 agent_run → Rust가 프로세스를 띄우기 전에 거절해야 한다 */
+  async cliRejects(path: string) {
+    try {
+      const run = await startAgentRun(
+        { preset: 'claude-cli', path, model: null, prompt: 'e2e', image: null, args: [] },
+        { onChunk: () => undefined, onEnd: () => undefined, onClose: () => undefined },
+      );
+      run.cancel();
+      return { rejected: false, kind: null, message: null };
+    } catch (error) {
+      const e = error as { kind?: unknown; message?: unknown };
+      return { rejected: true, kind: typeof e.kind === 'string' ? e.kind : null, message: typeof e.message === 'string' ? e.message : String(error) };
+    }
+  },
+
+  /** AI 패널의 [중지] */
+  aiAbort(tabId: TabId) {
+    useAiStore.getState().abort(tabId);
+  },
+
+  setEditMode(mode: AiEditMode) {
+    useSettingsStore.getState().updateAi({ editMode: mode });
+    return useSettingsStore.getState().ai.editMode;
+  },
+
+  openAiPanel() {
+    useUiStore.setState((s) => ({ rightPanel: { ...s.rightPanel, open: true, panel: 'ai' } }));
+  },
+
+  /**
+   * AI 패널에서 질문한 것과 같은 경로(useAiStore.prepare → 공급자 → 답의 편집 블록 → 권한 모드)로 묻는다.
+   * 확인 카드가 뜨는 큰 요청은 [실행]을 누른 것처럼 confirm. 스트리밍 중 글 길이가 몇 번 바뀌었는지도 센다.
+   */
+  async aiAsk(tabId: TabId, prompt: string, timeoutMs = 60_000) {
+    useDocumentsStore.getState().setActiveTab(tabId);
+    api.openAiPanel();
+    const before = (useAiStore.getState().threads[tabId] ?? []).length;
+    const started = performance.now();
+    const runs: Promise<unknown>[] = [useAiStore.getState().prepare(tabId, { prompt, preset: 'freeQa', context: { kind: 'document' } })];
+    let confirmed = false;
+    const lengths: number[] = [];
+    let done: AiMessage | null = null;
+    for (;;) {
+      const state = useAiStore.getState();
+      // 실행 계획 카드는 문맥 준비('preparing')가 끝나 'ready'가 된 뒤에만 [실행]할 수 있다 (문서 전체 범위는 늘 카드)
+      const pending = state.pending[tabId];
+      if (!confirmed && pending?.status === 'ready') {
+        confirmed = true;
+        runs.push(state.confirm(tabId));
+      }
+      const thread = state.threads[tabId] ?? [];
+      const last = thread.at(-1);
+      if (thread.length >= before + 2 && last?.role === 'assistant') {
+        if (last.status === 'streaming') {
+          if (lengths.at(-1) !== last.content.length) lengths.push(last.content.length);
+        } else if (!state.running[tabId]) {
+          done = last;
+          break;
+        }
+      }
+      if (performance.now() - started > timeoutMs) {
+        throw new Error(
+          `시간 초과: AI 답 (계획 카드 ${pending ? `${pending.status}${pending.error ? ` ${pending.error.message}` : ''}` : '없음'}, 새 메시지 ${thread.length - before}개, ` +
+            `마지막 ${last ? `${last.role}/${last.status}/${last.progressLabel ?? ''}` : '없음'}, 실행 중 ${Boolean(state.running[tabId])})`,
+        );
+      }
+      await sleep(15);
+    }
+    await Promise.allSettled(runs);
+    const message = (useAiStore.getState().threads[tabId] ?? []).find((m) => m.id === done.id) ?? done;
+    return {
+      status: message.status,
+      content: message.content,
+      error: message.error ? `${message.error.kind}: ${message.error.message}` : null,
+      notes: [...message.notes],
+      proposalIds: [...message.proposalIds],
+      confirmed,
+      streamedLengths: lengths.filter((n) => n > 0).length,
+      ms: Math.round(performance.now() - started),
+    };
+  },
+
+  /** OCR 결과에서 낱말을 찾아 그 자리에 마스킹 영역(표시만, 확정 전)을 둔다 */
+  addOcrWordRedaction(tabId: TabId, pageIndex: number, word: string) {
+    const tab = useDocumentsStore.getState().tabs[tabId];
+    const page = tab?.model.pages[pageIndex];
+    if (!tab || !page) throw new Error('탭·페이지 없음');
+    const ocr = tab.model.ocr[page.id];
+    const strip = (t: string) => t.replace(/[^0-9A-Za-z가-힣]/g, '');
+    const found = ocr?.lines.flatMap((l) => l.words).find((w) => strip(w.text) === word);
+    if (!found) return { ok: false as const, words: ocr?.lines.flatMap((l) => l.words.map((w) => w.text)).slice(0, 40) ?? [] };
+    const r = found.rect;
+    const rect = pdfRect(r.x - 1, r.y - 1, r.width + 2, r.height + 2);
+    const id = annotationActions.add(tabId, redactionDraft(page.id, [rect], 'area', null));
+    return { ok: true as const, id, text: found.text, rect, viewBox: [...pageGeometryFrom(tab.geometry, page).viewBox], rotation: page.rotation };
+  },
+
+  /** 문서 위치의 글자 줄 영역에 마스킹 영역 표시 (PDF 사용자 공간) */
+  addRedactionRect(tabId: TabId, pageIndex: number, rect: { x: number; y: number; width: number; height: number }) {
+    const page = useDocumentsStore.getState().tabs[tabId]?.model.pages[pageIndex];
+    if (!page) throw new Error('페이지 없음');
+    return annotationActions.add(tabId, redactionDraft(page.id, [pdfRect(rect.x, rect.y, rect.width, rect.height)], 'area', null));
+  },
+
+  /** 편집 권한·제안·주석 요약 (MCP·CLI 편집 확인용) */
+  agentState(tabId: TabId) {
+    const tab = useDocumentsStore.getState().tabs[tabId];
+    const { proposals, order } = useAgentEditsStore.getState();
+    return {
+      editMode: useSettingsStore.getState().ai.editMode,
+      dirty: tab ? isDirty(tab) : null,
+      pages: tab?.model.pages.map((p) => ({ id: p.id, rotation: p.rotation })) ?? [],
+      annotations: tab
+        ? Object.values(tab.model.annotations).map((a) => ({
+            id: a.id,
+            type: a.type,
+            page: tab.model.pages.findIndex((p) => p.id === a.pageId) + 1,
+            origin: a.type === 'note' ? a.origin : null,
+            content: a.type === 'note' ? a.content : null,
+            newText: a.type === 'smartTextEdit' ? a.newText : null,
+          }))
+        : [],
+      proposals: order
+        .map((id) => proposals[id]!)
+        .filter((p) => p.tabId === tabId)
+        .map((p) => ({ id: p.id, status: p.status, source: p.source.kind, summary: p.summary, message: p.message })),
+      cards: [...document.querySelectorAll<HTMLElement>('[data-proposal-id]')].map((el) => ({ id: el.dataset.proposalId ?? '', status: el.dataset.proposalStatus ?? '' })),
+      editModeBar: document.querySelector<HTMLElement>('[data-edit-mode]')?.dataset.editMode ?? null,
+    };
+  },
+
+  /** 제안 카드의 [적용]/[거절] 버튼을 실제로 누른다 */
+  async clickProposal(id: string, label: '적용' | '거절') {
+    const card = await waitFor(() => document.querySelector<HTMLElement>(`[data-proposal-id="${CSS.escape(id)}"]`), 10_000, `제안 카드 ${id}`);
+    const button = [...card.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+    if (!button) throw new Error(`[${label}] 버튼이 없습니다`);
+    button.click();
+    await waitFor(() => useAgentEditsStore.getState().proposals[id]?.status !== 'pending', 10_000, '제안 처리');
+    await sleep(100);
+    return { status: useAgentEditsStore.getState().proposals[id]?.status ?? null, card: card.isConnected ? card.dataset.proposalStatus : null };
+  },
+
+  /** MCP 서버: 포트를 정하고 켠다 → 상태·토큰 (토큰은 이 스크립트 안에서만 쓰고 출력하지 않는다) */
+  async mcpStart(port: number) {
+    const before = await mcpStatus();
+    await setMcpPort(port);
+    const after = await setMcpEnabled(true);
+    return { before, after, token: await getMcpToken() };
+  },
+
+  async mcpStop() {
+    return setMcpEnabled(false);
+  },
+
+  async mcpStatus() {
+    return mcpStatus();
   },
 };
 

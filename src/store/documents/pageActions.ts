@@ -16,7 +16,7 @@ function tabOf(tabId: TabId): DocTab | undefined {
 }
 
 /** 페이지 구조가 바뀌면 이전 검색 결과는 위치가 맞지 않으므로 버린다 */
-function invalidateSearch(tabId: TabId): void {
+export function invalidateSearch(tabId: TabId): void {
   const ui = useUiStore.getState();
   if (ui.search.tabId === tabId && ui.search.hits.length > 0) {
     ui.setSearch({ hits: [], activeIndex: -1, status: 'idle', scannedPages: 0 });

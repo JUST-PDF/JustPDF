@@ -1,4 +1,4 @@
-//! 앱 상태 (Tauri가 관리하는 싱글턴) — 진행 중인 HTTP 요청·스트리밍 저장·파일 허용 목록·실행 인자 대기열
+//! 앱 상태 (Tauri가 관리하는 싱글턴) — 진행 중인 HTTP 요청·CLI 에이전트 실행·MCP 서버·스트리밍 저장·파일 허용 목록·실행 인자 대기열
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -8,19 +8,24 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
 use crate::error::{CommandError, ErrorKind};
+use crate::services::agents::AgentService;
+use crate::services::agents::detect::SearchEnv;
+use crate::services::agents::grants::AgentGrants;
 use crate::services::file_grants::FileGrants;
 use crate::services::file_io::StreamWriter;
 use crate::services::http;
 use crate::services::launch::LaunchQueue;
+use crate::services::mcp::McpService;
 
-/// 진행 중인 HTTP 요청의 취소 신호. 신호를 보내거나(취소) 보내는 쪽을 버리면(새로고침) 요청 퓨처가 버려져 연결이 즉시 끊긴다
+/// 진행 중인 작업(HTTP 요청·CLI 에이전트 실행)의 취소 신호.
+/// 신호를 보내거나(취소) 보내는 쪽을 버리면(새로고침) 작업 퓨처가 버려진다 → 연결 즉시 종료·프로세스 트리 종료
 #[derive(Default)]
-pub struct HttpTasks {
+pub struct TaskRegistry {
     next_id: AtomicU64,
     cancels: Mutex<HashMap<u64, oneshot::Sender<()>>>,
 }
 
-impl HttpTasks {
+impl TaskRegistry {
     /// 작업을 띄우기 전에 등록한다 (취소가 등록보다 먼저 오는 경쟁을 없앤다)
     pub fn register(&self) -> (u64, oneshot::Receiver<()>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
@@ -38,7 +43,7 @@ impl HttpTasks {
         self.cancels.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     }
 
-    /// 웹뷰를 새로고침하면 이전 페이지의 요청을 모두 끊는다
+    /// 웹뷰를 새로고침하면 이전 페이지의 작업을 모두 끊는다
     pub fn cancel_all(&self) -> usize {
         let drained: Vec<_> = self.cancels.lock().unwrap_or_else(|e| e.into_inner()).drain().collect();
         let count = drained.len();
@@ -91,7 +96,12 @@ impl WriteStreams {
 
 pub struct AppState {
     pub client: reqwest::Client,
-    pub http: Arc<HttpTasks>,
+    pub http: Arc<TaskRegistry>,
+    /// 로컬 CLI 에이전트 (Phase 7)
+    pub agents: Arc<AgentService>,
+    pub agent_runs: Arc<TaskRegistry>,
+    /// 내장 로컬 MCP 서버 (Phase 7, 기본 꺼짐)
+    pub mcp: Arc<McpService>,
     pub streams: WriteStreams,
     pub grants: FileGrants,
     pub launch: LaunchQueue,
@@ -104,7 +114,14 @@ impl AppState {
         let user_agent = format!("PDFStudio/{} (Windows; desktop)", env!("CARGO_PKG_VERSION"));
         Ok(Self {
             client: http::build_client(&user_agent)?,
-            http: Arc::new(HttpTasks::default()),
+            http: Arc::new(TaskRegistry::default()),
+            agents: Arc::new(AgentService::new(
+                AgentGrants::load(Some(data_dir.join("agent_grants.json"))),
+                std::env::temp_dir(),
+                SearchEnv::current(),
+            )),
+            agent_runs: Arc::new(TaskRegistry::default()),
+            mcp: Arc::new(McpService::load(Some(data_dir.join("mcp.json")))),
             streams: WriteStreams::default(),
             grants: FileGrants::load(Some(data_dir.join("granted-files.json"))),
             launch: LaunchQueue::default(),
@@ -119,7 +136,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_signals_and_cancel_all_drains() {
-        let tasks = HttpTasks::default();
+        let tasks = TaskRegistry::default();
         let (a, rx_a) = tasks.register();
         let (b, rx_b) = tasks.register();
         assert_ne!(a, b);

@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "PDF Studio",
   "mainBinaryName": "pdf-studio",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "identifier": "com.pdfstudio.desktop",
   "build": {
     "frontendDist": "../dist",

@@ -1,6 +1,6 @@
 [package]
 name = "pdf-studio"
-version = "0.6.2"
+version = "0.7.0"
 description = "PDF Studio — 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기 (데스크톱)"
 authors = ["PDF Studio"]
 license = "UNLICENSED"
@@ -28,18 +28,38 @@ percent-encoding = "2"
 # 네이티브 HTTP: 응답 본문을 조각 단위(chunk())로 읽어 즉시 웹뷰로 넘긴다 (버퍼링 없음)
 # 압축 해제 기능은 켜지 않는다 → Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "charset", "system-proxy"] }
-tokio = { version = "1.54", features = ["sync", "time", "macros", "rt", "fs", "io-util"] }
+tokio = { version = "1.54", features = ["sync", "time", "macros", "rt", "fs", "io-util", "process", "net"] }
 url = "2"
 dunce = "1"
+# 임시 폴더 이름·MCP Bearer 토큰: OS CSPRNG (Phase 7)
+getrandom = "0.3"
+# 내장 로컬 MCP 서버 (Phase 7): 127.0.0.1 전용 HTTP/1.1 (reqwest가 이미 쓰는 hyper 1에 server 기능만 더함)
+hyper = { version = "1.13", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+http-body-util = "0.1.5"
+bytes = "1"
+# Bearer 토큰 상수 시간 비교
+subtle = "2.6"
 
 [target.'cfg(windows)'.dependencies]
 # 닫기 확인 대화상자의 사용자 지정 버튼 문구("저장하지 않고 닫기")는 rfd의 TaskDialog 경로에서만 표시된다
 # (기본 MessageBox 경로는 확인/취소로 대체). tauri-build 기본 매니페스트가 Common-Controls v6을 이미 포함하므로
 # 대화상자 플러그인이 쓰는 rfd에 해당 기능만 켠다 (Cargo feature 통합).
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
+# 로컬 CLI 에이전트 (Phase 7): 일시 중지로 만들어 Job Object(닫히면 트리 전체 종료)에 넣은 뒤 재개,
+# 콘솔 창 없이(CREATE_NO_WINDOW). Codex(Microsoft Store 패키지) 설치 위치 찾기.
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_System_Console",
+] }
 
 [dev-dependencies]
-tokio = { version = "1.54", features = ["sync", "time", "macros", "rt", "rt-multi-thread", "net", "io-util", "fs"] }
+tokio = { version = "1.54", features = ["sync", "time", "macros", "rt", "rt-multi-thread", "net", "io-util", "fs", "process"] }
 tempfile = "3"
 
 [profile.release]

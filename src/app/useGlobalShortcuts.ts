@@ -17,6 +17,7 @@ import {
   activateTabByOrder,
   actualSize,
   closeActiveTab,
+  cycleEditMode,
   cycleTab,
   deleteSelection,
   duplicateSelection,
@@ -26,6 +27,7 @@ import {
   fitPage,
   fitWidth,
   openFilesFromDisk,
+  openMcpSettings,
   openSearch,
   openShortcutSettings,
   printDocument,
@@ -100,6 +102,8 @@ const COMMAND_RUNNERS: Readonly<Record<GlobalCommandId, CommandRunner>> = {
   'tool.highlight': { run: () => setTool('highlight') },
   // AI · 일반
   'ai.togglePanel': { run: toggleAiPanel },
+  'ai.cycleEditMode': { run: cycleEditMode },
+  'settings.mcp': { run: openMcpSettings },
   'help.shortcuts': { run: openShortcutSettings },
   // 편집 (고정)
   'edit.undo': { run: undo },

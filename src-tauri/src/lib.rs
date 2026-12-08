@@ -6,20 +6,22 @@
 //!   main.rs            얇은 진입점 (콘솔 창 숨김)
 //!   lib.rs             앱 조립: 플러그인·상태·창 생성·이벤트·명령 등록
 //!   error.rs           명령 오류 { kind, message } — 비밀값을 담지 않는 규칙
-//!   state.rs           앱 상태: 진행 중 HTTP·스트리밍 저장·파일 허용 목록·실행 인자 대기열
+//!   state.rs           앱 상태: 진행 중 HTTP·CLI 실행·스트리밍 저장·파일 허용 목록·실행 인자 대기열
 //!   commands/          웹뷰 invoke 진입점 (입력 검증·IPC 변환만)
 //!     http.rs          http_fetch(Channel 스트리밍)·http_cancel
 //!     files.rs         대화상자·읽기·원자적 쓰기·스트리밍 쓰기
 //!     app.rs           실행 정보·실행 인자 파일·닫기 확인
+//!     agents.rs        로컬 CLI 에이전트: 찾기·고르기·실행(Channel 스트리밍)·멈춤 (Phase 7)
+//!     mcp.rs           내장 로컬 MCP 서버: 켜기·포트·토큰·웹뷰 도구 통로 (Phase 7)
 //!   services/          Tauri에 의존하지 않는 로직 (단위 테스트)
 //!     http.rs          reqwest 스트리밍·시간 제한·오류 정제
 //!     file_grants.rs   사용자가 고른 경로만 허용 (영속)
 //!     file_io.rs       임시 파일 → 교체 저장
 //!     launch.rs        argv → 파일 경로, 단일 인스턴스 범위(데이터 폴더별)
+//!     agents/          프리셋 인자·실행 파일 찾기·허용 목록·임시 폴더·Job Object 프로세스 (Phase 7)
+//!     mcp/             127.0.0.1 전용 Streamable HTTP·Bearer·JSON-RPC·도구 카탈로그·웹뷰 다리 (Phase 7)
 //! ```
-//! Phase 7에서 로컬 CLI 에이전트 브리지(Claude Code·Codex 등)와 내장 로컬 MCP 서버를 더할 때는
-//! `services/agents/`·`services/mcp/`에 로직을, `commands/agents.rs` 등에 얇은 명령을 두고,
-//! build.rs의 APP_COMMANDS와 capabilities/default.json에 명령 이름을 등록한다. 지금은 구현하지 않는다.
+//! 새 명령은 build.rs의 APP_COMMANDS와 capabilities/default.json에 이름을 등록해야 웹뷰가 부를 수 있다.
 
 mod commands;
 mod error;
@@ -31,7 +33,7 @@ use std::path::PathBuf;
 use tauri::webview::PageLoadEvent;
 use tauri::{DragDropEvent, Emitter, Manager, WebviewWindowBuilder, WindowEvent};
 
-use crate::services::{file_io, launch};
+use crate::services::{agents, file_io, launch};
 use crate::state::AppState;
 
 /// 두 번째 실행·파일 연결로 파일이 들어왔음을 알림 (경로는 take_launch_files로 가져간다)
@@ -91,6 +93,8 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         WindowEvent::Destroyed => {
             state.http.cancel_all();
+            state.agent_runs.cancel_all();
+            state.mcp.bridge().detach();
             state.streams.abort_all();
         }
         _ => {}
@@ -106,6 +110,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&data_dir)?;
     let e2e = env_flag("PDFSTUDIO_E2E");
     let state = AppState::new(data_dir, e2e)?;
+    // 앱이 비정상 종료해 남은 CLI 임시 폴더 정리 (다른 인스턴스가 쓰는 중일 수 있어 6시간 넘은 것만)
+    let temp_base = state.agents.temp_base().to_path_buf();
+    std::thread::spawn(move || agents::workspace::cleanup_stale(&temp_base, std::time::Duration::from_secs(6 * 60 * 60)));
+    // MCP 서버: 켜 두었으면 다시 켠다 (기본 꺼짐, 127.0.0.1 전용)
+    let mcp = state.mcp.clone();
+    tauri::async_runtime::spawn(async move { mcp.start_if_enabled().await });
 
     // 첫 실행 인자 (파일 연결 "열기"·exe에 끌어다 놓기)
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -155,6 +165,8 @@ pub fn run() {
                 && let Some(state) = webview.try_state::<AppState>()
             {
                 state.http.cancel_all();
+                state.agent_runs.cancel_all();
+                state.mcp.bridge().detach();
                 state.streams.abort_all();
             }
         })
@@ -175,6 +187,17 @@ pub fn run() {
             commands::files::write_stream_chunk,
             commands::files::write_stream_finish,
             commands::files::write_stream_abort,
+            commands::agents::agent_detect,
+            commands::agents::agent_pick_executable,
+            commands::agents::agent_run,
+            commands::agents::agent_cancel,
+            commands::mcp::mcp_status,
+            commands::mcp::mcp_set_enabled,
+            commands::mcp::mcp_set_port,
+            commands::mcp::mcp_get_token,
+            commands::mcp::mcp_regenerate_token,
+            commands::mcp::mcp_attach,
+            commands::mcp::mcp_respond,
         ])
         .run(context)
         .expect("PDF Studio를 시작하지 못했습니다");

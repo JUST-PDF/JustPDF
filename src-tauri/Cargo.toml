@@ -1,6 +1,6 @@
 [package]
 name = "justpdf"
-version = "0.7.0"
+version = "0.7.1"
 description = "JustPDF — 로컬 중심 올인원 PDF 뷰어·편집기·OCR·AI 분석기 (데스크톱)"
 authors = ["JUST-PDF"]
 license = "Apache-2.0"

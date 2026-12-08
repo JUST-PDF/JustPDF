@@ -4,6 +4,7 @@
  */
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import packageJson from '../package.json' with { type: 'json' };
 import { classifyHttpStatus } from '../src/services/platform/NetworkAdapter.ts';
 import { messageOf, sendJsonError, trySetHeader } from './http.ts';
 import { checkLocalSameOrigin, parseTargetUrl } from './requestGuards.ts';
@@ -11,9 +12,10 @@ import { checkLocalSameOrigin, parseTargetUrl } from './requestGuards.ts';
 export const PROXY_PDF_MAX_BYTES = 512 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
+// 앱 버전은 package.json 한 곳에서만 읽는다 (npm run release:check가 박힌 버전을 잡는다)
 const UPSTREAM_HEADERS = {
   accept: 'application/pdf, application/octet-stream;q=0.9, */*;q=0.8',
-  'user-agent': 'Mozilla/5.0 (compatible; JustPDF-Proxy/0.1)',
+  'user-agent': `Mozilla/5.0 (compatible; JustPDF-Proxy/${packageJson.version})`,
 };
 
 export async function handleProxyPdf(req: IncomingMessage, res: ServerResponse): Promise<void> {

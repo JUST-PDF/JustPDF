@@ -41,7 +41,8 @@ export default defineConfig({
     sourcemap: !isDesktopBuild(),
   },
   test: {
-    include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
+    // scripts/*.test.mjs: 릴리스 도구(release-check · release-notes · check-binary-paths) 단위 테스트
+    include: ['src/**/*.test.ts', 'server/**/*.test.ts', 'scripts/**/*.test.mjs'],
     environment: 'node',
   },
 });

@@ -237,7 +237,7 @@
 - **대화상자·파일 시스템 플러그인 권한은 웹뷰에 주지 않는다.** 열기·저장·폴더 대화상자는 Rust 명령이 띄운다. 웹뷰 코드가 임의 경로(예: `C:\Windows\…`)를 읽거나 쓰려 하면 `not_granted`로 거부한다.
 - **파일 허용 목록** (`services/file_grants.rs`): 웹뷰는 사용자가 직접 고른 파일만 읽고 쓴다. 대상은 대화상자에서 고른 파일, 탐색기에서 끌어다 놓은 파일, 실행 인자(파일 연결·두 번째 실행)로 받은 파일, 폴더 대화상자로 고른 폴더의 바로 아래다. 자동 복구가 원본 경로를 다시 열 수 있도록 목록을 앱 데이터 폴더에 보관한다(최근 파일 1,000개·폴더 100개).
 - **로그 없음**: Rust는 아무것도 출력하지 않는다. E2E가 프로세스 출력 0자를 확인한다.
-- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `JustPDF/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION`, 현재 0.7.0). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
+- **HTTP 헤더 정제** (`services/http.rs`): 웹뷰가 넘긴 헤더 가운데 Cookie·Origin·Referer·Host·`sec-*`·`proxy-*`·Accept-Encoding 등은 버린다. UA는 `JustPDF/<앱 버전> (Windows; desktop)`이다(`CARGO_PKG_VERSION` — 버전을 코드에 적지 않는다). 압축 해제 기능을 켜지 않아 Accept-Encoding을 보내지 않으므로 SSE가 압축 단계에서 모이지 않는다. 메서드는 6종만 허용하고, 리다이렉트는 10회까지 따라간다. 연결 오류 문구에는 URL·헤더를 넣지 않는다.
 
 **조건별 구현**
 - **조건 1 — 네이티브 NetworkAdapter** (`platform/tauri/TauriNetworkAdapter.ts`)
@@ -1105,10 +1105,11 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | 공개 정비 | v0.7.0 (`chore/public-release-justpdf`) | JustPDF로 이름·내부 식별자 통일, Apache-2.0 `LICENSE`·`NOTICE`·`THIRD_PARTY_NOTICES.md`, 추적 파일·이력 감사, 공개용 README·`docs/MANUAL_TESTING.md` 분리 — 아래 "공개 정비 메모" |
 | 배포 정비 | v0.7.0 이후 (`chore/release-web-installer`) | GitHub Pages 웹 자동 배포(`deploy-web.yml`), `VITE_BASE_PATH` 하위 경로 빌드, 정적 호스팅 모드(`VITE_HOSTED_WEB`), README "바로 사용하기" — 아래 "배포 정비 메모" |
 | Antigravity CLI | v0.7.0 이후 (`feat/antigravity-cli`) | Gemini CLI 프리셋을 없애고 Antigravity CLI(agy) 프리셋으로 교체 — 도구 없는 에이전트 정의·`--settings` 거부·대화 기록 정리·180 KB 상한·`agy models` 목록, 예전 `gemini-cli` 설정 이전 — 위 "확인한 CLI 사양" |
+| 릴리스 자동화 | v0.7.0 이후 (`chore/ci-release-desktop`) | 태그 push → Windows 러너가 설치 파일·`SHA256SUMS.txt`를 빌드해 Release 초안(`release-desktop.yml`), `npm run release:check`(버전 일치·박힌 버전), 경로 위생 검사, `docs/RELEASING.md` — 아래 "배포 정비 메모" |
 
-**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.7.0)을 쓴다. 데스크톱 UA(`JustPDF/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
+**버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json` 세 곳이 같은 버전을 쓰고, 잠금 파일(`package-lock.json`·`src-tauri/Cargo.lock`)이 따라온다. 코드는 버전을 적지 않고 읽는다 — 데스크톱 UA(`JustPDF/…`)·MCP `serverInfo`·앱 정보 명령은 `CARGO_PKG_VERSION`, 개발 프록시 UA(`JustPDF-Proxy/…`)는 `package.json`. README는 `JustPDF_<버전>_x64-setup.exe` 자리표시와 릴리스 배지를 쓴다. `npm run release:check`가 이 모두를 검사한다(문서의 이력 줄은 제외).
 
-**검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets`(`cargo test`는 `--lib` 없이 — 모의 CLI example을 함께 빌드) · `npm run desktop:build`(= `tauri build` + Rust 경로 접두사 치환) 후 `npm run test:desktop`(모의 CLI를 빌드한 뒤 실제 빌드한 exe를 CDP로 구동).
+**검증 명령**: `npm run release:check` · `npm run typecheck` · `npm test`(`scripts/*.test.mjs` 포함) · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets`(`cargo test`는 `--lib` 없이 — 모의 CLI example을 함께 빌드) · `npm run desktop:build`(= `tauri build` + Rust 경로 접두사 치환) 후 `npm run test:desktop`(모의 CLI를 빌드한 뒤 실제 빌드한 exe를 CDP로 구동).
 
 **남은 위험·다음 후보**: Codex `unified_exec`는 끌 수 없어 읽기 전용 샌드박스·빈 작업 폴더로만 막는다. Antigravity CLI는 첫 출력 줄(대화 ID)이 오기 전에 멈추면 그 대화 기록을 지우지 못할 수 있다. MCP는 상태 없는 JSON 응답만 지원한다(서버 → 클라이언트 SSE·세션 없음).
 
@@ -1135,4 +1136,10 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
   - AI의 `proxy` 전송은 요청을 보내지 않고 `proxy_unavailable`("브라우저 직접"·데스크톱 앱 안내, 재시도 불가)로 끝낸다.
   - URL 열기 대화상자와 AI 연결 방식 안내 문구도 웹 버전용으로 바뀐다. 개발 서버·미리보기·데스크톱 동작은 그대로다.
 - **알려진 제약**: GitHub Pages는 응답 헤더(COOP/COEP)를 설정할 수 없어 웹 버전의 로컬 OCR은 WASM 단일 스레드로 동작한다(결과 동일, 더 느림).
-- **설치 파일 릴리스**: 지금은 로컬에서 `npm run desktop:build`로 만든 `JustPDF_<버전>_x64-setup.exe`를 GitHub Release에 직접 올리고, 본문에 SHA-256을 적는다.
+- **설치 파일 릴리스** (`chore/ci-release-desktop`부터): `.github/workflows/release-desktop.yml`이 `vX.Y.Z` 태그 push 때 Windows 러너(`pwsh`)에서 만든다. 절차는 `docs/RELEASING.md`.
+  - 순서: `release:check`(태그 ↔ 버전 세 곳, 의존성 설치 전에 실패) → Rust(`rust-toolchain.toml` 고정 버전)·캐시(`rust-cache`·자산) → `npm ci`·`fetch-assets` → `typecheck`·`vitest`·`cargo test --locked`(`generate_context!`가 `dist`를 읽으므로 먼저 `vite build`) → `desktop:build` → 설치 파일 확인·경로 위생 검사 → `Get-FileHash`로 `SHA256SUMS.txt`·본문 → `gh release create --draft`.
+  - 본문(`scripts/release-notes.mjs`): annotated 태그 본문(첫 줄에 버전이 있으면 제목) → 없으면 GitHub 자동 변경 내역. 다운로드 표(실제 MiB)·웹 링크·SmartScreen 안내·SHA-256·PowerShell 확인 명령. `SHA256SUMS.txt`의 해시를 Node로 다시 계산해 맞춰 본다. `actions/checkout`은 태그를 가벼운 태그로 받아 오므로 태그 객체를 다시 fetch한다.
+  - 경로 위생(`scripts/check-binary-paths.mjs`): `justpdf.exe`에서 홈·`CARGO_HOME`·`RUSTUP_HOME`·작업 폴더·`RUNNER_TEMP`·`RUNNER_TOOL_CACHE`·`runneradmin`을 UTF-8·UTF-16LE, `\`·`/`·`\\` 구분자로 찾으면 실패. 그 밖의 `X:\Users\…`는 앱 안내 문구의 예시 경로도 걸려 참고로만 보여 준다. 경로를 바꿔 넣지 않은 디버그 바이너리에서는 `<CARGO_HOME>\registry\…`를 잡는다.
+  - 드라이런: 수동 실행은 Release 없이 Artifact만 올린다(`main`에서 돌리면 캐시가 `main`에 저장돼 태그 실행이 이어 받는다). 같은 태그로 다시 실행하면 초안은 덮어쓰고, 공개된 릴리스는 건드리지 않고 실패한다. 버전에 `-`가 있으면 pre-release.
+  - `desktop-build.mjs`는 Tauri CLI를 셸·npx 없이 `node <@tauri-apps/cli>/tauri.js`로 실행하고, 바꿔 넣는 경로를 로그에 남긴다.
+  - PowerShell(5.1 등)은 `npm run … -- --tag`의 `--`를 지워 npm이 `--tag`를 가져가므로, `release:check`는 `--tag` → `RELEASE_TAG` → `npm_config_tag` 순서로 태그를 찾는다(워크플로는 `RELEASE_TAG`).

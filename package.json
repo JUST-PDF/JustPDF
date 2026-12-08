@@ -33,6 +33,7 @@
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "node scripts/desktop-build.mjs",
+    "release:check": "node scripts/release-check.mjs",
     "pretest:desktop": "cd src-tauri && cargo build --release --example mock_agent_cli",
     "test:desktop": "node scripts/e2e-desktop.mjs"
   },

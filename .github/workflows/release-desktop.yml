@@ -1,0 +1,202 @@
+# Windows 데스크톱 설치 파일 자동 릴리스
+#
+# 버전 태그(vX.Y.Z)를 push하면:
+#   버전 일치 검사(release:check) → 회귀 테스트(typecheck · vitest · cargo test) → 설치 파일 빌드(desktop:build)
+#   → 설치 파일 확인 · 경로 위생 검사 → SHA256SUMS.txt · 릴리스 본문 생성 → GitHub Release "초안" 생성
+#   초안은 Releases 화면에서 파일·본문을 확인한 뒤 [Publish release]를 눌러야 공개된다.
+# Actions 탭의 [Run workflow](수동 실행)는 드라이런: Release를 만들지 않고 설치 파일 · SHA256SUMS.txt · 본문 미리보기를
+#   Actions Artifact로만 올린다. main에서 한 번 돌려 두면 Rust·자산 캐시가 main에 저장돼, 뒤이은 태그 빌드가 그 캐시를 쓴다
+#   (태그 실행은 다른 태그의 캐시는 못 쓰고 기본 브랜치의 캐시만 이어 받는다).
+#
+# 절차: docs/RELEASING.md
+
+name: Release desktop (Windows)
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 같은 태그(또는 브랜치)의 실행은 한 번에 하나씩, 진행 중인 릴리스는 끊지 않는다
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # Git Bash의 경로 변환('/'로 시작하는 값 → Windows 경로)을 피하려고 PowerShell 7을 쓴다
+    shell: pwsh
+
+jobs:
+  release:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      # 태그 push일 때만 GitHub Release(초안)를 만든다. 수동 실행은 드라이런(Artifact만).
+      PUBLISH: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+      # 태그 이름은 스크립트에 직접 끼워 넣지 않고 환경 변수로만 읽는다 (따옴표·$가 든 태그 이름 대비)
+      REF_NAME: ${{ github.ref_name }}
+      # gh가 git remote에서 저장소를 추측하지 않게
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # ── 1. 버전 일치 사전 검사: 의존성 설치·빌드 전에 바로 실패 ──
+      # 태그 실행이면 RELEASE_TAG(태그 이름)와도 비교한다 — 인자 대신 환경 변수로 넘겨 셸이 `--`를 지우는 문제를 피한다
+      - name: Check versions (npm run release:check)
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          npm run release:check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = node -p "require('./package.json').version"
+          if ($version -notmatch '^\d+\.\d+\.\d+') { throw "Unexpected version in package.json: '$version'" }
+          Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$version"
+          Add-Content -Path $env:GITHUB_ENV -Value "INSTALLER=JustPDF_${version}_x64-setup.exe"
+
+      # ── 2. 툴체인 · 캐시 · 자산 ──
+      - name: Set up Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      # src-tauri/rust-toolchain.toml이 Rust 버전을 고정한다 — src-tauri 안의 cargo는 stable이 아니라 그 버전을 쓰므로 미리 설치한다
+      - name: Install pinned Rust toolchain (src-tauri/rust-toolchain.toml)
+        working-directory: src-tauri
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern '^\s*channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if (-not $channel) { throw 'channel not found in src-tauri/rust-toolchain.toml' }
+          rustup toolchain install $channel --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -V
+          cargo -V
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      # 내려받는 자산(약 22 MB)을 캐시 — deploy-web.yml과 같은 방식 (fetch-assets는 체크섬이 맞는 파일은 다시 받지 않는다)
+      - name: Cache downloaded assets (fonts, OCR models)
+        uses: actions/cache@v6
+        with:
+          path: |
+            public/fonts/*.ttf
+            public/fonts/*.txt
+            public/models
+          key: desktop-assets-${{ runner.os }}-${{ hashFiles('scripts/fetch-assets.mjs') }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch runtime assets (NanumGothic, PP-OCRv5)
+        run: npm run fetch-assets
+
+      # ── 3. 사전 회귀 테스트: 깨진 태그가 릴리스되지 않게 패키징 전에 ──
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests (vitest)
+        run: npx vitest run
+
+      # tauri::generate_context!가 컴파일 때 ../dist를 읽으므로 cargo test 전에 프런트엔드를 한 번 빌드한다
+      - name: Build frontend for Rust tests
+        run: npx vite build
+
+      - name: Rust tests (cargo test)
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      # ── 4. 설치 파일 빌드: 빌드 PC 경로를 중립 이름으로 바꿔 넣는 scripts/desktop-build.mjs ──
+      - name: Build installer (npm run desktop:build)
+        run: npm run desktop:build
+
+      - name: Verify installer and path hygiene
+        run: |
+          if (-not $env:INSTALLER) { throw 'INSTALLER is not set (version check step)' }
+          $installer = "src-tauri/target/release/bundle/nsis/$env:INSTALLER"
+          if (-not (Test-Path -LiteralPath $installer)) {
+            Get-ChildItem -Recurse -File src-tauri/target/release/bundle -ErrorAction SilentlyContinue | ForEach-Object FullName
+            throw "Installer not found: $installer"
+          }
+          # 홈(C:\Users\runneradmin)·CARGO_HOME·RUSTUP_HOME·작업 폴더·RUNNER_TEMP·RUNNER_TOOL_CACHE는 스크립트가 기본으로 찾는다
+          node scripts/check-binary-paths.mjs src-tauri/target/release/justpdf.exe --forbid runneradmin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # ── 5. SHA-256 · 릴리스 본문 ──
+      - name: Create SHA256SUMS.txt and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (-not $env:VERSION -or -not $env:INSTALLER) { throw 'VERSION/INSTALLER is not set (version check step)' }
+          $utf8 = [Text.UTF8Encoding]::new($false)
+          $out = (New-Item -ItemType Directory -Force -Path release-out).FullName
+          $installer = Join-Path $out $env:INSTALLER
+          $sums = Join-Path $out 'SHA256SUMS.txt'
+          Copy-Item -LiteralPath "src-tauri/target/release/bundle/nsis/$env:INSTALLER" -Destination $installer
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText($sums, "$hash  $env:INSTALLER`n", $utf8)
+          Get-Content -LiteralPath $sums
+
+          $notesArgs = @('scripts/release-notes.mjs', '--version', $env:VERSION, '--installer', $installer, '--sums', $sums, '--out', (Join-Path $out 'RELEASE_NOTES.md'))
+          if ($env:PUBLISH -eq 'true') {
+            # actions/checkout은 태그를 가벼운 태그로 받아 오므로, 본문을 읽으려고 annotated 태그 객체를 다시 받는다
+            git fetch --no-tags --force --depth=1 origin "+refs/tags/${env:REF_NAME}:refs/tags/${env:REF_NAME}"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $notesArgs += @('--tag', $env:REF_NAME)
+          }
+          # 변경 내역: annotated 태그 본문 → 없으면 GitHub 자동 변경 내역 (GH_TOKEN) — scripts/release-notes.mjs
+          node @notesArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # 작업 요약(Summary)에 본문 미리보기 — UTF-8(BOM 없음)으로 읽고 써서 한글이 깨지지 않게
+          [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, [IO.File]::ReadAllText((Join-Path $out 'RELEASE_NOTES.md'), $utf8), $utf8)
+
+      # ── 6-a. 드라이런(수동 실행): Actions Artifact로만 ──
+      - name: Upload dry-run artifact
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: JustPDF-${{ env.VERSION }}-windows-dry-run
+          path: |
+            release-out/${{ env.INSTALLER }}
+            release-out/SHA256SUMS.txt
+            release-out/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 14
+
+      # ── 6-b. 태그 push: GitHub Release 초안 ──
+      # 초안(--draft)으로만 만든다. Releases 화면에서 파일·본문을 확인하고 [Publish release]를 눌러야 공개된다.
+      # 완전 자동 발행으로 바꾸려면 아래 `$draft = @('--draft')`를 `$draft = @()`로 바꾼다
+      #   (권장하지 않음 — 공개 전 확인 단계가 사라지고, 태그 push만으로 바로 공개된다).
+      - name: Create draft GitHub Release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $draft = @('--draft')
+          $prerelease = if ($env:VERSION.Contains('-')) { @('--prerelease') } else { @() }
+          $files = @("release-out/$env:INSTALLER", 'release-out/SHA256SUMS.txt')
+          $notes = 'release-out/RELEASE_NOTES.md'
+
+          # 같은 태그로 다시 실행하면: 초안은 파일·본문을 덮어쓰고, 이미 공개된 릴리스는 건드리지 않는다
+          $isDraft = gh release view $env:REF_NAME --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -eq 0 -and $isDraft) {
+            if ("$isDraft".Trim() -ne 'true') { throw "Release $env:REF_NAME is already published; refusing to modify it." }
+            gh release upload $env:REF_NAME @files --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $env:REF_NAME --notes-file $notes
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $env:REF_NAME @files --title "JustPDF $env:REF_NAME" --notes-file $notes --verify-tag @draft @prerelease
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $url = gh release view $env:REF_NAME --json url --jq .url
+          Write-Host "Draft release: $url"
+          [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "`n**Draft release:** $url (확인 후 [Publish release])`n", [Text.UTF8Encoding]::new($false))

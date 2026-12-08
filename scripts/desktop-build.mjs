@@ -7,10 +7,17 @@
  *   <CARGO_HOME>  → /cargo
  *   <RUSTUP_HOME> → /rustup
  *   <프로젝트 루트> → /justpdf
+ * 빌드 뒤 scripts/check-binary-paths.mjs로 실제로 남지 않았는지 확인할 수 있다 (릴리스 워크플로가 검사한다).
+ *
+ * GitHub Actions(windows-latest)에서도 그대로 동작한다: CARGO_HOME·RUSTUP_HOME이 설정돼 있으면 그 값을,
+ * 없으면 사용자 홈 아래 기본 위치(.cargo · .rustup)를 쓴다. 프로젝트 루트는 이 파일 위치에서 구한다.
+ * Tauri CLI는 셸·npx 없이 node_modules의 것을 직접 실행한다 (인자를 셸이 다시 해석하지 않게).
  *
  * 추가 인자는 tauri build에 그대로 넘긴다 (예: npm run desktop:build -- --debug).
  */
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,11 +26,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cargoHome = resolve(process.env.CARGO_HOME ?? join(homedir(), '.cargo'));
 const rustupHome = resolve(process.env.RUSTUP_HOME ?? join(homedir(), '.rustup'));
 
-const remap = [
+const mappings = [
   [cargoHome, '/cargo'],
   [rustupHome, '/rustup'],
   [root, '/justpdf'],
-].map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
+];
+const remap = mappings.map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
 
 // CARGO_ENCODED_RUSTFLAGS는 0x1F로 구분하므로 경로에 공백이 있어도 안전하다. 이미 설정된 플래그는 앞에 유지한다.
 const existing = process.env.CARGO_ENCODED_RUSTFLAGS
@@ -32,6 +40,21 @@ const existing = process.env.CARGO_ENCODED_RUSTFLAGS
 const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: [...existing, ...remap].join('\x1f') };
 delete env.RUSTFLAGS;
 
-const result = spawnSync('npx', ['tauri', 'build', ...process.argv.slice(2)], { cwd: root, env, stdio: 'inherit', shell: true });
+console.log('경로 바꿔 넣기 (--remap-path-prefix):');
+for (const [from, to] of mappings) console.log(`  ${from} → ${to}${existsSync(from) ? '' : '  (폴더 없음)'}`);
+
+// 로컬에 설치된 @tauri-apps/cli의 실행 파일 (npm ci 뒤에 있다)
+const require = createRequire(import.meta.url);
+let tauriCli;
+try {
+  const pkgPath = require.resolve('@tauri-apps/cli/package.json', { paths: [root] });
+  const bin = require(pkgPath).bin;
+  tauriCli = join(dirname(pkgPath), typeof bin === 'string' ? bin : bin.tauri);
+} catch {
+  console.error('✘ @tauri-apps/cli를 찾지 못했습니다. 먼저 npm ci(또는 npm install)를 실행하세요.');
+  process.exit(1);
+}
+
+const result = spawnSync(process.execPath, [tauriCli, 'build', ...process.argv.slice(2)], { cwd: root, env, stdio: 'inherit' });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

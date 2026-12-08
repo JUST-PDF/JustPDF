@@ -2,7 +2,7 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![Platform: Web · Windows](https://img.shields.io/badge/platform-Web%20%C2%B7%20Windows-informational)
-![Version: 0.7.0](https://img.shields.io/badge/version-0.7.0-success)
+[![Latest release](https://img.shields.io/github/v/release/JUST-PDF/JustPDF?label=version&color=success)](https://github.com/JUST-PDF/JustPDF/releases/latest)
 
 > 페이지 회전·병합·OCR 하나 쓰려 할 때마다 결제창이 뜨는 게 싫어서 직접 만든 **100% 로컬 오픈소스 PDF 편집기**입니다.
 
@@ -19,13 +19,13 @@ JustPDF는 리본 UI 기반의 로컬 PDF 뷰어·편집기입니다. 회원 가
 
 ### Windows 앱 설치
 
-1. [최신 릴리스](https://github.com/JUST-PDF/JustPDF/releases/latest)에서 **`JustPDF_0.7.0_x64-setup.exe`** 를 내려받습니다.
+1. [최신 릴리스](https://github.com/JUST-PDF/JustPDF/releases/latest)에서 **`JustPDF_<버전>_x64-setup.exe`** 를 내려받습니다.
 2. 내려받은 파일을 실행합니다. 관리자 권한 없이 현재 사용자 계정에 설치되고, PDF 파일의 "연결 프로그램"에 JustPDF가 추가됩니다.
 3. **"Windows의 PC 보호"** 창이 뜨면 **[추가 정보] → [실행]** 을 누릅니다.
    코드 서명 인증서가 없는 개인 오픈소스 프로그램이라 뜨는 SmartScreen 경고입니다. 이 저장소의 릴리스에서 받은 파일일 때만 진행하세요.
 
 Windows 10/11 64비트에서 동작하며, 설치 후에는 인터넷 없이도 씁니다.
-받은 파일이 릴리스와 같은지 확인하려면 PowerShell에서 `Get-FileHash .\JustPDF_0.7.0_x64-setup.exe`를 실행해 릴리스 본문의 SHA-256 값과 비교하세요.
+받은 파일이 릴리스와 같은지 확인하려면 내려받은 폴더의 PowerShell에서 `Get-FileHash .\JustPDF_*_x64-setup.exe`를 실행해 릴리스 본문(또는 함께 올린 `SHA256SUMS.txt`)의 SHA-256 값과 비교하세요.
 
 ### 설치 없이 웹에서 쓰기
 
@@ -79,7 +79,8 @@ npm run desktop:build  # 설치 파일 빌드 (처음엔 Rust 의존성 컴파�
 npm run desktop:dev    # 개발 실행 (Vite 개발 서버 + 네이티브 창)
 ```
 
-설치 파일: `src-tauri/target/release/bundle/nsis/JustPDF_0.7.0_x64-setup.exe`
+설치 파일: `src-tauri/target/release/bundle/nsis/JustPDF_<버전>_x64-setup.exe` (`<버전>`은 `package.json`의 version)
+릴리스 설치 파일은 버전 태그를 push하면 GitHub Actions가 만듭니다 — [docs/RELEASING.md](docs/RELEASING.md).
 현재 사용자 계정에 설치되며 관리자 권한이 필요 없습니다. 설치하면 `.pdf` 파일의 "연결 프로그램"에 JustPDF가 추가됩니다.
 
 > [!WARNING]
@@ -197,6 +198,7 @@ Claude Code·Codex·Cursor·Antigravity 같은 MCP 클라이언트가 **지금 J
 | `npm run mock:ai` | OpenAI 호환 모의 AI 서버 (http://localhost:8787/v1, 키는 `mock-key-`로 시작) — 스트리밍·취소·비용 확인을 실제 API 비용 없이 확인 |
 | `npm run desktop:dev` | 데스크톱 앱 개발 실행 (`tauri dev`) |
 | `npm run desktop:build` | 데스크톱 설치 파일 빌드 (`tauri build` → NSIS `*-setup.exe`). 실행 파일에 빌드한 PC의 절대 경로(사용자 이름 포함)가 남지 않도록 Rust 경로 접두사를 바꿔 빌드한다 — 배포용은 `npx tauri build` 대신 이 명령을 쓴다 |
+| `npm run release:check` | 릴리스 전 버전 검사 — `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`(+ 잠금 파일)이 같은 버전인지, 코드·설정에 버전이 박힌 곳이 없는지. `-- --tag v0.7.1`이면 태그와도 비교 ([docs/RELEASING.md](docs/RELEASING.md)) |
 | `npm run test:desktop` | 빌드한 `justpdf.exe`를 실제로 띄워 자동 검증 — 오프라인 자산·CSP·로컬 OCR·SSE 무버퍼링·즉시 취소·키 비노출·URL PDF·Ctrl+S 덮어쓰기·단일 인스턴스·인쇄 머리글·닫기 확인·Space 임시 손·탭 단축키·발표 모드·KaTeX·ORT 번들·한글 입력 단축키·단축키 녹화·충돌·즉시 적용·로컬 CLI 에이전트(모의 CLI)·내장 MCP 서버(401·403·루프백·누출 0·권한 모드·Ctrl+Z)(85개). 설치본이 켜져 있어도 데이터 폴더가 달라 따로 실행된다. `--keep`이면 결과 폴더(인쇄 PDF 등)를 남김. 먼저 `npm run fixtures` 필요. 실행 전에 모의 CLI(`src-tauri/examples/mock_agent_cli.rs`)를 자동으로 빌드한다 |
 
 사람이 직접 확인하는 단계별 체크리스트는 [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md)에 있습니다.

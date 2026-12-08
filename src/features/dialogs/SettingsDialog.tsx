@@ -1,7 +1,7 @@
 /**
  * 설정: API (AI 공급자·API 키·연결 테스트) + OCR + 단축키 (ShortcutSettings.tsx) + 외부 연동(MCP) (AgentSettings.tsx, Phase 7)
  *
- *  - 로컬 CLI 에이전트 공급자(Claude Code·Codex·Gemini·사용자 지정)는 API 키 대신 실행 파일·인자를 고른다 (데스크톱 전용).
+ *  - 로컬 CLI 에이전트 공급자(Claude Code·Codex·Antigravity CLI·사용자 지정)는 API 키 대신 실행 파일·인자를 고른다 (데스크톱 전용).
  *  - 공급자 설정(주소·모델·컨텍스트 창·연결 방식)은 설정 스토어(localStorage)에,
  *    API 키는 키 보관소(services/security/keyVault — localStorage 또는 sessionStorage의 별도 항목)에만 저장한다.
  *  - 키 입력란은 저장하면 바로 비운다 (React 상태에 키를 오래 두지 않음). 저장된 키는 끝 4자리만 보여 준다.
@@ -344,7 +344,7 @@ function CliPresetList({ onAdd }: { onAdd: (preset: AiCliPreset) => void }) {
         <div className="mt-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" data-desktop-only>
           <p className="flex items-start gap-1">
             <MonitorDown className="mt-0.5 size-3 shrink-0" />
-            <span>이 PC에 설치한 Claude Code·Codex·Gemini CLI는 Windows 데스크톱 앱에서만 연결할 수 있습니다.</span>
+            <span>이 PC에 설치한 Claude Code·Codex·Antigravity CLI는 Windows 데스크톱 앱에서만 연결할 수 있습니다.</span>
           </p>
           <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block font-medium text-accent hover:underline">
             데스크톱 앱 받기 (GitHub 릴리스)

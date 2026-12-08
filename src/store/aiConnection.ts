@@ -5,8 +5,9 @@
  *                결과를 낸 설정(주소·모델·연결 방식·실행 파일·인자)이 바뀌면 그 결과는 보이지 않는다 (signature 비교).
  *                API 키를 바꾸거나 지우면 부르는 쪽이 clearTest로 지운다.
  *  - modelLists  공급자별 모델 목록 (localStorage 'justpdf.modelLists.v1' — 모델 이름만, 키 없음). 주소가 바뀌면 쓰지 않는다
+ *                Antigravity CLI가 준 목록(agy models)도 같은 곳에 둔다 (CLI는 주소가 비어 있음)
  *  - listStatus  목록 받는 중 / 마지막으로 받지 못한 까닭 (휘발)
- *  - cliScan     이 PC에서 자동으로 찾은 Claude Code·Codex·Gemini CLI (데스크톱, 휘발 — [다시 찾기]로 새로)
+ *  - cliScan     이 PC에서 자동으로 찾은 Claude Code·Codex·Antigravity CLI (데스크톱, 휘발 — [다시 찾기]로 새로)
  */
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';

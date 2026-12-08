@@ -1,9 +1,10 @@
 /**
  * 설정 화면의 Phase 7 영역
- *  - CliProviderEditor: 로컬 CLI 에이전트 공급자 (Claude Code·Codex·Gemini·사용자 지정)
+ *  - CliProviderEditor: 로컬 CLI 에이전트 공급자 (Claude Code·Codex·Antigravity CLI·사용자 지정)
  *      실행 파일 자동 찾기(PATH·레지스트리 PATH·기본 설치 위치·npm·winget 등) + 버전
  *      · [다시 찾기] · [실행 파일 직접 선택](네이티브 대화상자) · [경로 입력](Windows 확인 창에서 허용) → Rust 허용 목록
- *      · 모델(기본값 = CLI 설정) · 사용자 지정 인자 · [연결 테스트] · 연결 전에는 3단계 안내(설치·로그인 → 찾기 → 테스트)
+ *      · 모델(기본값 = CLI 설정, Antigravity CLI는 [연결 테스트] 성공 뒤·[목록 새로고침]으로 agy models 목록)
+ *      · 사용자 지정 인자 · [연결 테스트] · 연결 전에는 3단계 안내(설치·로그인 → 찾기 → 테스트)
  *  - McpSection: 설정 > 외부 연동 (MCP)
  *      켜기·끄기(기본 꺼짐) · 포트·상태 · AI 편집 권한 · 토큰 보기·복사·재발급 · Claude Code·Codex·Cursor·Antigravity 연결 조각 복사
  *  웹 빌드는 두 영역 모두 "데스크톱 설치본 전용 기능"으로 안내하고 설치 파일 링크(GitHub 릴리스)를 준다.
@@ -39,7 +40,7 @@ import type { McpStatus } from '../../services/agents/mcpBridge';
 import { DEFAULT_MCP_PORT, getMcpToken, mcpStatus, regenerateMcpToken, setMcpEnabled, setMcpPort } from '../../services/agents/mcpBridge';
 import type { McpClientId } from '../../services/agents/mcpSnippets';
 import { mcpSnippets, mcpUrl } from '../../services/agents/mcpSnippets';
-import { scanCliTools, SCANNED_CLI_PRESETS } from '../../services/ai/connection';
+import { cliModelListAvailable, refreshCliModelList, scanCliTools, SCANNED_CLI_PRESETS } from '../../services/ai/connection';
 import { aiAppError } from '../../services/ai/openaiCompatible';
 import { cliAvailable, PROVIDER_PRESETS } from '../../services/ai/providers';
 import { formatTokens } from '../../services/ai/tokens';
@@ -268,7 +269,11 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
     setRunning(true);
     try {
       const result = await testCliConnection(provider, controller.signal);
-      if (!controller.signal.aborted) setTest(provider.id, { kind: 'ok', signature, latencyMs: result.latencyMs, model: result.sample ? `${result.model} · "${result.sample}"` : result.model, at: Date.now() });
+      if (!controller.signal.aborted) {
+        setTest(provider.id, { kind: 'ok', signature, latencyMs: result.latencyMs, model: result.sample ? `${result.model} · "${result.sample}"` : result.model, at: Date.now() });
+        // 로그인이 확인됐으니 이 계정이 쓸 수 있는 모델 목록도 받아 둔다 (Antigravity CLI)
+        if (cliModelListAvailable(provider)) void refreshCliModelList(provider);
+      }
     } catch (error) {
       if (!controller.signal.aborted) setTest(provider.id, { kind: 'error', signature, error: aiAppError(error), at: Date.now() });
     } finally {
@@ -312,7 +317,7 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
       </div>
       {!desktop && (
         <div className="mb-3">
-          <DesktopOnlyNotice what="로컬 CLI 에이전트는 이 PC에 설치된 Claude Code·Codex·Gemini CLI를 실행합니다." />
+          <DesktopOnlyNotice what="로컬 CLI 에이전트는 이 PC에 설치된 Claude Code·Codex·Antigravity CLI를 실행합니다." />
         </div>
       )}
       {info.note && <p className="mb-3 text-[11px] text-fg-muted">{info.note}</p>}
@@ -396,7 +401,7 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
                   <TextInput
                     value={pathInput}
                     onChange={(e) => setPathInput(e.target.value)}
-                    placeholder={`예: C:\\Users\\이름\\${preset === 'codex-cli' ? 'AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe' : preset === 'gemini-cli' ? 'AppData\\Roaming\\npm\\gemini.cmd' : '.local\\bin\\claude.exe'}`}
+                    placeholder={`예: C:\\Users\\이름\\${preset === 'codex-cli' ? 'AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe' : preset === 'antigravity-cli' ? 'AppData\\Local\\agy\\bin\\agy.exe' : '.local\\bin\\claude.exe'}`}
                     spellCheck={false}
                     className="font-mono text-xs"
                     aria-label="실행 파일 경로"

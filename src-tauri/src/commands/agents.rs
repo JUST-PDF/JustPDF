@@ -3,6 +3,7 @@
 //!  agent_detect           프리셋의 실행 파일 찾기(또는 고른 경로 확인) + 버전
 //!  agent_pick_executable  네이티브 파일 대화상자로 실행 파일 고르기 → 허용 목록(agent_grants.json)
 //!  agent_allow_executable 사용자가 입력한 경로 → (자동으로 찾은·이미 허용한 파일이 아니면) 네이티브 확인 창 [허용] → 허용 목록
+//!  agent_models           CLI가 주는 모델 목록 (Antigravity CLI `agy models`) → [{id, label?}]
 //!  agent_run              실행 시작 → 실행 ID. 결과는 Channel로: stdout 조각(ArrayBuffer) … → {type:'exit', code, stderr} | {type:'error', kind, message}
 //!  agent_cancel           멈춤 → 프로세스 트리 전체 종료
 //!
@@ -17,7 +18,7 @@ use tokio::sync::oneshot;
 
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::services::agents::detect::{is_executable_file, normalize_typed_path};
-use crate::services::agents::presets::Preset;
+use crate::services::agents::presets::{ModelEntry, Preset};
 use crate::services::agents::process::ProcessSink;
 use crate::services::agents::{ExecutableInfo, ExecutableSource, RunRequest};
 use crate::state::AppState;
@@ -110,7 +111,7 @@ pub async fn agent_allow_executable(window: WebviewWindow, state: State<'_, AppS
 
 {}
 
-직접 설치한 Claude Code·Codex·Gemini CLI 등일 때만 허용하세요. 허용한 파일은 AI 패널에서 보낸 문서 문맥(가린 내용 제외)을 받아 처리합니다.",
+직접 설치한 Claude Code·Codex·Antigravity CLI 등일 때만 허용하세요. 허용한 파일은 AI 패널에서 보낸 문서 문맥(가린 내용 제외)을 받아 처리합니다.",
         path.display()
     );
     let (tx, rx) = oneshot::channel();
@@ -129,6 +130,13 @@ pub async fn agent_allow_executable(window: WebviewWindow, state: State<'_, AppS
     }
     agents.grants.grant(&path);
     Ok(Some(agents.info(path, ExecutableSource::Picked).await))
+}
+
+/// CLI가 주는 모델 목록 — 실행 파일은 agent_run과 같은 허용 목록 검사를 거친다
+#[tauri::command]
+pub async fn agent_models(state: State<'_, AppState>, preset: Preset, path: Option<String>) -> CommandResult<Vec<ModelEntry>> {
+    let agents = state.agents.clone();
+    agents.models(preset, path.as_deref()).await
 }
 
 #[tauri::command]

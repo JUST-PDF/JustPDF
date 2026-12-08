@@ -25,12 +25,12 @@ import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
 import type { ShortcutOverrides } from '../shortcuts';
 import { redactionDraft } from '../../services/annotations/factory';
-import { detectAgent, startAgentRun } from '../../services/agents/cliBridge';
+import { detectAgent, listAgentModels, startAgentRun } from '../../services/agents/cliBridge';
 import { getMcpToken, mcpStatus, setMcpEnabled, setMcpPort } from '../../services/agents/mcpBridge';
 import { activeProvider, providerFromPreset, providerReady } from '../../services/ai/providers';
 import { useAgentEditsStore } from '../../store/agentEdits';
 import { useAiStore } from '../../store/ai';
-import type { AiEditMode, AiMessage } from '../../store/contracts';
+import type { AiCliPreset, AiEditMode, AiMessage } from '../../store/contracts';
 import { annotationActions } from '../../store/documents/annotationActions';
 import { pdfRect } from '../../types/geometry';
 
@@ -476,18 +476,29 @@ const api = {
 
   /* ── Phase 7: 로컬 CLI 에이전트 · AI 편집 권한 · MCP ───────────────── */
 
-  /** Rust가 PATH·설치 위치에서 찾은 claude 실행 파일 (E2E는 PATH 맨 앞에 모의 CLI를 둔다) */
-  async cliDetect() {
-    return detectAgent('claude-cli', null);
+  /** Rust가 PATH·설치 위치에서 찾은 실행 파일 (E2E는 PATH 맨 앞에 모의 CLI를 claude.exe·agy.exe로 둔다) */
+  async cliDetect(preset: AiCliPreset = 'claude-cli') {
+    return detectAgent(preset, null);
   },
 
-  /** Claude Code 프리셋 공급자를 만들어 활성화. path는 자동으로 찾은 파일(= 모의 CLI)로 고정해 다른 실행 파일이 끼어들 여지를 없앤다 */
-  cliUse(path: string) {
-    const id = 'e2e-cli-claude';
+  /** CLI 프리셋 공급자를 만들어 활성화. path는 자동으로 찾은 파일(= 모의 CLI)로 고정해 다른 실행 파일이 끼어들 여지를 없앤다 */
+  cliUse(path: string, preset: AiCliPreset = 'claude-cli') {
+    const id = `e2e-${preset}`;
     const settings = useSettingsStore.getState();
-    settings.upsertProvider({ ...providerFromPreset('claude-cli', id), cli: { path, args: [] } });
+    settings.upsertProvider({ ...providerFromPreset(preset, id), cli: { path, args: [] } });
     settings.setActiveProvider(id);
     return { id, ready: providerReady(activeProvider()), active: activeProvider()?.id ?? null };
+  },
+
+  /** CLI가 주는 모델 목록 (Antigravity CLI `agy models`) */
+  async cliModels(preset: AiCliPreset, path: string) {
+    try {
+      const models = await listAgentModels(preset, path);
+      return { ok: true, ids: models.map((m) => m.id), labels: models.map((m) => m.label ?? null), message: null };
+    } catch (error) {
+      const e = error as { message?: unknown };
+      return { ok: false, ids: [], labels: [], message: typeof e.message === 'string' ? e.message : String(error) };
+    }
   },
 
   /** 허용 목록 밖의 실행 파일로 agent_run → Rust가 프로세스를 띄우기 전에 거절해야 한다 */

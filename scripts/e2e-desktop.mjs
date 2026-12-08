@@ -32,7 +32,7 @@
  * 16. v0.6.2 단축키 사용자 지정: 한글 입력 상태(key 'ㅔ'·'Process')도 물리 키로 동작, Ctrl+/로 설정 > 단축키,
  *     녹화(조합 키만은 확정 안 함, 변경 가능 키 충돌 → 덮어쓰기 확인, 고정 키 차단, Esc는 녹화만 취소),
  *     G를 펜에 지정 → G 동작·P 해제·툴팁 즉시 갱신·바꾼 항목만 저장, 전체 기본값 복원, F5를 해제해도 새로고침 없음
- * 17. v0.7 로컬 CLI 에이전트 — 모의 CLI(src-tauri/examples/mock_agent_cli.rs)를 임시 bin 폴더에 claude.exe로 복사해 PATH 맨 앞에 둔다
+ * 17. v0.7 로컬 CLI 에이전트 — 모의 CLI(src-tauri/examples/mock_agent_cli.rs)를 임시 bin 폴더에 claude.exe·agy.exe로 복사해 PATH 맨 앞에 둔다
  *     (실제 유료 구독·외부 앱 없음). 자동 찾기·버전, 허용 목록 밖 실행 파일 거절, 스트리밍·한글 UTF-8, 빈 임시 작업 폴더·콘솔 창 없음·Job 개체,
  *     보낸 문맥의 마스킹(가린 낱말 없음·다른 쪽의 같은 문구는 ***), [중지] → 프로세스 종료, 64KB 초과 stdin,
  *     답의 편집 블록 → 확인 후 적용 모드의 제안 카드 → [적용] → Ctrl+Z 한 번에 되돌림
@@ -534,6 +534,8 @@ async function main() {
   mkdirSync(binDir);
   const mockClaude = join(binDir, 'claude.exe');
   copyFileSync(mockSource, mockClaude);
+  const mockAgy = join(binDir, 'agy.exe');
+  copyFileSync(mockSource, mockAgy);
 
   const { server, state, port: httpPort } = await startServer(readFileSync(join(fixtures, 'form-ko.pdf')));
   const base = `http://127.0.0.1:${httpPort}`;
@@ -1069,8 +1071,8 @@ async function main() {
         `제안 ${echo.proposalIds.length}개`,
       );
 
-      // [중지] → CLI 프로세스(트리) 종료
-      const abortRun = E(`aiAsk(${tabJson(scanTab.id)}, '같은 질문: 담당 부서는?')`, 90_000);
+      // [중지] → CLI 프로세스(트리) 종료 (MOCK:HANG: 모의 CLI가 첫 줄만 쓰고 멈춰 있어 답이 먼저 끝나는 경쟁이 없다)
+      const abortRun = E(`aiAsk(${tabJson(scanTab.id)}, '같은 질문: 담당 부서는? MOCK:HANG')`, 90_000);
       let runningCount = 0;
       for (let i = 0; i < 8 && runningCount === 0; i++) runningCount = processCountByPath(mockClaude);
       await E(`aiAbort(${tabJson(scanTab.id)})`);
@@ -1123,6 +1125,40 @@ async function main() {
         await sleep(400);
         const undone17 = await E(`agentState(${tabJson(formId)})`);
         check('Ctrl+Z 한 번 → AI 편집 묶음이 통째로 되돌아감', undone17.annotations.length === before17.annotations.length, `주석 ${applied17.annotations.length} → ${undone17.annotations.length}`);
+      }
+
+      // Antigravity CLI — 같은 모의 CLI를 agy.exe로 (이 PC에 진짜 agy가 있어도 PATH 맨 앞의 모의 CLI가 잡혀야 한다)
+      const agyDetected = await E(`cliDetect('antigravity-cli')`, 30_000);
+      const agyFound = typeof agyDetected?.path === 'string' && agyDetected.path.toLowerCase() === mockAgy.toLowerCase();
+      if (!agyFound) {
+        check('Antigravity CLI 대화 검증', false, `모의 CLI가 아닌 실행 파일(${agyDetected?.path ?? '없음'})이 잡혀 실제 CLI를 부르지 않도록 건너뜀`);
+      } else {
+        const models = await E(`cliModels('antigravity-cli', ${JSON.stringify(agyDetected.path)})`, 30_000);
+        check(
+          'Antigravity CLI 모델 목록(agy models) → 설정의 모델 드롭다운용 id·표시 이름',
+          models.ok && models.ids.join(',') === 'mock-model-a,mock-model-b' && models.labels[0] === 'Mock Model A',
+          models.ok ? models.ids.join(', ') : models.message,
+        );
+        await E(`cliUse(${JSON.stringify(agyDetected.path)}, 'antigravity-cli')`);
+        const agy = await E(`aiAsk(${tabJson(scanTab.id)}, '이 문서의 담당 부서를 알려 줘.')`, 90_000);
+        const agyMock = mockReport(agy.content);
+        check(
+          'Antigravity CLI 대화: stream-json 조각 스트리밍 · 도구 없는 에이전트 정의(--agent) · --settings로 모든 도구 거부 · 마스킹 유지',
+          agy.status === 'done' && agy.streamedLengths >= 3 && agyMock.format === 'antigravity' && agyMock.agy_profile === 'true' && agyMock.agy_settings === 'locked' &&
+            !agy.content.includes('4127') && agy.content.includes('***') && !agy.content.includes('�'),
+          `${agy.ms}ms, 중간 갱신 ${agy.streamedLengths}회, 형식 ${agyMock.format}, 에이전트 정의 ${agyMock.agy_profile}, 설정 ${agyMock.agy_settings}${agy.error ? `, 오류 ${agy.error}` : ''}`,
+        );
+        check(
+          'Antigravity CLI 실행 환경: 작업 폴더에는 에이전트 정의(.agents)만 · 문서 폴더 아님 · 콘솔 창 없음 · Job 개체 안 · 이미지 안 보냄',
+          agyMock.cwd_entries === '1' && agyMock.console_window === 'none' && agyMock.in_job === 'true' && agyMock.image_stdin === 'false' && agyMock.image_arg === 'false' &&
+            !!agyMock.cwd && !agyMock.cwd.toLowerCase().startsWith(docsDir.toLowerCase()),
+          `작업 폴더 항목 ${agyMock.cwd_entries}, 콘솔 ${agyMock.console_window}, Job ${agyMock.in_job}`,
+        );
+        const cleanedLog = join(binDir, 'agy-cleaned.log');
+        const cleaned = existsSync(cleanedLog) ? readFileSync(cleanedLog, 'utf8').split(/\r?\n/).filter(Boolean) : [];
+        check('Antigravity CLI: 실행이 끝나면 agy에 남은 대화 기록을 지움 (conversations clean --yes <ID>)', cleaned.some((id) => id.startsWith('mock-conv-')), `지운 대화 ${cleaned.length}개`);
+        // 다음 검증을 위해 Claude Code(모의) 공급자로 되돌린다
+        await E(`cliUse(${JSON.stringify(detected.path)})`);
       }
     }
 

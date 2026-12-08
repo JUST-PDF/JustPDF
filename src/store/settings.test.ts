@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { providerFromPreset } from '../services/ai/providers';
 import { mergeSettings, persistedSettings, useSettingsStore } from './settings';
 
 describe('단축키 변경분 저장·불러오기', () => {
@@ -61,22 +62,39 @@ describe('AI 편집 권한 모드 (Phase 7)', () => {
   });
 });
 
-describe('예전 기본 공급자 이름 바꾸기', () => {
+describe('없앤 Gemini CLI 공급자 → Antigravity CLI', () => {
   const current = useSettingsStore.getState();
   const cli = (label: string, preset: 'gemini-cli' | 'custom-cli' = 'gemini-cli') => ({
     id: `p_${label}`,
     preset,
     label,
     baseUrl: '',
-    model: '',
+    model: 'pro',
     visionModel: null,
-    contextWindowTokens: 1000,
+    contextWindowTokens: 1_000_000,
     transport: 'direct' as const,
-    cli: { path: null, args: [] },
+    cli: { path: 'C:\\Users\\me\\AppData\\Roaming\\npm\\gemini.cmd', args: [] as string[] },
   });
 
-  it("'Gemini CLI (미검증)' 기본 이름만 새 이름으로 바꾸고 사용자가 지은 이름은 둔다", () => {
-    const merged = mergeSettings({ ai: { providers: [cli('Gemini CLI (미검증)'), cli('내 Gemini'), cli('Gemini CLI (미검증)', 'custom-cli')] } }, current);
-    expect(merged.ai.providers.map((p) => p.label)).toEqual(['Gemini CLI (로컬 CLI)', '내 Gemini', 'Gemini CLI (미검증)']);
+  it('기본 이름만 새 이름으로 바꾸고 사용자가 지은 이름은 둔다 (사용자 지정 CLI는 건드리지 않는다)', () => {
+    const merged = mergeSettings({ ai: { providers: [cli('Gemini CLI (로컬 CLI)'), cli('Gemini CLI (미검증)'), cli('내 Gemini'), cli('Gemini CLI (미검증)', 'custom-cli')] } }, current);
+    expect(merged.ai.providers.map((p) => [p.preset, p.label])).toEqual([
+      ['antigravity-cli', 'Antigravity CLI (로컬 CLI)'],
+      ['antigravity-cli', 'Antigravity CLI (로컬 CLI)'],
+      ['antigravity-cli', '내 Gemini'],
+      ['custom-cli', 'Gemini CLI (미검증)'],
+    ]);
+  });
+
+  it('Gemini CLI 전용 모델·실행 파일 경로·컨텍스트 창은 기본값으로, id·활성 공급자는 그대로', () => {
+    const old = cli('Gemini CLI (로컬 CLI)');
+    const merged = mergeSettings({ ai: { providers: [old], activeProviderId: old.id } }, current);
+    const migrated = merged.ai.providers[0]!;
+    expect(migrated).toMatchObject({ id: old.id, preset: 'antigravity-cli', model: '', contextWindowTokens: 40_000, cli: { path: null, args: [] } });
+    expect(merged.ai.activeProviderId).toBe(old.id);
+    // 새로 추가한 Antigravity CLI 공급자와 같은 기본값 (settings.ts는 providers.ts를 불러 쓸 수 없어 값을 따로 둔다)
+    expect(migrated).toEqual(providerFromPreset('antigravity-cli', old.id));
+    // 두 번 읽어도 같다
+    expect(mergeSettings({ ai: merged.ai }, current).ai.providers[0]).toEqual(migrated);
   });
 });

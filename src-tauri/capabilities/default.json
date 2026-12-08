@@ -27,6 +27,7 @@
     "allow-agent-detect",
     "allow-agent-pick-executable",
     "allow-agent-allow-executable",
+    "allow-agent-models",
     "allow-agent-run",
     "allow-agent-cancel",
     "allow-mcp-status",

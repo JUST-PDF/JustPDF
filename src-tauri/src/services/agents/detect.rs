@@ -5,18 +5,19 @@
 //!     실제 앱은 찾을 때마다 프로세스 PATH + 레지스트리의 사용자·시스템 PATH를 다시 읽는다
 //!     (JustPDF를 켠 뒤 설치 프로그램이 PATH를 바꿔도 [다시 찾기]로 잡히게 — Codex 설치 스크립트 등)
 //!  2. 도구별 기본 설치 위치
-//!       `%USERPROFILE%\.local\bin\<이름>.exe`                (Claude Code 네이티브 설치)
-//!       `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` (Codex 설치 스크립트)
+//!     `%USERPROFILE%\.local\bin\<이름>.exe`                (Claude Code 네이티브 설치)
+//!     `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` (Codex 설치 스크립트)
+//!     `%LOCALAPPDATA%\agy\bin\agy.exe`                     (Antigravity CLI 설치 스크립트)
 //!  3. 패키지 관리자 위치
-//!       `%LOCALAPPDATA%\Microsoft\WinGet\Links\<이름>.exe`   (winget)
-//!       `%APPDATA%\npm\<이름>.cmd`                           (npm 전역 설치 기본 위치)
-//!       `%NVM_SYMLINK%\<이름>.cmd`                           (nvm-windows)
-//!       `%PNPM_HOME%`·`%LOCALAPPDATA%\pnpm`                  (pnpm)
-//!       `%LOCALAPPDATA%\Volta\bin`                           (Volta)
-//!       `%USERPROFILE%\.bun\bin`                             (bun)
-//!       `%LOCALAPPDATA%\Yarn\bin`                            (Yarn)
-//!       `%USERPROFILE%\scoop\shims`                          (Scoop)
-//!       `%LOCALAPPDATA%\Microsoft\WindowsApps\<이름>.exe`    (앱 실행 별칭)
+//!     `%LOCALAPPDATA%\Microsoft\WinGet\Links\<이름>.exe`   (winget)
+//!     `%APPDATA%\npm\<이름>.cmd`                           (npm 전역 설치 기본 위치)
+//!     `%NVM_SYMLINK%\<이름>.cmd`                           (nvm-windows)
+//!     `%PNPM_HOME%`·`%LOCALAPPDATA%\pnpm`                  (pnpm)
+//!     `%LOCALAPPDATA%\Volta\bin`                           (Volta)
+//!     `%USERPROFILE%\.bun\bin`                             (bun)
+//!     `%LOCALAPPDATA%\Yarn\bin`                            (Yarn)
+//!     `%USERPROFILE%\scoop\shims`                          (Scoop)
+//!     `%LOCALAPPDATA%\Microsoft\WindowsApps\<이름>.exe`    (앱 실행 별칭)
 //!  4. Codex만: Microsoft Store 패키지 `OpenAI.Codex_2p2nqsd0c76g0`의 `app\resources\codex.exe`
 //!
 //! 여기서 찾은 파일과 사용자가 대화상자·확인 창으로 허용한 파일만 실행할 수 있다 (grants.rs).
@@ -127,10 +128,15 @@ pub fn candidates(name: &str, env: &SearchEnv) -> Vec<PathBuf> {
     if let Some(home) = &env.user_profile {
         push_dir(&home.join(".local").join("bin"), &["exe"]);
     }
-    if name == "codex" {
-        if let Some(local) = &env.local_app_data {
-            push_dir(&local.join("Programs").join("OpenAI").join("Codex").join("bin"), &["exe"]);
-        }
+    if name == "codex"
+        && let Some(local) = &env.local_app_data
+    {
+        push_dir(&local.join("Programs").join("OpenAI").join("Codex").join("bin"), &["exe"]);
+    }
+    if name == "agy"
+        && let Some(local) = &env.local_app_data
+    {
+        push_dir(&local.join("agy").join("bin"), &["exe"]);
     }
     // 패키지 관리자
     if let Some(local) = &env.local_app_data {
@@ -342,14 +348,14 @@ mod tests {
     fn npm_shims_and_other_extensions() {
         let root = tempfile::tempdir().unwrap();
         let app_data = root.path().join("Roaming");
-        touch(&app_data.join("npm").join("gemini.cmd"));
+        touch(&app_data.join("npm").join("claude.cmd"));
         touch(&root.path().join("bin").join("codex.ps1"));
         let env = SearchEnv {
             path_var: Some(std::env::join_paths([root.path().join("bin")]).unwrap()),
             app_data: Some(app_data.clone()),
             ..SearchEnv::default()
         };
-        assert_eq!(detect(Preset::Gemini, &env), Some(app_data.join("npm").join("gemini.cmd")));
+        assert_eq!(detect(Preset::Claude, &env), Some(app_data.join("npm").join("claude.cmd")));
         assert_eq!(detect(Preset::Codex, &env), None, ".ps1 등은 실행하지 않는다");
         assert_eq!(detect(Preset::Custom, &env), None, "사용자 지정은 찾지 않는다");
     }
@@ -388,15 +394,22 @@ mod tests {
         // winget 링크
         let winget = local.join("Microsoft").join("WinGet").join("Links").join("claude.exe");
         touch(&winget);
-        assert_eq!(detect(Preset::Claude, &env), Some(winget));
+        assert_eq!(detect(Preset::Claude, &env), Some(winget.clone()));
 
         // scoop·bun 셸 (.cmd)
-        let scoop = home.join("scoop").join("shims").join("gemini.cmd");
+        let scoop = home.join("scoop").join("shims").join("agy.cmd");
         touch(&scoop);
-        assert_eq!(detect(Preset::Gemini, &env), Some(scoop));
-        let bun = home.join(".bun").join("bin").join("gemini.exe");
+        assert_eq!(detect(Preset::Antigravity, &env), Some(scoop));
+        let bun = home.join(".bun").join("bin").join("agy.exe");
         touch(&bun);
-        assert_eq!(detect(Preset::Gemini, &env), Some(bun), "bun이 scoop보다 먼저");
+        assert_eq!(detect(Preset::Antigravity, &env), Some(bun), "bun이 scoop보다 먼저");
+
+        // Antigravity CLI 설치 스크립트 위치는 agy에만, 패키지 관리자 위치보다 먼저
+        let agy_script = local.join("agy").join("bin").join("agy.exe");
+        touch(&agy_script);
+        assert_eq!(detect(Preset::Antigravity, &env), Some(agy_script));
+        touch(&local.join("agy").join("bin").join("claude.exe"));
+        assert_eq!(detect(Preset::Claude, &env), Some(winget), "agy 폴더의 다른 이름은 보지 않는다 (winget보다 앞인데도)");
     }
 
     #[test]

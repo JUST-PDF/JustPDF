@@ -176,12 +176,14 @@ describe('CLI 실패 원인 안내 (cliFailureHint)', () => {
   it.each([
     ['claude-cli', 'Error: Not logged in · Please run /login', '로그인이 필요합니다. 터미널에서 claude'],
     ['codex-cli', 'error: 401 Unauthorized', 'codex login'],
-    ['gemini-cli', "'node' is not recognized as an internal or external command", 'Node.js가 필요합니다'],
+    ['codex-cli', "'node' is not recognized as an internal or external command", 'Node.js가 필요합니다'],
+    ['antigravity-cli', 'error: authentication required\nAGY_ERROR: {"short_error":"authentication required"}', '터미널에서 agy'],
+    ['antigravity-cli', 'agent executor error: A response attempt was blocked by content safety filters', '안전 필터'],
     ['claude-cli', 'API Error: model: claude-xyz not found', '모델 이름을 확인하세요'],
     ['codex-cli', 'stream error: unknown model gpt-9', '모델 이름을 확인하세요'],
     ['claude-cli', 'Claude AI usage limit reached|1767225600', '사용 한도'],
     ['codex-cli', "error: unexpected argument '--ignore-user-config' found", '최신 버전으로 업데이트'],
-    ['gemini-cli', 'request to https://x failed, reason: getaddrinfo ENOTFOUND', '네트워크 연결'],
+    ['antigravity-cli', 'request to https://x failed, reason: getaddrinfo ENOTFOUND', '네트워크 연결'],
     ['custom-cli', 'login required', '터미널에서 CLI에 로그인'],
   ] as const)('%s · %s', (preset, output, expected) => {
     expect(cliFailureHint(preset, output)).toContain(expected);

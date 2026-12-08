@@ -329,7 +329,7 @@ export interface UiStore {
 export type AiProviderPreset = 'gemini' | 'openai' | 'mistral' | 'upstage' | 'custom' | AiCliPreset;
 
 /** 로컬 CLI 에이전트 (데스크톱 전용, Phase 7) — 인자는 Rust가 프리셋별로 정한다 */
-export type AiCliPreset = 'claude-cli' | 'codex-cli' | 'gemini-cli' | 'custom-cli';
+export type AiCliPreset = 'claude-cli' | 'codex-cli' | 'antigravity-cli' | 'custom-cli';
 
 export interface AiCliConfig {
   /** 실행 파일 경로 (자동 찾기 또는 대화상자로 고른 것만 실행된다 — Rust 허용 목록) */

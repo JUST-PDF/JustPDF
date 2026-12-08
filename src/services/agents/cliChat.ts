@@ -3,7 +3,7 @@
  *
  *  기존 러너·실행 계획 카드·청킹·`***` 마스킹·메모 삽입·Markdown+KaTeX를 그대로 쓰도록 OpenAI 호환 ChatFn과 같은 모양이다.
  *  - 메시지(시스템 + 사용자) → stdin 글 하나. 문서 문맥은 이미 prepareContext(마스킹·effectiveOcr)를 거쳤다.
- *  - 영역 스냅샷 이미지(레드액션을 칠한 뒤 만든 것)는 base64로 Rust에 넘긴다 (Claude: stdin JSON / Codex: -i 파일)
+ *  - 영역 스냅샷 이미지(레드액션을 칠한 뒤 만든 것)는 base64로 Rust에 넘긴다 (Claude: stdin JSON / Codex: -i 파일 / Antigravity: 보내지 않음)
  *  - stdout 조각 → TextDecoder({stream:true})로 UTF-8 경계를 이어 → 프리셋별 파서 → onDelta
  *  - 멈춤(signal) → agent_cancel → 프로세스 트리 전체 종료
  *  API 키·온도·최대 토큰은 쓰지 않는다 (CLI가 자기 로그인·설정으로 실행).
@@ -89,6 +89,9 @@ export function cliFailureHint(preset: AiCliPreset, output: string): string | nu
   }
   if (/(unknown|invalid|unsupported|unrecognized) model|model[^\n]{0,40}(not found|not exist|not supported|not available|unavailable|invalid)/.test(text)) {
     return '모델 이름을 확인하세요. 모델을 "기본값 (CLI 설정 사용)"으로 두면 CLI가 고른 모델을 씁니다.';
+  }
+  if (/content safety|safety filters?|blocked by [^\n]{0,40}filters?/.test(text)) {
+    return '모델의 안전 필터가 이 요청을 막았습니다. 질문 표현이나 보내는 범위를 바꿔 다시 시도하세요.';
   }
   if (/rate.?limit|quota|usage limit|too many requests|\b429\b|limit exceeded/.test(text)) {
     return '사용 한도에 걸렸습니다. 잠시 뒤 다시 시도하거나 요금제·사용량을 확인하세요.';

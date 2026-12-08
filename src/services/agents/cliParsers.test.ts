@@ -1,5 +1,5 @@
 /**
- * 로컬 CLI 출력 해석 (Phase 7) — 실제 CLI 출력 형식(2026-12-08 확인)을 흉내 낸 줄로 검증
+ * 로컬 CLI 출력 해석 (Phase 7) — 실제 CLI 출력 형식(2026-12-08 확인, Antigravity CLI는 2026-12-09 agy 1.5.26)을 흉내 낸 줄로 검증
  */
 import { describe, expect, it } from 'vitest';
 import { createCliParser } from './cliParsers';
@@ -75,23 +75,44 @@ describe('Codex exec --json', () => {
   });
 });
 
-describe('Gemini CLI stream-json', () => {
-  it('assistant message 조각, 사용자 메시지는 무시', () => {
+describe('Antigravity CLI stream-json (agy 1.5)', () => {
+  const conv = '6bf33e25-466e-4d27-ab13-961696d1e1a8';
+  const step = (index: number, type: string, extra: Record<string, unknown> = {}) => ({ event: 'step_update', step_update: { conversation_id: conv, step_index: index, state: 'running', step_type: type, ...extra } });
+
+  it('agent_response의 text_delta 조각만, 사용자 입력·도구 단계는 무시, result의 usage', () => {
     const out = lines(
-      { type: 'init', session_id: 's', model: 'gemini' },
-      { type: 'message', role: 'user', content: '질문' },
-      { type: 'message', role: 'assistant', content: '답의 ', delta: true },
-      { type: 'message', role: 'assistant', content: '나머지', delta: true },
-      { type: 'result', status: 'success', stats: {} },
+      { event: 'init', conversation_id: conv, init: { cwd: 'C:\\T\\work', tools: [], permission_mode: 'strict' } },
+      step(0, 'user_input', { text_delta: '질문' }),
+      step(1, 'agent_response', { text_delta: '답의 ' }),
+      step(1, 'agent_response', { text_delta: '나머지 **굵게**' }),
+      step(1, 'agent_response', { state: 'done', text_delta: '' }),
+      { event: 'result', result: { conversation_id: conv, status: 'SUCCESS', response: '답의 나머지 **굵게**', num_turns: 1, usage: { input_tokens: 120, output_tokens: 8, thinking_tokens: 30, cache_read_tokens: 0, total_tokens: 158 } } },
     );
-    const { parser, deltas } = feed('gemini-cli', out);
-    expect(deltas).toEqual(['답의 ', '나머지']);
+    const { parser, deltas } = feed('antigravity-cli', out, 7);
+    expect(deltas).toEqual(['답의 ', '나머지 **굵게**']);
+    expect(parser.text).toBe('답의 나머지 **굵게**');
+    expect(parser.usage).toEqual({ inputTokens: 120, outputTokens: 8 });
     expect(parser.error).toBeNull();
   });
 
-  it('result status error·error 이벤트', () => {
-    expect(feed('gemini-cli', lines({ type: 'result', status: 'error', error: { message: 'quota' } })).parser.error).toBe('quota');
-    expect(feed('gemini-cli', lines({ type: 'error', message: 'auth' })).parser.error).toBe('auth');
+  it('다른 단계의 답은 빈 줄로 잇는다', () => {
+    const { parser } = feed('antigravity-cli', lines(step(1, 'agent_response', { text_delta: '첫째' }), step(3, 'agent_response', { text_delta: '둘째' })));
+    expect(parser.text).toBe('첫째\n\n둘째');
+  });
+
+  it('조각이 없으면 result.response 전체를 쓴다', () => {
+    const { parser, deltas } = feed('antigravity-cli', lines({ event: 'result', result: { conversation_id: conv, status: 'SUCCESS', response: '전체 답' } }));
+    expect(parser.text).toBe('전체 답');
+    expect(deltas).toEqual(['전체 답']);
+  });
+
+  it('SUCCESS가 아니면 오류 (error 문자열, 없으면 상태)', () => {
+    const blocked = lines(
+      step(2, 'error_message', { state: 'done' }),
+      { event: 'result', result: { conversation_id: conv, status: 'ERROR', response: '', error: 'agent executor error: A response attempt was blocked by content safety filters', num_turns: 0 } },
+    );
+    expect(feed('antigravity-cli', blocked).parser.error).toContain('content safety filters');
+    expect(feed('antigravity-cli', lines({ event: 'result', result: { status: 'CANCELED', response: '' } })).parser.error).toContain('CANCELED');
   });
 });
 

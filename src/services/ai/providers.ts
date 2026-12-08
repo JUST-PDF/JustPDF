@@ -34,6 +34,8 @@ export interface ProviderPresetInfo {
   readonly cliImage: boolean;
   /** 모델 목록에 붙일 짧은 설명 (모델 이름 → 설명) */
   readonly modelNotes?: Readonly<Record<string, string>>;
+  /** CLI가 쓸 수 있는 모델 목록을 준다 (Antigravity CLI `agy models`) → 설정의 모델 드롭다운에 [목록 새로고침] */
+  readonly cliModelList?: boolean;
   /** CLI 도구 안내 (설치·로그인 명령 — 설정 화면의 3단계 안내) */
   readonly cliTool?: CliToolInfo;
 }
@@ -184,29 +186,31 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
       docsUrl: 'https://github.com/openai/codex',
     },
   },
-  'gemini-cli': {
-    preset: 'gemini-cli',
+  'antigravity-cli': {
+    preset: 'antigravity-cli',
     kind: 'cli',
-    label: 'Gemini CLI (로컬 CLI)',
+    label: 'Antigravity CLI (로컬 CLI)',
     baseUrl: '',
     model: '',
-    models: ['auto', 'pro', 'flash', 'flash-lite'],
-    modelNotes: { auto: '자동 선택', pro: '고성능', flash: '빠름', 'flash-lite': '가장 가벼움' },
+    // 계정마다 쓸 수 있는 모델이 달라 고정 목록을 두지 않는다 → [목록 새로고침](agy models)으로 받는다
+    models: [],
     visionModel: null,
-    contextWindowTokens: 1_000_000,
+    // agy는 사용자 메시지가 약 190 KB를 넘으면 알리지 않고 잘라 낸다 → 한글 기준 약 120 KB가 되게 잡는다 (Rust가 180 KB에서 한 번 더 막음)
+    contextWindowTokens: 40_000,
     transport: 'direct',
     keyOptional: true,
     streamUsage: false,
     keyUrl: null,
-    note: '설치된 Gemini CLI를 읽기 전용 계획 모드로 실행하고 이미지는 보내지 않습니다. 2026년 6월부터 개인 Google 계정(무료·Pro·Ultra)은 Gemini CLI 대신 Antigravity CLI(agy)를 쓰므로, 그 계정이라면 [Google Gemini] API 키 연결을 쓰세요.',
+    note: '설치된 Antigravity CLI(agy)의 Google 계정 로그인으로 실행합니다. 셸·파일·웹·MCP 도구가 하나도 없는 전용 에이전트로 빈 임시 폴더에서 실행하고, 끝나면 agy에 남은 대화 기록을 지웁니다. 이미지는 보내지 않고, 한 번에 약 180 KB까지만 보낼 수 있습니다.',
     cliImage: false,
+    cliModelList: true,
     cliTool: {
-      name: 'Gemini CLI',
+      name: 'Antigravity CLI',
       particle: '를',
-      install: 'npm install -g @google/gemini-cli',
-      login: 'gemini',
-      loginNote: 'Gemini Code Assist 라이선스로 로그인하거나, 환경 변수 GEMINI_API_KEY에 Gemini API 키를 넣으세요 (Node.js 20 이상 필요).',
-      docsUrl: 'https://github.com/google-gemini/gemini-cli',
+      install: 'irm https://antigravity.google/cli/install.ps1 | iex',
+      login: 'agy',
+      loginNote: '처음 한 번 터미널에서 agy를 실행하면 브라우저가 열립니다. Google 계정으로 로그인하세요.',
+      docsUrl: 'https://antigravity.google/docs',
     },
   },
   'custom-cli': {
@@ -228,7 +232,7 @@ export const PROVIDER_PRESETS: Record<AiProviderPreset, ProviderPresetInfo> = {
 };
 
 export const PROVIDER_PRESET_ORDER: readonly AiProviderPreset[] = ['gemini', 'openai', 'mistral', 'upstage', 'custom'];
-export const CLI_PRESET_ORDER: readonly AiCliPreset[] = ['claude-cli', 'codex-cli', 'gemini-cli', 'custom-cli'];
+export const CLI_PRESET_ORDER: readonly AiCliPreset[] = ['claude-cli', 'codex-cli', 'antigravity-cli', 'custom-cli'];
 
 /** 로컬 CLI 에이전트 프리셋인가 */
 export function isCliPreset(preset: AiProviderPreset): preset is AiCliPreset {

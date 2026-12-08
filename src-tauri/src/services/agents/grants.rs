@@ -1,6 +1,6 @@
 //! 실행 파일 허용 목록 — 사용자가 네이티브 파일 대화상자로 고른 실행 파일 (앱 데이터 `agent_grants.json`)
 //!
-//! 실행할 수 있는 파일은 (1) Rust가 자동으로 찾은 claude·codex·gemini (detect.rs) 또는 (2) 여기 있는 파일뿐이다.
+//! 실행할 수 있는 파일은 (1) Rust가 자동으로 찾은 claude·codex·agy (detect.rs) 또는 (2) 여기 있는 파일뿐이다.
 //! 웹뷰가 임의 경로를 넘기면 not_granted로 거절한다 (Phase 6 파일 허용 목록과 같은 원칙).
 
 use std::collections::VecDeque;

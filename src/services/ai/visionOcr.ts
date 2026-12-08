@@ -48,7 +48,7 @@ export function visionRecognizer(): PageRecognizer {
       const provider = visionProvider();
       if (!provider || !providerReady(provider) || !visionModelOf(provider)) {
         throw new AppErrorException(
-          makeAppError('auth', { message: 'Vision OCR에 쓸 AI 공급자(이미지 입력 모델·API 키)가 없습니다.', detail: '제목 표시줄의 [API 설정]에서 공급자를 등록하세요.' }),
+          makeAppError('auth', { message: 'Vision OCR에 쓸 AI 공급자(이미지 입력 모델·API 키)가 없습니다.', detail: '설정(제목 표시줄 톱니바퀴) > AI 공급자·API 키에서 공급자를 등록하세요.' }),
         );
       }
       onStage(`${provider.label} 준비됨`);

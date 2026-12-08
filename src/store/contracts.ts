@@ -293,6 +293,7 @@ export interface UiStore {
   shortcutRecording: boolean;
   toolOptions: Record<ToolId, ToolOptions>;
   leftPanel: { open: boolean; panel: LeftPanelId; width: number };
+  /** width: 사용자가 마지막으로 끌어 놓은 너비(px, 300–720). 그릴 때 창 너비의 55%로 한 번 더 자른다 (features/rightpanel/panelWidth.ts) */
   rightPanel: { open: boolean; panel: RightPanelId; width: number };
   organizeGridOpen: boolean;
   dialog: DialogState | null;
@@ -310,6 +311,8 @@ export interface UiStore {
   setToolOptions(tool: ToolId, patch: Partial<ToolOptions>): void;
   toggleLeftPanel(panel?: LeftPanelId): void;
   toggleRightPanel(panel?: RightPanelId): void;
+  /** 오른쪽 패널 너비 저장 (끌기를 마쳤을 때·두 번 클릭으로 기본값 복원) */
+  setRightPanelWidth(width: number): void;
   openDialog(dialog: DialogState): void;
   closeDialog(): void;
   setSearch(patch: Partial<SearchState>): void;
@@ -326,7 +329,7 @@ export interface UiStore {
 export type AiProviderPreset = 'gemini' | 'openai' | 'mistral' | 'upstage' | 'custom' | AiCliPreset;
 
 /** 로컬 CLI 에이전트 (데스크톱 전용, Phase 7) — 인자는 Rust가 프리셋별로 정한다 */
-export type AiCliPreset = 'claude-cli' | 'codex-cli' | 'gemini-cli' | 'custom-cli';
+export type AiCliPreset = 'claude-cli' | 'codex-cli' | 'antigravity-cli' | 'custom-cli';
 
 export interface AiCliConfig {
   /** 실행 파일 경로 (자동 찾기 또는 대화상자로 고른 것만 실행된다 — Rust 허용 목록) */
@@ -502,7 +505,7 @@ export interface AiMessage {
   contextLabel: string;
   status: 'streaming' | 'done' | 'error' | 'aborted';
   error: AppError | null;
-  /** Map-Reduce 진행 상황 (예: "청크 3/8 요약 중") */
+  /** Map-Reduce 진행 상황 (예: "조각 3/8 요약 중") */
   progressLabel: string | null;
   /** 공급자가 알려 준 사용량 (없으면 null) */
   usage: { inputTokens: number; outputTokens: number } | null;

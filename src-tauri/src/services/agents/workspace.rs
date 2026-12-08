@@ -1,6 +1,7 @@
 //! 실행마다 만드는 임시 폴더 — `%TEMP%\justpdf-agent-<무작위>\`
 //!
 //!  - `work\`  : 빈 폴더. CLI의 작업 폴더(cwd)이자 Codex `-C` (사용자 파일이 하나도 없는 곳에서 실행)
+//!  - `work\.agents\agents\<이름>.md` : Antigravity CLI만 — 도구 없는 에이전트 정의 (`--agent`로 고른다)
 //!  - `input\page.png|jpg` : 레드액션을 적용한 영역 스냅샷 (Codex `-i`·Custom `{image}`에만)
 //!
 //! 끝·취소·오류 어느 경우든 폴더째 지운다. 앱이 그 전에 죽었을 때를 대비해 시작할 때 오래된 폴더도 지운다
@@ -50,6 +51,15 @@ impl Workspace {
     pub fn write_image(&self, bytes: &[u8], extension: &str) -> std::io::Result<PathBuf> {
         let path = self.input.join(format!("page.{extension}"));
         std::fs::write(&path, bytes)?;
+        Ok(path)
+    }
+
+    /// Antigravity CLI 에이전트 정의 (`work\.agents\agents\<name>.md` — agy가 `--agent <name>`으로 읽는 작업 폴더 정의)
+    pub fn write_agent_profile(&self, name: &str, profile: &str) -> std::io::Result<PathBuf> {
+        let dir = self.work.join(".agents").join("agents");
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("{name}.md"));
+        std::fs::write(&path, profile)?;
         Ok(path)
     }
 
@@ -118,6 +128,9 @@ mod tests {
         let image = ws.write_image(b"\x89PNG\r\n\x1a\nfake", "png").unwrap();
         assert!(image.starts_with(&root));
         assert!(!image.starts_with(ws.work_dir()), "이미지는 작업 폴더 밖 (input)");
+        let profile = ws.write_agent_profile("reader", "---\ntools: []\n---\n").unwrap();
+        assert_eq!(profile, ws.work_dir().join(".agents").join("agents").join("reader.md"));
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), "---\ntools: []\n---\n");
         assert!(ws.remove());
         assert!(!root.exists());
     }

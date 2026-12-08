@@ -20,6 +20,8 @@ const APP_COMMANDS: &[&str] = &[
     // Phase 7: 로컬 CLI 에이전트
     "agent_detect",
     "agent_pick_executable",
+    "agent_allow_executable",
+    "agent_models",
     "agent_run",
     "agent_cancel",
     // Phase 7: 내장 로컬 MCP 서버

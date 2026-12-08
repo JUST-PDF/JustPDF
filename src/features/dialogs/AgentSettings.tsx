@@ -1,33 +1,56 @@
 /**
  * 설정 화면의 Phase 7 영역
- *  - CliProviderEditor: 로컬 CLI 에이전트 공급자 (Claude Code·Codex·Gemini·사용자 지정)
- *      실행 파일 자동 찾기(PATH·기본 설치 위치) + 버전 · [직접 선택](네이티브 대화상자 → Rust 허용 목록) · 사용자 지정 인자 · [연결 테스트]
+ *  - CliProviderEditor: 로컬 CLI 에이전트 공급자 (Claude Code·Codex·Antigravity CLI·사용자 지정)
+ *      실행 파일 자동 찾기(PATH·레지스트리 PATH·기본 설치 위치·npm·winget 등) + 버전
+ *      · [다시 찾기] · [실행 파일 직접 선택](네이티브 대화상자) · [경로 입력](Windows 확인 창에서 허용) → Rust 허용 목록
+ *      · 모델(기본값 = CLI 설정, Antigravity CLI는 [연결 테스트] 성공 뒤·[목록 새로고침]으로 agy models 목록)
+ *      · 사용자 지정 인자 · [연결 테스트] · 연결 전에는 3단계 안내(설치·로그인 → 찾기 → 테스트)
  *  - McpSection: 설정 > 외부 연동 (MCP)
  *      켜기·끄기(기본 꺼짐) · 포트·상태 · AI 편집 권한 · 토큰 보기·복사·재발급 · Claude Code·Codex·Cursor·Antigravity 연결 조각 복사
- *  웹 빌드는 두 영역 모두 "데스크톱 설치본 전용 기능"으로 안내만 한다.
+ *  웹 빌드는 두 영역 모두 "데스크톱 설치본 전용 기능"으로 안내하고 설치 파일 링크(GitHub 릴리스)를 준다.
  *  토큰은 사용자가 [보기]·[복사]를 누를 때만 Rust에서 받고, 숨기거나 화면을 닫으면 상태에서 지운다.
  */
-import { CheckCircle2, ClipboardCopy, Eye, EyeOff, FolderSearch, Loader2, MonitorDown, PlugZap, RefreshCw, Search, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
+import {
+  CheckCircle2,
+  ClipboardCopy,
+  Eye,
+  EyeOff,
+  FolderSearch,
+  Keyboard,
+  Loader2,
+  MonitorDown,
+  PlugZap,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DESKTOP_DOWNLOAD_URL } from '../../app/links';
 import { TextButton } from '../../components/ui/buttons';
 import { Checkbox, Field, NumberInput, Segmented, TextInput } from '../../components/ui/form';
 import { cn } from '../../lib/cn';
 import type { AgentExecutableInfo } from '../../services/agents/cliBridge';
-import { detectAgent, pickAgentExecutable } from '../../services/agents/cliBridge';
+import { allowAgentExecutable, detectAgent, pickAgentExecutable } from '../../services/agents/cliBridge';
 import { testCliConnection } from '../../services/agents/cliChat';
 import { EDIT_MODE_INFO, EDIT_MODE_ORDER } from '../../services/agents/editModes';
 import type { McpStatus } from '../../services/agents/mcpBridge';
 import { DEFAULT_MCP_PORT, getMcpToken, mcpStatus, regenerateMcpToken, setMcpEnabled, setMcpPort } from '../../services/agents/mcpBridge';
 import type { McpClientId } from '../../services/agents/mcpSnippets';
 import { mcpSnippets, mcpUrl } from '../../services/agents/mcpSnippets';
+import { cliModelListAvailable, refreshCliModelList, scanCliTools, SCANNED_CLI_PRESETS } from '../../services/ai/connection';
 import { aiAppError } from '../../services/ai/openaiCompatible';
-import type { ConnectionTestResult } from '../../services/ai/openaiCompatible';
 import { cliAvailable, PROVIDER_PRESETS } from '../../services/ai/providers';
 import { formatTokens } from '../../services/ai/tokens';
-import type { AiEditMode, AiProviderConfig } from '../../store/contracts';
+import { connectionSignature, currentConnection, useAiConnectionStore } from '../../store/aiConnection';
+import type { AiCliPreset, AiEditMode, AiProviderConfig } from '../../store/contracts';
 import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
 import type { AppError } from '../../types/errors';
+import { ConnectionBadge } from './ConnectionBadge';
+import { ModelPicker } from './ModelPicker';
 
 function errorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'message' in error) return String((error as { message: unknown }).message);
@@ -47,19 +70,25 @@ export function DesktopOnlyNotice({ what }: { what: string }) {
     <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" data-desktop-only>
       <MonitorDown className="mt-0.5 size-4 shrink-0" />
       <div>
-        <p className="font-semibold">데스크톱 설치본 전용 기능</p>
-        <p className="mt-0.5">{what} 브라우저에서는 보안상 로컬 프로그램을 실행하거나 로컬 서버를 열 수 없습니다. Windows 설치본(JustPDF Setup)에서 쓰세요.</p>
+        <p className="font-semibold">데스크톱 앱 전용 기능</p>
+        <p className="mt-0.5">{what} 브라우저에서는 보안상 이 PC의 프로그램을 실행하거나 로컬 서버를 열 수 없습니다. Windows 데스크톱 앱에서 쓰세요.</p>
+        <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block font-medium text-accent hover:underline">
+          데스크톱 앱 받기 (GitHub 릴리스)
+        </a>
       </div>
     </div>
   );
 }
 
-function ErrorBox({ error }: { error: AppError }) {
+function ErrorBox({ error, prefix }: { error: AppError; prefix?: string }) {
   return (
     <div className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
       <p className="flex items-start gap-1.5 font-medium">
         <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-        {error.message}
+        <span>
+          {prefix}
+          {error.message}
+        </span>
       </p>
       {error.hint && <p className="mt-1 text-fg-muted">{error.hint}</p>}
       {error.detail && <p className="mt-1 max-h-24 overflow-auto break-all whitespace-pre-wrap text-[11px] text-fg-muted">{error.detail}</p>}
@@ -70,19 +99,107 @@ function ErrorBox({ error }: { error: AppError }) {
 /* ── 로컬 CLI 공급자 ───────────────────────────────────────────── */
 
 type ExeState = { kind: 'checking' } | { kind: 'found'; info: AgentExecutableInfo } | { kind: 'missing' } | { kind: 'error'; message: string };
-type TestState = { kind: 'idle' } | { kind: 'running' } | { kind: 'ok'; result: ConnectionTestResult } | { kind: 'error'; error: AppError };
+
+/** "설치된 Claude Code를 찾지 못했습니다." */
+export function missingExecutableMessage(preset: AiCliPreset): string {
+  const tool = PROVIDER_PRESETS[preset].cliTool;
+  return tool ? `설치된 ${tool.name}${tool.particle} 찾지 못했습니다.` : '실행 파일을 직접 고르세요.';
+}
+
+/** 터미널 명령 한 줄 + 복사 */
+function CommandLine({ label, command }: { label: string; command: string }) {
+  return (
+    <div className="mt-1 flex items-center gap-1.5">
+      <span className="w-10 shrink-0 text-[10px] text-fg-muted">{label}</span>
+      <code className="min-w-0 flex-1 truncate rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px]" title={command}>
+        {command}
+      </code>
+      <button type="button" className="shrink-0 rounded p-0.5 text-fg-muted hover:bg-hover hover:text-fg" aria-label={`${label} 명령 복사`} title="복사" onClick={() => copyToClipboard(command, `${label} 명령`)}>
+        <ClipboardCopy className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function StepMark({ n, done }: { n: number; done: boolean }) {
+  return done ? (
+    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green-600" aria-label={`${n}단계 완료`} />
+  ) : (
+    <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border border-fg-muted/50 text-[10px] font-semibold text-fg-muted">{n}</span>
+  );
+}
+
+function GuideStep({ n, done, title, children }: { n: number; done: boolean; title: ReactNode; children?: ReactNode }) {
+  return (
+    <li className="flex items-start gap-2" data-guide-step={n} data-done={done ? 'true' : 'false'}>
+      <StepMark n={n} done={done} />
+      <div className="min-w-0 flex-1">
+        <p className={cn('font-medium', done && 'text-fg-muted')}>{title}</p>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** 연결 방법 3단계 — 연결 전에는 펼치고, 연결되면 접는다 (눌러서 다시 볼 수 있음) */
+function CliSetupGuide({ preset, exeFound, connected }: { preset: AiCliPreset; exeFound: boolean; connected: boolean }) {
+  const tool = PROVIDER_PRESETS[preset].cliTool;
+  const command = tool?.login.split(' ')[0] ?? null;
+  return (
+    <details open={!connected} className="mb-3 rounded-md border border-line bg-panel-muted/60 p-2.5 text-xs" data-cli-guide>
+      <summary className="cursor-pointer font-semibold select-none">
+        연결 방법 3단계{connected ? ' · 연결됨' : ''}
+      </summary>
+      <ol className="mt-2 space-y-2.5">
+        <GuideStep n={1} done={exeFound} title={tool ? `터미널(PowerShell)에서 ${tool.name} 설치·로그인` : '사용할 CLI를 설치하고 로그인'}>
+          {tool && (
+            <>
+              <CommandLine label="설치" command={tool.install} />
+              <CommandLine label="로그인" command={tool.login} />
+              <p className="mt-1 text-[11px] text-fg-muted">{tool.loginNote}</p>
+              <a href={tool.docsUrl} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-block text-[11px] text-accent hover:underline">
+                공식 설치 안내 열기
+              </a>
+            </>
+          )}
+        </GuideStep>
+        <GuideStep n={2} done={exeFound} title={tool ? '[다시 찾기] — 안 잡히면 [실행 파일 직접 선택]' : '[실행 파일 직접 선택]으로 실행 파일 고르기'}>
+          <p className="mt-0.5 text-[11px] text-fg-muted">
+            {command ? (
+              <>
+                설치한 위치를 모르면 터미널에서 <code className="font-mono">where.exe {command}</code> 를 실행해 나온 경로를 [경로 입력]에 붙여 넣으세요.
+              </>
+            ) : (
+              '.exe·.cmd·.bat 파일만 고를 수 있습니다.'
+            )}
+          </p>
+        </GuideStep>
+        <GuideStep n={3} done={connected} title="[연결 테스트]로 로그인·모델 확인" />
+      </ol>
+    </details>
+  );
+}
 
 export function CliProviderEditor({ provider, active }: { provider: AiProviderConfig; active: boolean }) {
   const upsert = useSettingsStore((s) => s.upsertProvider);
   const remove = useSettingsStore((s) => s.removeProvider);
   const setActive = useSettingsStore((s) => s.setActiveProvider);
+  const status = useAiConnectionStore((s) => currentConnection(s.tests, provider));
+  const setTest = useAiConnectionStore((s) => s.setTest);
+  const setCliScan = useAiConnectionStore((s) => s.setCliScan);
+  const forget = useAiConnectionStore((s) => s.forget);
   const info = PROVIDER_PRESETS[provider.preset];
+  const preset = provider.preset as AiCliPreset;
   const desktop = cliAvailable();
   const path = provider.cli?.path ?? null;
   const args = provider.cli?.args ?? [];
   const [exe, setExe] = useState<ExeState>({ kind: 'checking' });
-  const [test, setTest] = useState<TestState>({ kind: 'idle' });
+  const [running, setRunning] = useState(false);
   const [argsText, setArgsText] = useState(args.join('\n'));
+  const [pathOpen, setPathOpen] = useState(false);
+  const [pathInput, setPathInput] = useState('');
+  const [pathBusy, setPathBusy] = useState(false);
+  const [pathError, setPathError] = useState<string | null>(null);
   const testController = useRef<AbortController | null>(null);
 
   const patch = (change: Partial<AiProviderConfig>) => upsert({ ...provider, ...change });
@@ -92,18 +209,26 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
     if (!desktop) return;
     setExe({ kind: 'checking' });
     try {
-      const found = await detectAgent(provider.preset as Parameters<typeof detectAgent>[0], path);
+      const found = await detectAgent(preset, path);
       setExe(found ? { kind: 'found', info: found } : { kind: 'missing' });
+      // 자동 찾기 결과는 왼쪽 목록의 "이 PC의 CLI" 상태에도 반영
+      if (!path && SCANNED_CLI_PRESETS.includes(preset)) setCliScan(preset, found ? { kind: 'found', info: found } : { kind: 'missing' });
     } catch (error) {
       setExe({ kind: 'error', message: errorMessage(error) });
     }
-  }, [desktop, provider.preset, path]);
+  }, [desktop, preset, path, setCliScan]);
 
   useEffect(() => {
     void detect();
   }, [detect]);
   // 공급자를 바꾸면 부모가 key로 새로 그린다 (입력란·테스트 상태 초기화)
   useEffect(() => () => testController.current?.abort(), []);
+
+  const rescan = () => {
+    void detect();
+    // 다른 CLI의 설치 상태도 함께 새로 (방금 설치한 경우)
+    void scanCliTools();
+  };
 
   const pick = async () => {
     try {
@@ -117,16 +242,45 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
     }
   };
 
+  const allowTyped = async () => {
+    if (!pathInput.trim()) return;
+    setPathBusy(true);
+    setPathError(null);
+    try {
+      const allowed = await allowAgentExecutable(pathInput);
+      if (allowed) {
+        patchCli({ path: allowed.path });
+        setExe({ kind: 'found', info: allowed });
+        setPathOpen(false);
+        setPathInput('');
+      }
+    } catch (error) {
+      setPathError(errorMessage(error));
+    } finally {
+      setPathBusy(false);
+    }
+  };
+
   const runTest = async () => {
     testController.current?.abort();
     const controller = new AbortController();
     testController.current = controller;
-    setTest({ kind: 'running' });
+    const signature = connectionSignature(provider);
+    setRunning(true);
     try {
       const result = await testCliConnection(provider, controller.signal);
-      if (!controller.signal.aborted) setTest({ kind: 'ok', result });
+      if (!controller.signal.aborted) {
+        setTest(provider.id, { kind: 'ok', signature, latencyMs: result.latencyMs, model: result.sample ? `${result.model} · "${result.sample}"` : result.model, at: Date.now() });
+        // 로그인이 확인됐으니 이 계정이 쓸 수 있는 모델 목록도 받아 둔다 (Antigravity CLI)
+        if (cliModelListAvailable(provider)) void refreshCliModelList(provider);
+      }
     } catch (error) {
-      if (!controller.signal.aborted) setTest({ kind: 'error', error: aiAppError(error) });
+      if (!controller.signal.aborted) setTest(provider.id, { kind: 'error', signature, error: aiAppError(error), at: Date.now() });
+    } finally {
+      if (testController.current === controller) {
+        testController.current = null;
+        setRunning(false);
+      }
     }
   };
 
@@ -135,10 +289,14 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
     patchCli({ args: text.split(/\r?\n/u).map((a) => a.trim()).filter(Boolean) });
   };
 
+  const exeFound = exe.kind === 'found';
+  const connected = status?.kind === 'ok';
+
   return (
     <div className="min-w-0 flex-1" data-cli-provider={provider.preset}>
       <div className="mb-3 flex items-center gap-2">
         <span className="text-sm font-semibold">{info.label}</span>
+        <ConnectionBadge provider={provider} />
         {active ? (
           <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">사용 중</span>
         ) : (
@@ -146,40 +304,43 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
             이 공급자 사용
           </TextButton>
         )}
-        <TextButton variant="ghost" className="ml-auto h-6 px-2 text-[11px] text-red-600" onClick={() => remove(provider.id)}>
+        <TextButton
+          variant="ghost"
+          className="ml-auto h-6 px-2 text-[11px] text-red-600"
+          onClick={() => {
+            forget(provider.id);
+            remove(provider.id);
+          }}
+        >
           <Trash2 className="size-3" /> 삭제
         </TextButton>
       </div>
       {!desktop && (
         <div className="mb-3">
-          <DesktopOnlyNotice what="로컬 CLI 에이전트는 이 PC에 설치된 Claude Code·Codex 등을 실행합니다." />
+          <DesktopOnlyNotice what="로컬 CLI 에이전트는 이 PC에 설치된 Claude Code·Codex·Antigravity CLI를 실행합니다." />
         </div>
       )}
       {info.note && <p className="mb-3 text-[11px] text-fg-muted">{info.note}</p>}
+      {desktop && <CliSetupGuide preset={preset} exeFound={exeFound} connected={connected} />}
 
       <div className="grid grid-cols-2 gap-x-3">
         <Field label="이름">
           <TextInput value={provider.label} onChange={(e) => patch({ label: e.target.value })} />
         </Field>
-        <Field label="모델 (선택)" hint="영문·숫자·._:/- 만, 비우면 CLI 기본 모델">
-          <TextInput list={`models-${provider.id}`} value={provider.model} placeholder="CLI 기본 모델" onChange={(e) => patch({ model: e.target.value.trim() })} spellCheck={false} />
-          <datalist id={`models-${provider.id}`}>
-            {info.models.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
+        <Field label="한 번에 읽는 양 (컨텍스트 창)" hint={`≈ ${formatTokens(provider.contextWindowTokens)} 토큰`}>
+          <NumberInput value={provider.contextWindowTokens} min={4000} max={2_000_000} step={1000} onChange={(v) => patch({ contextWindowTokens: Math.round(v) })} suffix="토큰" />
         </Field>
       </div>
-      <Field label="컨텍스트 창 (청킹 계산용)" hint={`≈ ${formatTokens(provider.contextWindowTokens)} 토큰`}>
-        <NumberInput value={provider.contextWindowTokens} min={4000} max={2_000_000} step={1000} onChange={(v) => patch({ contextWindowTokens: Math.round(v) })} suffix="토큰" />
+      <Field label="모델">
+        <ModelPicker provider={provider} onChange={(model) => patch({ model })} />
       </Field>
 
       {desktop && (
-        <Field label="실행 파일" hint="Rust가 PATH·기본 설치 위치에서 찾은 파일이나 대화상자로 직접 고른 파일만 실행할 수 있습니다.">
+        <Field label="실행 파일" hint="JustPDF가 이 PC에서 찾은 파일이나, 사용자가 직접 고르고 허용한 파일만 실행합니다.">
           <div className="rounded-md border border-line bg-panel-muted p-2 text-xs" data-exe-state={exe.kind}>
             {exe.kind === 'checking' && (
               <p className="flex items-center gap-1.5 text-fg-muted">
-                <Loader2 className="size-3.5 animate-spin" /> 찾는 중…
+                <Loader2 className="size-3.5 animate-spin" /> 이 PC에서 찾는 중…
               </p>
             )}
             {exe.kind === 'found' && (
@@ -195,10 +356,13 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
               </div>
             )}
             {exe.kind === 'missing' && (
-              <p className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400">
-                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-                {provider.preset === 'custom-cli' ? '실행 파일을 직접 고르세요.' : 'PATH·기본 설치 위치에서 찾지 못했습니다. 설치했다면 [직접 선택]으로 고르세요.'}
-              </p>
+              <div className="text-amber-700 dark:text-amber-400" data-exe-missing>
+                <p className="flex items-start gap-1.5 font-medium">
+                  <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                  {missingExecutableMessage(preset)}
+                </p>
+                {provider.preset !== 'custom-cli' && <p className="mt-0.5 pl-5 text-[11px]">설치했다면 [다시 찾기]를 누르고, 그래도 안 되면 [실행 파일 직접 선택]으로 고르세요.</p>}
+              </div>
             )}
             {exe.kind === 'error' && (
               <p className="flex items-start gap-1.5 text-red-700 dark:text-red-400">
@@ -208,12 +372,15 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
             )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {provider.preset !== 'custom-cli' && (
-                <TextButton className="h-7 text-xs" onClick={() => void detect()} disabled={exe.kind === 'checking'}>
+                <TextButton className="h-7 text-xs" onClick={rescan} disabled={exe.kind === 'checking'}>
                   <Search className="size-3.5" /> 다시 찾기
                 </TextButton>
               )}
               <TextButton className="h-7 text-xs" onClick={() => void pick()}>
-                <FolderSearch className="size-3.5" /> 직접 선택
+                <FolderSearch className="size-3.5" /> 실행 파일 직접 선택
+              </TextButton>
+              <TextButton variant="ghost" className="h-7 text-xs" onClick={() => setPathOpen((v) => !v)} aria-expanded={pathOpen}>
+                <Keyboard className="size-3.5" /> 경로 입력
               </TextButton>
               {path && provider.preset !== 'custom-cli' && (
                 <TextButton variant="ghost" className="h-7 text-xs" onClick={() => patchCli({ path: null })}>
@@ -221,6 +388,33 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
                 </TextButton>
               )}
             </div>
+            {pathOpen && (
+              <form
+                className="mt-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void allowTyped();
+                }}
+                data-path-input
+              >
+                <div className="flex gap-1.5">
+                  <TextInput
+                    value={pathInput}
+                    onChange={(e) => setPathInput(e.target.value)}
+                    placeholder={`예: C:\\Users\\이름\\${preset === 'codex-cli' ? 'AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe' : preset === 'antigravity-cli' ? 'AppData\\Local\\agy\\bin\\agy.exe' : '.local\\bin\\claude.exe'}`}
+                    spellCheck={false}
+                    className="font-mono text-xs"
+                    aria-label="실행 파일 경로"
+                    autoFocus
+                  />
+                  <TextButton type="submit" className="h-8 shrink-0 px-2.5 text-xs" disabled={pathBusy || !pathInput.trim()}>
+                    {pathBusy ? <Loader2 className="size-3.5 animate-spin" /> : null} 허용하고 사용
+                  </TextButton>
+                </div>
+                <p className="mt-1 text-[11px] text-fg-muted">자동으로 찾은 파일이 아니면 Windows 확인 창이 뜹니다. 직접 설치한 프로그램일 때만 [허용]을 누르세요.</p>
+                {pathError && <p className="mt-1 text-[11px] text-red-600">{pathError}</p>}
+              </form>
+            )}
           </div>
         </Field>
       )}
@@ -246,25 +440,25 @@ export function CliProviderEditor({ provider, active }: { provider: AiProviderCo
       {desktop && (
         <>
           <div className="flex items-center gap-2">
-            <TextButton className="h-8 text-xs" disabled={test.kind === 'running' || exe.kind !== 'found'} onClick={() => void runTest()}>
-              {test.kind === 'running' ? <Loader2 className="size-3.5 animate-spin" /> : <PlugZap className="size-3.5" />} 연결 테스트
+            <TextButton className="h-8 text-xs" disabled={running || !exeFound} onClick={() => void runTest()} title={exeFound ? undefined : '실행 파일을 먼저 찾거나 고르세요'}>
+              {running ? <Loader2 className="size-3.5 animate-spin" /> : <PlugZap className="size-3.5" />} 연결 테스트
             </TextButton>
-            {test.kind === 'running' && (
+            {running && (
               <TextButton variant="ghost" className="h-8 text-xs" onClick={() => testController.current?.abort()}>
                 취소
               </TextButton>
             )}
-            {test.kind === 'ok' && (
+            {!running && connected && status?.kind === 'ok' && (
               <span className="flex min-w-0 items-center gap-1 text-xs text-green-700 dark:text-green-400" data-cli-test="ok">
                 <CheckCircle2 className="size-3.5 shrink-0" />
                 <span className="truncate">
-                  연결됨 · {test.result.latencyMs}ms · {test.result.model}
-                  {test.result.sample && ` · "${test.result.sample}"`}
+                  연결됨 · {status.latencyMs}ms · {status.model}
                 </span>
               </span>
             )}
+            {!running && !status && <span className="text-[11px] text-fg-muted">연결 확인 전</span>}
           </div>
-          {test.kind === 'error' && <ErrorBox error={test.error} />}
+          {!running && status?.kind === 'error' && <ErrorBox error={status.error} prefix="연결하지 못했습니다: " />}
           <p className="mt-1 text-[10px] text-fg-muted">연결 테스트는 짧은 질문 1회를 보냅니다 (구독·요금제 사용량에 포함될 수 있음).</p>
         </>
       )}

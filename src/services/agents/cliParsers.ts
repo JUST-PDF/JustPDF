@@ -5,7 +5,8 @@
  *      stream_event(content_block_delta · text_delta) 조각 → 끝에 result(is_error · usage · result)
  *      조각이 하나도 없으면 assistant 메시지 또는 result.result 전체를 답으로 쓴다
  *  - Codex (`exec --json`): item.completed(item.type 'agent_message')의 text를 메시지 단위로 · turn.completed(usage) · turn.failed · error
- *  - Gemini CLI (`-o stream-json`): message(role 'assistant', content 조각) · result(status) · error
+ *  - Antigravity CLI (`--output-format stream-json`, agy 1.5 확인): event 'step_update'(step_type 'agent_response')의 text_delta 조각
+ *      · event 'result'(status 'SUCCESS'가 아니면 error 문자열을 오류로, usage). 조각이 없으면 result.response 전체를 답으로
  *  - 사용자 지정: stdout 그대로
  *  UTF-8 경계는 호출하는 쪽의 TextDecoder({stream:true})가 이미 이어 붙인 글을 받는다.
  *  JSON이 아닌 줄(경고·진행 표시)은 무시한다.
@@ -170,24 +171,39 @@ function codexParser(onDelta: (delta: string) => void): CliStreamParser {
   }, state);
 }
 
-function geminiParser(onDelta: (delta: string) => void): CliStreamParser {
+function antigravityParser(onDelta: (delta: string) => void): CliStreamParser {
   const state = { text: '', usage: null as ChatUsage | null, error: null as string | null };
+  let step: unknown = null;
+  const emit = (delta: string) => {
+    state.text += delta;
+    onDelta(delta);
+  };
   return lineParser((event) => {
-    switch (event.type) {
-      case 'message': {
-        if (event.role !== 'assistant') return;
-        const text = str(event.content);
+    switch (event.event) {
+      case 'step_update': {
+        const update = asObject(event.step_update);
+        if (update?.step_type !== 'agent_response') return;
+        const text = str(update.text_delta);
         if (!text) return;
-        state.text += text;
-        onDelta(text);
+        // 다른 단계의 답이 이어지면 빈 줄로 나눈다
+        const separator = step !== null && update.step_index !== step && state.text ? '\n\n' : '';
+        step = update.step_index ?? step ?? 0;
+        emit(separator + text);
         return;
       }
-      case 'result':
-        if (event.status === 'error') state.error = str(asObject(event.error)?.message) ?? 'Gemini CLI가 실패를 알렸습니다.';
+      case 'result': {
+        const result = asObject(event.result);
+        if (!result) return;
+        const usage = asObject(result.usage);
+        if (usage) state.usage = { inputTokens: num(usage.input_tokens), outputTokens: num(usage.output_tokens) };
+        if (result.status !== 'SUCCESS') {
+          state.error = str(result.error) || `Antigravity CLI가 실행을 마치지 못했습니다 (${str(result.status) ?? '상태 없음'}).`;
+          return;
+        }
+        const response = str(result.response);
+        if (!state.text && response) emit(response);
         return;
-      case 'error':
-        state.error = str(event.message) ?? 'Gemini CLI가 오류를 알렸습니다.';
-        return;
+      }
       default:
         return;
     }
@@ -217,8 +233,8 @@ export function createCliParser(preset: AiCliPreset, onDelta: (delta: string) =>
       return claudeParser(onDelta);
     case 'codex-cli':
       return codexParser(onDelta);
-    case 'gemini-cli':
-      return geminiParser(onDelta);
+    case 'antigravity-cli':
+      return antigravityParser(onDelta);
     case 'custom-cli':
       return plainParser(onDelta);
   }

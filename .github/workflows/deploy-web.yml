@@ -6,7 +6,7 @@
 # 빌드 순서: npm ci → npm run fetch-assets(나눔고딕 · PP-OCRv5 모델, SHA-256 검증) → npm run build
 #  - VITE_BASE_PATH=/JustPDF/ : 하위 경로 배포 (vite.config.ts → server/basePath.ts)
 #  - VITE_HOSTED_WEB=1        : 정적 호스팅이라 같은 출처 프록시가 없음 → 웹 PDF는 브라우저가 직접 받고,
-#                               '로컬 프록시 경유' AI 연결은 바로 안내 (src/services/platform/web/hostedWeb.ts)
+#                               '로컬 중계 서버 경유' AI 연결은 바로 안내 (src/services/platform/web/hostedWeb.ts)
 # GitHub Pages는 COOP/COEP 헤더를 보낼 수 없어 로컬 OCR은 WASM 단일 스레드로 자동 전환된다 (결과는 같고 더 느릴 뿐).
 
 name: Deploy web (GitHub Pages)

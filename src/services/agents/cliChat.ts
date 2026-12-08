@@ -3,7 +3,7 @@
  *
  *  기존 러너·실행 계획 카드·청킹·`***` 마스킹·메모 삽입·Markdown+KaTeX를 그대로 쓰도록 OpenAI 호환 ChatFn과 같은 모양이다.
  *  - 메시지(시스템 + 사용자) → stdin 글 하나. 문서 문맥은 이미 prepareContext(마스킹·effectiveOcr)를 거쳤다.
- *  - 영역 스냅샷 이미지(레드액션을 칠한 뒤 만든 것)는 base64로 Rust에 넘긴다 (Claude: stdin JSON / Codex: -i 파일)
+ *  - 영역 스냅샷 이미지(레드액션을 칠한 뒤 만든 것)는 base64로 Rust에 넘긴다 (Claude: stdin JSON / Codex: -i 파일 / Antigravity: 보내지 않음)
  *  - stdout 조각 → TextDecoder({stream:true})로 UTF-8 경계를 이어 → 프리셋별 파서 → onDelta
  *  - 멈춤(signal) → agent_cancel → 프로세스 트리 전체 종료
  *  API 키·온도·최대 토큰은 쓰지 않는다 (CLI가 자기 로그인·설정으로 실행).
@@ -71,8 +71,38 @@ function lastLines(text: string): string {
   return text.trim().split(/\r?\n/u).slice(-STDERR_LINES).join('\n');
 }
 
-function cliError(kind: AppErrorKind, message: string, detail?: string): AppErrorException {
-  return new AppErrorException(makeAppError(kind, { message, ...(detail ? { detail } : {}) }));
+function cliError(kind: AppErrorKind, message: string, detail?: string, hint?: string | null): AppErrorException {
+  const error = makeAppError(kind, { message, ...(detail ? { detail } : {}) });
+  return new AppErrorException(hint ? { ...error, hint } : error);
+}
+
+/** CLI 실패 출력(stderr·오류 이벤트)에서 짐작한 원인 → 해결 방법 한 줄 (모르면 null) */
+export function cliFailureHint(preset: AiCliPreset, output: string): string | null {
+  const text = output.toLowerCase();
+  if (!text.trim()) return null;
+  const tool = PROVIDER_PRESETS[preset].cliTool;
+  if (/'node'.*(not recognized|인식되지)|node(\.exe)?: (command )?not found|cannot find module/.test(text)) {
+    return 'npm으로 설치한 CLI는 Node.js가 필요합니다. Node.js를 설치(또는 다시 설치)한 뒤 [다시 찾기]를 누르세요.';
+  }
+  if (/not logged in|login required|please (run|log ?in)|log in (again|first)|unauthori[sz]ed|authenticat|credential|invalid api key|oauth|\b401\b|session expired|로그인/.test(text)) {
+    return tool ? `로그인이 필요합니다. 터미널에서 ${tool.login} 을(를) 실행해 로그인한 뒤 다시 테스트하세요.` : '로그인이 필요합니다. 터미널에서 CLI에 로그인한 뒤 다시 테스트하세요.';
+  }
+  if (/(unknown|invalid|unsupported|unrecognized) model|model[^\n]{0,40}(not found|not exist|not supported|not available|unavailable|invalid)/.test(text)) {
+    return '모델 이름을 확인하세요. 모델을 "기본값 (CLI 설정 사용)"으로 두면 CLI가 고른 모델을 씁니다.';
+  }
+  if (/content safety|safety filters?|blocked by [^\n]{0,40}filters?/.test(text)) {
+    return '모델의 안전 필터가 이 요청을 막았습니다. 질문 표현이나 보내는 범위를 바꿔 다시 시도하세요.';
+  }
+  if (/rate.?limit|quota|usage limit|too many requests|\b429\b|limit exceeded/.test(text)) {
+    return '사용 한도에 걸렸습니다. 잠시 뒤 다시 시도하거나 요금제·사용량을 확인하세요.';
+  }
+  if (/unknown (option|argument|flag)|unrecognized (option|argument)|unexpected argument|invalid option/.test(text)) {
+    return 'CLI 버전이 오래되어 JustPDF가 쓰는 옵션을 모릅니다. CLI를 최신 버전으로 업데이트하세요.';
+  }
+  if (/enotfound|econnrefused|econnreset|etimedout|getaddrinfo|network error|network is unreachable/.test(text)) {
+    return '네트워크 연결을 확인하세요 (회사 프록시·방화벽 뒤라면 CLI의 프록시 설정이 필요할 수 있습니다).';
+  }
+  return null;
 }
 
 /** CLI 프리셋 공급자 → ChatFn */
@@ -112,13 +142,14 @@ export function cliChatClient(config: ChatClientConfig): ChatFn {
           return settle(() => reject(cliError(kindOf(event.kind), `${label}: ${event.message}`)));
         }
         const stderr = event.stderr ? lastLines(event.stderr) : '';
-        if (parser.error) return settle(() => reject(cliError('unknown', `${label}이(가) 실패를 알렸습니다: ${parser.error}`, stderr)));
+        const cause = cliFailureHint(preset, `${parser.error ?? ''}\n${event.stderr ?? ''}`);
+        if (parser.error) return settle(() => reject(cliError('unknown', `${label}이(가) 실패를 알렸습니다: ${parser.error}`, stderr, cause)));
         if (event.code !== 0) {
           const hint = stderr ? ` ${stderr.split('\n').pop()}` : '';
-          return settle(() => reject(cliError('unknown', `${label}이(가) 오류로 끝났습니다 (종료 코드 ${event.code ?? '?'}).${hint}`, stderr)));
+          return settle(() => reject(cliError('unknown', `${label}이(가) 오류로 끝났습니다 (종료 코드 ${event.code ?? '?'}).${hint}`, stderr, cause)));
         }
         if (!parser.text.trim() && !options.allowEmpty) {
-          return settle(() => reject(cliError('unknown', `${label}의 답이 비어 있습니다. 설정 > AI에서 [연결 테스트]로 로그인 상태를 확인하세요.`)));
+          return settle(() => reject(cliError('unknown', `${label}의 답이 비어 있습니다.`, undefined, '로그인이 풀렸을 수 있습니다. 설정 > AI에서 [연결 테스트]로 확인하세요.')));
         }
         settle(() => resolve({ text: parser.text, usage: parser.usage, finishReason: 'stop', model: model || label }));
       };

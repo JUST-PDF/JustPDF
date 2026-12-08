@@ -83,7 +83,7 @@ describe('정적 호스팅 웹 버전(프록시 없음)', () => {
     expect((error as NetworkError).kind).toBe('cors');
     const app = toAppError(error);
     expect(app.hint).toContain('파일을 내려받은 뒤');
-    expect(app.hint).not.toContain('로컬 프록시 경유');
+    expect(app.hint).not.toContain('로컬 중계 서버 경유');
   });
 
   it('같은 출처 주소는 프록시 여부와 상관없이 직접 받고, 실패는 network', async () => {
@@ -120,7 +120,7 @@ describe('정적 호스팅 웹 버전(프록시 없음)', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     const app = toAppError(hostedError);
     expect(app.message).toContain('웹 버전');
-    expect(app.hint).toContain('브라우저 직접');
+    expect(app.hint).toContain('브라우저에서 직접');
     expect(app.retryable).toBe(false);
   });
 });

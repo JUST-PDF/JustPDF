@@ -124,7 +124,7 @@ describe('runPlan', () => {
     const finalPrompt = fake.calls[fake.calls.length - 1]!.messages[1]!.content as string;
     expect(finalPrompt).toContain('### 부분 1');
     expect(output).toBe(result.text);
-    expect(progress.some((p) => p?.startsWith('청크 1/'))).toBe(true);
+    expect(progress.some((p) => p?.startsWith('조각 1/'))).toBe(true);
     expect(progress[progress.length - 1]).toBeNull();
   });
 

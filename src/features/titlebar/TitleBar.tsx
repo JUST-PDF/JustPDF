@@ -227,7 +227,7 @@ export function TitleBar() {
       <div className="flex items-center gap-0.5 self-center">
         <IconButton icon={ThemeIcon} label={`${THEME_META[theme].label} (클릭하여 전환)`} onClick={cycleTheme} />
         <IconButton icon={Keyboard} label="단축키" command="help.shortcuts" onClick={openShortcutSettings} />
-        <IconButton icon={Settings} label="API 설정" onClick={openApiSettings} />
+        <IconButton icon={Settings} label="설정 (AI·OCR·단축키)" onClick={openApiSettings} />
       </div>
     </header>
   );

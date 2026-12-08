@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { RIGHT_PANEL_DEFAULT_WIDTH, sanitizeRightPanelWidth } from '../features/rightpanel/panelWidth';
 import type { SearchState, ToolId, ToolOptions, UiStore } from './contracts';
 
 const TOOL_IDS: readonly ToolId[] = [
@@ -66,7 +67,7 @@ export const useUiStore = create<UiStore>()(
       shortcutRecording: false,
       toolOptions: defaultToolOptions(),
       leftPanel: { open: true, panel: 'thumbnails', width: 220 },
-      rightPanel: { open: false, panel: 'ai', width: 360 },
+      rightPanel: { open: false, panel: 'ai', width: RIGHT_PANEL_DEFAULT_WIDTH },
       organizeGridOpen: false,
       dialog: null,
       search: INITIAL_SEARCH,
@@ -93,6 +94,11 @@ export const useUiStore = create<UiStore>()(
           if (panel === undefined) return { rightPanel: { ...s.rightPanel, open: !s.rightPanel.open } };
           const open = !(s.rightPanel.open && s.rightPanel.panel === panel);
           return { rightPanel: { ...s.rightPanel, panel, open } };
+        }),
+      setRightPanelWidth: (width) =>
+        set((s) => {
+          const next = sanitizeRightPanelWidth(width);
+          return s.rightPanel.width === next ? s : { rightPanel: { ...s.rightPanel, width: next } };
         }),
       openDialog: (dialog) => set({ dialog }),
       closeDialog: () => set({ dialog: null }),
@@ -124,6 +130,13 @@ export const useUiStore = create<UiStore>()(
         leftPanel: s.leftPanel,
         rightPanel: s.rightPanel,
       }),
+      // 저장된 패널 너비가 깨졌거나 범위를 벗어났으면 고친다 (예전 버전·손으로 고친 값)
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<UiStore>;
+        const merged = { ...current, ...saved };
+        if (saved.rightPanel) merged.rightPanel = { ...current.rightPanel, ...saved.rightPanel, width: sanitizeRightPanelWidth(saved.rightPanel.width) };
+        return merged;
+      },
     },
   ),
 );

@@ -57,7 +57,7 @@ describe('planRun', () => {
     expect(plan.mapCalls).toBe(3);
     expect(plan.totalCalls).toBe(4);
     expect(plan.estimatedOutputTokens).toBe(3 * MAP_OUTPUT_TOKENS + 2048);
-    expect(describePlan(plan)).toContain('청크 3개');
+    expect(describePlan(plan)).toContain('조각 3개');
   });
 
   it('청크가 아주 많으면 합치기도 여러 단계', () => {

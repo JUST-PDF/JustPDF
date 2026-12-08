@@ -27,7 +27,7 @@ export interface RunInput {
   readonly image?: { readonly dataUrl: string; readonly model: string } | null;
   /** direct일 때만 시스템 프롬프트 뒤에 덧붙이는 글 (편집 도구 설명 — Phase 7) */
   readonly systemExtra?: string;
-  /** 진행 단계 설명 (예: "청크 3/8 요약 중") */
+  /** 진행 단계 설명 (예: "조각 3/8 요약 중") */
   readonly onProgress: (label: string | null) => void;
   /** 지금까지의 전체 답 (흘려보내는 동안 계속 바뀐다) */
   readonly onOutput: (text: string) => void;
@@ -204,11 +204,11 @@ export async function runPlan(input: RunInput): Promise<RunResult> {
 
     // Map
     let finished = 0;
-    onProgress(`청크 1/${total} 요약 중`);
+    onProgress(`조각 1/${total} 요약 중`);
     let partials: PartialResult[] = await mapPool(plan.chunks, MAP_CONCURRENCY, signal, async (chunk: PlanChunk) => {
       const text = await call([system, userMessage(preset.map(question, chunk.fromPage, chunk.toPage), documentBlock(chunk.text))], MAP_OUTPUT_TOKENS);
       finished++;
-      onProgress(finished < total ? `청크 ${finished + 1}/${total} 요약 중 (${finished}개 완료)` : `청크 ${total}개 요약 완료`);
+      onProgress(finished < total ? `조각 ${finished + 1}/${total} 요약 중 (${finished}개 완료)` : `조각 ${total}개 요약 완료`);
       return { fromPage: chunk.fromPage, toPage: chunk.toPage, text };
     });
 

@@ -19,8 +19,8 @@ function copyFor(kind: AppErrorKind, status?: number, retryAfterSec?: number): C
       return {
         message: '이 서버는 브라우저의 직접 요청을 허용하지 않습니다 (CORS).',
         hint: isHostedWeb()
-          ? 'PDF라면 파일을 내려받은 뒤 열어 주세요. AI라면 브라우저 직접 요청을 허용하는 공급자를 고르세요. 데스크톱 앱에서는 이 제한 없이 열립니다.'
-          : '설정에서 이 Provider의 연결 방식을 "로컬 프록시 경유"로 바꿔 다시 시도하세요.',
+          ? 'PDF라면 파일을 내려받은 뒤 열어 주세요. AI라면 브라우저에서 바로 부를 수 있는 공급자(Gemini·OpenAI 등)를 고르세요. 데스크톱 앱에서는 이 제한 없이 열립니다.'
+          : '설정 > AI에서 이 공급자의 연결 방식을 "로컬 중계 서버 경유"로 바꿔 다시 시도하세요.',
         retryable: true,
       };
     case 'auth':
@@ -62,12 +62,12 @@ function copyFor(kind: AppErrorKind, status?: number, retryAfterSec?: number): C
     case 'proxy_unavailable':
       return isHostedWeb()
         ? {
-            message: '웹 버전에서는 로컬 프록시를 쓸 수 없습니다.',
-            hint: '설정에서 이 Provider의 연결 방식을 "브라우저 직접"으로 바꾸거나, 데스크톱 앱을 쓰세요.',
+            message: '웹 버전에서는 로컬 중계 서버를 쓸 수 없습니다.',
+            hint: '설정 > AI에서 이 공급자의 연결 방식을 "브라우저에서 직접"으로 바꾸거나, 데스크톱 앱을 쓰세요.',
             retryable: false,
           }
         : {
-            message: '로컬 프록시를 사용할 수 없습니다.',
+            message: '로컬 중계 서버(/api/proxy)에 연결할 수 없습니다.',
             hint: 'npm run dev 또는 npm run preview 로 실행 중인지 확인하세요.',
             retryable: true,
           };

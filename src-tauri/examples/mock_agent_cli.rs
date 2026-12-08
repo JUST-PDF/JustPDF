@@ -12,14 +12,21 @@
 //!   sleep            오래 대기
 //!   flood            출력을 계속 쏟아냄 (출력 상한 검증)
 //!   fail             stderr에 오류를 쓰고 종료 코드 3
+//!   models           agy처럼 `id<TAB>표시 이름` 목록 (stderr에 진행 표시)
+//!   conversations clean --yes <ID…>
+//!                    agy처럼 대화 기록 지우기 — 받은 ID를 실행 파일 옆 agy-cleaned.log에 한 줄씩 남긴다 (정리 검증)
 //! 그 밖(실제 CLI 인자로 불린 경우)은 형식을 흉내 낸다
-//!   Claude(`-p … --output-format stream-json`)·Codex(`exec --json`)·Gemini(`-o stream-json`)·그 밖(평문)
+//!   Claude(`-p … --output-format stream-json`)·Codex(`exec --json`)
+//!   ·Antigravity(`--agent … --input-format stream-json --output-format stream-json`)·그 밖(평문)
 //!   답 내용은 stdin 프롬프트로 정한다:
 //!     - `MOCK:ACTIONS <JSON>` 줄이 있으면 → "요청한 편집을 제안합니다." + justpdf-actions 블록
+//!     - `MOCK:HANG`이 있으면 → 첫 줄(Claude init·Codex thread.started·Antigravity init과 대화 ID)만 쓰고
+//!       오래 기다린다 ([중지] 검증이 답이 끝나는 시점과 경쟁하지 않게 · 멈춤 뒤 대화 정리 검증)
 //!     - 없으면 → 받은 프롬프트를 그대로 되돌려 준다 (마스킹 검증: 보낸 글에 비밀 문구가 없는지)
 //!       되돌린 글의 ``` 는 ''' 로 바꾼다 (시스템 지시문의 예시 블록이 편집 블록으로 읽히지 않게)
 //!       16KB를 넘으면 크기·FNV-1a 해시·끝부분만 보고한다 (64KB 초과 stdin 검증)
-//!   보고 줄([mock] …)도 답 끝에 붙인다 (작업 폴더가 비었는지·콘솔 창이 없는지·이미지 인자)
+//!   보고 줄([mock] …)도 답 끝에 붙인다 (작업 폴더가 비었는지·콘솔 창이 없는지·이미지 인자·모델
+//!   ·Antigravity 에이전트 정의와 --settings 거부 목록)
 
 use std::io::{Read, Write};
 use std::time::Duration;
@@ -112,6 +119,21 @@ fn mode_tree() {
     let _ = child.wait();
 }
 
+/// agy처럼 플래그가 ID보다 먼저 와야 한다 (`clean <ID> --yes`면 "--yes"를 ID로 읽어 실패)
+fn mode_clean_conversations(rest: &[String]) {
+    let Some((flag, ids)) = rest.split_first() else { std::process::exit(2) };
+    if !matches!(flag.as_str(), "--yes" | "-y") || ids.is_empty() || ids.iter().any(|id| id.starts_with('-')) {
+        let _ = std::io::stderr().write_all(b"error: confirmation required or bad conversation id\n");
+        std::process::exit(1);
+    }
+    let log = std::env::current_exe().expect("current_exe").with_file_name("agy-cleaned.log");
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(log).expect("agy-cleaned.log");
+    for id in ids {
+        let _ = writeln!(file, "{id}");
+    }
+    out(format!("Deleted {} conversation(s)\n", ids.len()).as_bytes());
+}
+
 fn mode_flood() {
     let line = "flood flood flood flood flood flood flood flood flood flood\n".repeat(64);
     for _ in 0..100_000 {
@@ -124,24 +146,48 @@ fn mode_flood() {
 enum Format {
     Claude,
     Codex,
-    Gemini,
+    Antigravity,
     Plain,
+}
+
+/// `flag 값` 쌍의 값
+fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].as_str())
 }
 
 fn format_of(args: &[String]) -> Format {
     let has = |a: &str| args.iter().any(|x| x == a);
+    let stream_out = arg_value(args, "--output-format") == Some("stream-json");
     if args.first().is_some_and(|a| a == "exec") && has("--json") {
         Format::Codex
-    } else if has("-p") && args.windows(2).any(|w| w[0] == "--output-format" && w[1] == "stream-json") {
+    } else if has("--agent") && stream_out && arg_value(args, "--input-format") == Some("stream-json") {
+        Format::Antigravity
+    } else if has("-p") && stream_out {
         Format::Claude
-    } else if args.windows(2).any(|w| w[0] == "-o" && w[1] == "stream-json") {
-        Format::Gemini
     } else {
         Format::Plain
     }
 }
 
-/// Claude stream-json 입력(이미지 포함)이면 글자만 꺼낸다
+/// Antigravity: --agent로 고른 작업 폴더의 에이전트 정의가 도구 없는 정의인가
+fn agy_profile_ok(args: &[String]) -> bool {
+    let Some(name) = arg_value(args, "--agent") else { return false };
+    let path = std::path::Path::new(".agents").join("agents").join(format!("{name}.md"));
+    let Ok(profile) = std::fs::read_to_string(path) else { return false };
+    let lines: Vec<&str> = profile.lines().collect();
+    lines.first() == Some(&"---") && [format!("name: {name}"), "tools: []".into(), "mcpServers: []".into(), "subagent: false".into()].iter().all(|l| lines.contains(&l.as_str()))
+}
+
+/// Antigravity: --settings가 모든 도구를 거부하는가 → "locked" | "open"
+fn agy_settings(args: &[String]) -> &'static str {
+    let Some(value) = arg_value(args, "--settings").and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()) else { return "open" };
+    let deny: Vec<&str> = value["permissions"]["deny"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+    let all_denied = ["command(*)", "write_file(*)", "read_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"].iter().all(|t| deny.contains(t));
+    let nothing_allowed = value["permissions"]["allow"].as_array().is_some_and(Vec::is_empty);
+    if value["toolPermission"] == "strict" && value["allowNonWorkspaceAccess"] == false && all_denied && nothing_allowed { "locked" } else { "open" }
+}
+
+/// stream-json 입력이면 글자만 꺼낸다 (Claude: content 배열 + 이미지 / Antigravity: content 문자열)
 fn prompt_text(stdin: &[u8], args: &[String]) -> (String, bool) {
     let text = String::from_utf8_lossy(stdin).into_owned();
     let stream_input = args.windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json");
@@ -152,6 +198,12 @@ fn prompt_text(stdin: &[u8], args: &[String]) -> (String, bool) {
     let mut image = false;
     for line in text.lines() {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if let Some(content) = value["message"]["content"].as_str() {
+            if value["event"] == "user" {
+                prompt.push_str(content);
+            }
+            continue;
+        }
         for part in value["message"]["content"].as_array().into_iter().flatten() {
             match part["type"].as_str() {
                 Some("text") => prompt.push_str(part["text"].as_str().unwrap_or_default()),
@@ -191,6 +243,11 @@ fn answer_for(prompt: &str) -> String {
     format!("받은 프롬프트:\n<<<\n{}\n>>>\n", defang(prompt))
 }
 
+/// `MOCK:HANG`: 답을 내지 않고 오래 기다린다 — 앱이 [중지]·시간 초과로 프로세스를 끝내야 멈춘다
+fn wait_until_killed() {
+    std::thread::sleep(Duration::from_secs(60));
+}
+
 fn emulate(args: &[String]) {
     let stdin = read_stdin();
     let format = format_of(args);
@@ -203,19 +260,28 @@ fn emulate(args: &[String]) {
     answer.push_str(&format!("\n[mock] format={}\n", match format {
         Format::Claude => "claude",
         Format::Codex => "codex",
-        Format::Gemini => "gemini",
+        Format::Antigravity => "antigravity",
         Format::Plain => "plain",
     }));
     answer.push_str(&format!("[mock] image_stdin={stdin_image}\n[mock] image_arg={image_file_ok}\n[mock] argc={}\n", args.len()));
+    let model = arg_value(args, "--model").or_else(|| arg_value(args, "-m")).unwrap_or("default");
+    answer.push_str(&format!("[mock] model={model}\n"));
+    if format == Format::Antigravity {
+        answer.push_str(&format!("[mock] agy_profile={}\n[mock] agy_settings={}\n", agy_profile_ok(args), agy_settings(args)));
+    }
     answer.push_str(&cwd_report());
 
     // 글자 단위 조각 (UTF-8 경계와 무관하게 문자 단위로 나눈 델타)
     let pieces: Vec<String> = answer.chars().collect::<Vec<_>>().chunks(12).map(|c| c.iter().collect()).collect();
     let gap = Duration::from_millis(8);
+    let hang = prompt.contains("MOCK:HANG");
     match format {
         Format::Claude => {
             out(br#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#);
             out(b"\n");
+            if hang {
+                return wait_until_killed();
+            }
             for piece in &pieces {
                 let line = serde_json::json!({ "type": "stream_event", "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": piece } } });
                 trickle(format!("{line}\n").as_bytes(), 7, Duration::ZERO);
@@ -226,21 +292,44 @@ fn emulate(args: &[String]) {
         }
         Format::Codex => {
             out(b"{\"type\":\"thread.started\",\"thread_id\":\"mock\"}\n{\"type\":\"turn.started\"}\n");
+            if hang {
+                return wait_until_killed();
+            }
             std::thread::sleep(gap);
             let item = serde_json::json!({ "type": "item.completed", "item": { "id": "item_0", "type": "agent_message", "text": answer } });
             trickle(format!("{item}\n").as_bytes(), 9, Duration::from_millis(1));
             let done = serde_json::json!({ "type": "turn.completed", "usage": { "input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 20 } });
             out(format!("{done}\n").as_bytes());
         }
-        Format::Gemini => {
-            out(b"{\"type\":\"init\",\"session_id\":\"mock\",\"model\":\"mock\"}\n");
+        Format::Antigravity => {
+            let conversation = format!("mock-conv-{}", std::process::id());
+            let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
+            let init = serde_json::json!({ "event": "init", "conversation_id": conversation, "init": { "cwd": cwd, "tools": [], "permission_mode": "strict" } });
+            out(format!("{init}\n").as_bytes());
+            if hang {
+                return wait_until_killed();
+            }
             for piece in &pieces {
-                let line = serde_json::json!({ "type": "message", "role": "assistant", "content": piece, "delta": true });
-                out(format!("{line}\n").as_bytes());
+                let line = serde_json::json!({
+                    "event": "step_update",
+                    "step_update": { "conversation_id": conversation, "step_index": 1, "state": "running", "step_type": "agent_response", "text_delta": piece },
+                });
+                trickle(format!("{line}\n").as_bytes(), 11, Duration::ZERO);
                 std::thread::sleep(gap);
             }
-            out(b"{\"type\":\"result\",\"status\":\"success\",\"stats\":{}}\n");
+            let result = serde_json::json!({
+                "event": "result",
+                "result": {
+                    "conversation_id": conversation,
+                    "status": "SUCCESS",
+                    "response": answer,
+                    "num_turns": 1,
+                    "usage": { "input_tokens": prompt.chars().count() / 2, "output_tokens": answer.chars().count() / 2, "thinking_tokens": 3, "cache_read_tokens": 0, "total_tokens": 0 },
+                },
+            });
+            out(format!("{result}\n").as_bytes());
         }
+        Format::Plain if hang => wait_until_killed(),
         Format::Plain => trickle(answer.as_bytes(), 5, Duration::from_millis(2)),
     }
 }
@@ -262,6 +351,11 @@ fn main() {
             let _ = std::io::stderr().write_all("모의 실패: 로그인이 필요합니다\n".as_bytes());
             std::process::exit(3);
         }
+        Some("models") => {
+            let _ = std::io::stderr().write_all(b"Fetching available models...\n");
+            out(b"mock-model-a\tMock Model A\nmock-model-b\tMock Model B\n");
+        }
+        Some("conversations") if args.get(1).is_some_and(|a| a == "clean") => mode_clean_conversations(&args[2..]),
         _ => emulate(&args),
     }
 }

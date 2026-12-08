@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-allow-executable"
+description = "Enables the agent_allow_executable command without any pre-configured scope."
+commands.allow = ["agent_allow_executable"]
+
+[[permission]]
+identifier = "deny-agent-allow-executable"
+description = "Denies the agent_allow_executable command without any pre-configured scope."
+commands.deny = ["agent_allow_executable"]

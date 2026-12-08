@@ -350,12 +350,19 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
 |---|---|---|---|---|
 | Claude Code | 2.1.335 (`claude.exe`, 네이티브) | `-p --output-format stream-json --verbose --include-partial-messages` → JSONL. `stream_event`(`content_block_delta`·`text_delta`) 조각, 끝에 `result`(`is_error`·`usage`) | `--tools ""`(내장 도구 0개) · `--strict-mcp-config`(`--mcp-config` 없이 → MCP 0개) · `--safe-mode`(CLAUDE.md·스킬·플러그인·훅·MCP 끔) · `--disable-slash-commands` · `--no-session-persistence` · `--permission-mode dontAsk` · `--permission-prompts none` | 프롬프트 인자가 없으면 stdin을 읽는다. 이미지가 있으면 `--input-format stream-json`으로 stdin에 `{"type":"user","message":{…content:[text, image(base64)]}}` 한 줄 |
 | Codex CLI | 0.174.0-alpha.17 | `exec --json --color never` → JSONL. `thread.started`·`turn.started`·`item.started/updated/completed`(`item.type:"agent_message"`의 `text`)·`turn.completed`(`usage`)·`turn.failed`·`error`. 글자 단위 조각은 없고 메시지 단위로 온다 | `--sandbox read-only` · `--ephemeral` · `--skip-git-repo-check` · `--ignore-user-config`(사용자 config의 MCP 서버·프로필을 읽지 않음) · `--disable <기능>` 반복(`shell_tool`·`apps`·`plugins`·`browser_use`·`computer_use`·`image_generation`·`hooks`·`multi_agent`·`in_app_browser`) · `-c web_search="disabled"` · `-C <빈 폴더>` | 프롬프트 인자가 없으면 stdin. 이미지는 `-i <png 경로>` |
-| Gemini CLI | **미설치** — 공식 문서 기준, 미검증 | stdin이 TTY가 아니면 헤드리스. `-o stream-json` → `init`·`message`(`role`·`content`·`delta`)·`tool_use`·`tool_result`·`error`·`result`(`status`·`stats`). 종료 코드 0/1/42/53 | `--approval-mode plan`(읽기 전용 계획 모드) · `--skip-trust`. 도구 전체를 끄는 플래그·세션 미저장 플래그는 없다 | stdin 텍스트. 이미지는 보내지 않는다 |
+| Antigravity CLI (`agy`, 2026-12-09 Gemini CLI 대신) | 1.5.26 (`%LOCALAPPDATA%\agy\bin\agy.exe`, 설치 스크립트) | `--input-format stream-json --output-format stream-json` → NDJSON. `init`(`conversation_id`)·`step_update`(`step_type:"agent_response"`의 `text_delta` 조각)·`result`(`status` SUCCESS·ERROR·CANCELED…·`response`·`error` 문자열·`usage`). 실패하면 종료 코드 3과 stderr `error: …` | 도구를 끄는 플래그가 없다. 작업 폴더의 에이전트 정의 `.agents/agents/justpdf-reader.md`(`tools: []`·`mcpServers: []`·`subagent: false`)를 `--agent`로 고르고, `--settings`(이번 실행만·저장 안 함: `toolPermission:"strict"`·`allowNonWorkspaceAccess:false`·셸·파일·URL·MCP 모두 `deny`) · `--disable-slash-commands`. `--dangerously-skip-permissions`·`--mode`는 쓰지 않는다 | stdin `{"event":"user","message":{"content":"…"}}` 한 줄. 이미지는 보내지 않는다 |
+| ~~Gemini CLI~~ (없앰 → Antigravity CLI) | **미설치** — 공식 문서 기준, 미검증 | stdin이 TTY가 아니면 헤드리스. `-o stream-json` → `init`·`message`(`role`·`content`·`delta`)·`tool_use`·`tool_result`·`error`·`result`(`status`·`stats`). 종료 코드 0/1/42/53 | `--approval-mode plan`(읽기 전용 계획 모드) · `--skip-trust`. 도구 전체를 끄는 플래그·세션 미저장 플래그는 없다 | stdin 텍스트. 이미지는 보내지 않는다 |
 
 - **`--bare`(Claude)는 쓰지 않는다.** `ANTHROPIC_API_KEY`가 있어야 해서 구독(OAuth) 로그인으로는 동작하지 않는다.
 - **Codex `--disable`은 모르는 기능 이름이면 실행 전체가 실패한다**("Unknown feature flag"). 그래서 실행 파일마다 `codex features list`(이름·단계·켜짐 3열)를 한 번 읽어, 실제로 있는 기능만 끈다. 버전이 바뀌어도 깨지지 않는다.
 - **Codex `unified_exec`는 `--disable`로도 꺼지지 않는다**(강제 true). 이 부분은 `--sandbox read-only`(쓰기·네트워크 차단 샌드박스)와 빈 작업 폴더로 막는다. 남은 위험으로 기록한다.
 - **Gemini**: 공지에 따르면 2026-06-18부터 무료·Google One 사용자의 Gemini CLI는 Antigravity CLI로 바뀌었다. 미설치라 실제 사양을 확인하지 못했다. 문서 사양으로 프리셋을 두되 "미검증"으로 표시하고, 맞지 않으면 사용자 지정(Custom) 프리셋을 쓰게 한다.
+- **Antigravity CLI로 교체** (2026-12-09, `feat/antigravity-cli`): Gemini CLI 프리셋(`gemini-cli`)을 없애고 실제 설치본(agy 1.5.26)으로 확인한 `antigravity-cli` 프리셋을 두었다.
+  - 잠그지 않은 agy는 셸 명령·파일 쓰기·작업 폴더 밖 파일 읽기·URL 가져오기·웹 검색을 했다. 위 두 겹(도구 없는 에이전트 정의 + 거부 설정)으로 실행하면 도구가 0개가 되는 것을 확인했다.
+  - 사용자 메시지가 약 191,580바이트를 넘으면 알리지 않고 잘라 낸다(`<truncated N bytes>`, 종료 코드 0). Rust가 180,000바이트에서 `too_large`로 막고, 프리셋 컨텍스트 창은 40,000토큰으로 둔다.
+  - 대화를 프롬프트째 디스크(`~/.gemini/antigravity-cli`, 한 번에 약 0.5 MB)에 저장하고 끄는 플래그가 없다. 출력의 `conversation_id`를 읽어 두었다가 끝·오류·멈춤 뒤에 `agy conversations clean --yes <ID>`(플래그가 ID보다 먼저)로 지운다.
+  - 모델은 계정마다 달라 고정 목록을 두지 않는다. `agy models`(`id<TAB>표시 이름`)를 `agent_models` 명령으로 받아 설정의 모델 드롭다운에 쓴다([연결 테스트] 성공 뒤·[목록 새로고침]).
+  - 예전 설정의 `gemini-cli` 공급자는 읽을 때 `antigravity-cli`로 바꾼다(id·활성 공급자·사용자가 지은 이름은 두고, 모델·실행 파일 경로·컨텍스트 창은 기본값).
 - **MCP 등록 명령**:
   - Claude Code(`claude mcp add --help`로 확인): `claude mcp add --transport http <이름> <URL> --header "Authorization: Bearer …"`.
   - Codex(`codex mcp add --help`로 확인): `codex mcp add <이름> --url <URL> --bearer-token-env-var <변수>`. Codex는 토큰을 환경 변수로만 받으므로 `setx JUSTPDF_MCP_TOKEN …`도 함께 안내한다.
@@ -381,7 +388,7 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
 **결정 2 — 로컬 CLI 브리지** (`src-tauri/src/services/agents/`, `commands/agents.rs`)
 - **인자는 Rust가 정한다.** 프리셋별 인자 표가 Rust에 있다. 웹뷰가 넘기는 것은 프리셋 ID, 모델 이름(`[A-Za-z0-9._:/-]{1,100}`만 허용), stdin 내용, 이미지 PNG 바이트뿐이다. 사용자 글(프롬프트·문맥)은 인자에 절대 들어가지 않고 **stdin**으로만 간다(32 KB 명령줄 한도 회피).
 - **실행 파일 허용 목록**: 실행할 수 있는 파일은 두 가지뿐이다.
-  - Rust가 PATH(`PATHEXT`의 `.exe`·`.cmd`·`.bat`)에서 찾은 `claude`·`codex`·`gemini`.
+  - Rust가 PATH(`PATHEXT`의 `.exe`·`.cmd`·`.bat`)에서 찾은 `claude`·`codex`·`agy`(처음에는 `gemini` — Antigravity CLI로 교체).
   - 사용자가 네이티브 파일 대화상자로 고른 파일(앱 데이터 `agent_grants.json`에 보관).
   - 웹뷰가 임의 경로를 넘기면 `not_granted`로 거절한다(Phase 6 파일 허용 목록과 같은 원칙).
   - Custom 프리셋의 인자는 사용자가 적은 배열을 그대로 넘긴다(셸 없음). `{image}` 자리표시자만 바꾼다.
@@ -398,7 +405,7 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
 - **출력 해석(웹뷰)**: 프리셋별 줄 파서가 조각을 `ChatFn`의 `onDelta`로 바꾼다. 그래서 기존 러너·실행 계획 카드·청킹·`***` 마스킹·메모 삽입·Markdown+KaTeX를 그대로 쓴다.
   - Claude: `text_delta`.
   - Codex: `agent_message` 항목 단위.
-  - Gemini: `message` `delta`.
+  - Antigravity: `step_update`(`agent_response`) `text_delta`(처음에는 Gemini `message` `delta`).
   - Custom: stdout 그대로.
 - **설정 > AI**: CLI 에이전트 영역을 둔다. [자동 찾기](PATH)·버전 표시·[직접 선택](대화상자)·[연결 테스트](제한 플래그 그대로 짧은 질문 1회). 웹은 "데스크톱 설치본 전용 기능"으로 표시한다.
 
@@ -460,8 +467,8 @@ Phase 7 전에 `feature/v0.6.2-shortcuts` 브랜치에서 처리했다. 자세�
 - `search_document`의 결과는 가린 글자를 찾을 때와 없는 글자를 찾을 때 똑같다(검색어 되돌림만 다름). 존재 여부도 새지 않는다.
 
 **모의 CLI** (`src-tauri/examples/mock_agent_cli.rs`)
-- 실제 유료 구독·외부 앱 없이 CLI 브리지를 재현한다. `cargo test`(`--lib` 없이)가 examples를 함께 빌드하고, Rust 테스트·데스크톱 E2E가 이 파일을 `claude.exe`·`codex.exe`·`gemini.exe`로 복사해 쓴다. `npm run test:desktop`은 먼저 `cargo build --release --example mock_agent_cli`를 돌린다.
-- 첫 인자로 동작을 고른다(`--version`·`stream-korean`·`report`·`args`·`tree`·`sleep`·`flood`·`fail`). 그 밖은 실제 CLI 인자 형식(Claude stream-json·Codex JSONL·Gemini stream-json·평문)을 흉내 낸다.
+- 실제 유료 구독·외부 앱 없이 CLI 브리지를 재현한다. `cargo test`(`--lib` 없이)가 examples를 함께 빌드하고, Rust 테스트·데스크톱 E2E가 이 파일을 `claude.exe`·`codex.exe`·`agy.exe`로 복사해 쓴다. `npm run test:desktop`은 먼저 `cargo build --release --example mock_agent_cli`를 돌린다.
+- 첫 인자로 동작을 고른다(`--version`·`stream-korean`·`report`·`args`·`tree`·`sleep`·`flood`·`fail`·`models`·`conversations clean`). 그 밖은 실제 CLI 인자 형식(Claude stream-json·Codex JSONL·Antigravity stream-json·평문)을 흉내 낸다. Antigravity 형식은 에이전트 정의·`--settings` 거부 목록을 검사해 보고하고, `conversations clean`으로 받은 ID를 실행 파일 옆 `agy-cleaned.log`에 남긴다(대화 기록 정리 검증).
 - 답 내용: 프롬프트에 `MOCK:ACTIONS <JSON>` 줄이 있으면 편집 블록을 돌려준다. 없으면 받은 프롬프트를 되돌려 준다(마스킹 검증). 되돌리는 글의 ```` ``` ````는 `'''`로 바꿔 시스템 지시문의 예시 블록이 편집으로 읽히지 않게 한다. 16 KB를 넘으면 크기·해시·끝부분만 보고한다. 답 끝에 작업 폴더·항목 수·콘솔 창·Job 여부 보고 줄을 붙인다.
 
 **실측** — (실제 빌드한 설치본, `npm run test:desktop` 85개 검사 모두 통과. Phase 7에서 34개 추가)
@@ -1047,7 +1054,7 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | 단축키 레지스트리 (v0.6.2) | Vitest | `shortcuts.test.ts`: 조합 정규화(한글 `key`·`Process`·숫자패드·Shift+숫자·수정 키 단독), 레지스트리 무결성(ID 중복·정규형·범위별 기본 키 겹침 없음), 웹/Tauri 기본값, 기본값 + 변경분 병합(`null` 해제·고정 보호·잘못된 값·새 명령 추가 시 기존 설정 유지), 범위별 충돌 판정·덮어쓰기, 웹 예약 키 경고, 검색. `settings.test.ts`: 저장·불러오기 검증. `slides.test.ts`: 한글 입력·바꾼 발표 키 |
 | 단축키·발표·수식 (v0.6.1) | Vitest | Space 반복 입력 시 `scrollTop` 불변·버튼 재클릭 없음(`spaceHand.test.ts`), 발표 키·휠·쪽 맞춤(`slides.test.ts`), 수식 구분자 정규화·KaTeX 렌더(`math.test.ts`), 번들 검사(`bundleTrimPlugin.test.ts`) |
 | AI 편집 엔진·권한 (Phase 7) | Vitest | `engine.test.ts`: 해석 → 제안 → 적용, 모드별(읽기 전용 거절·확인 후 적용 카드·자동 적용 + 알림 되돌리기), Ctrl+Z 한 번에 통째로, 낡은 제안, 가린 글자 위치 찾기 차단. `actions.test.ts`·`actionBlocks.test.ts`·`locate.test.ts`: 인자 검증·채팅 블록·글자 위치. `ai.test.ts`: 채팅 답의 편집 블록 × 모드 |
-| CLI 브리지 (Phase 7) | Vitest + cargo test(모의 CLI) | `cliParsers.test.ts`·`cliChat.test.ts`: Claude·Codex·Gemini·Custom 출력, UTF-8 조각 경계, 중지 → `agent_cancel`, 종료 코드·stderr 안내. Rust: 셸 없는 인자 배열(`a & echo …` 같은 인자도 글자 그대로), 64 KB 초과 stdin, 콘솔 창 없음, 빈 cwd, Job 트리 종료(손자 포함), 출력 상한, 허용 목록 |
+| CLI 브리지 (Phase 7) | Vitest + cargo test(모의 CLI) | `cliParsers.test.ts`·`cliChat.test.ts`: Claude·Codex·Antigravity·Custom 출력, UTF-8 조각 경계, 중지 → `agent_cancel`, 종료 코드·stderr 안내. Rust: 셸 없는 인자 배열(`a & echo …` 같은 인자도 글자 그대로), 64 KB 초과 stdin, 콘솔 창 없음, 빈 cwd, Job 트리 종료(손자 포함), 출력 상한, 허용 목록 |
 | MCP (Phase 7) | Vitest + cargo test | `mcpTools.test.ts`: 경로 비노출, 가린 글자 `***`·검색 오라클 차단, 탭 밖 거절, 한도, 모드별 쓰기. Rust `server.rs`: 루프백 바인딩, 401(재발급 후 이전 토큰 포함)·403(Host·Origin)·404·405·400·415·413, 전체 세션, 끄면 포트 해제 |
 | 데스크톱 E2E | `scripts/e2e-desktop.mjs` (CDP → WebView2) | 실제 빌드한 exe: 오프라인 자산·CSP·로컬 OCR·SSE·키 비노출·Ctrl+S·단일 인스턴스·인쇄·닫기 확인 + Space 손·탭 단축키·발표 모드·KaTeX·ORT 번들 + 한글 입력 단축키·단축키 녹화·충돌·고정 차단·즉시 적용·전체 복원·F5 소비 + (Phase 7) PATH의 모의 CLI로 대화·마스킹·중지·64 KB stdin·제안 카드·Ctrl+Z, 스크립트가 MCP 클라이언트가 되어 401·403·루프백·도구 15개·누출 0(글·검색·이미지 픽셀)·탭 밖 거절·모드별 쓰기·디스크 불변·토큰 비노출 |
 
@@ -1097,12 +1104,13 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
 | Phase 7 | v0.7.0 (`phase-7/agents-mcp`) | 통합 AI 편집 엔진·권한 3단계, 로컬 CLI 에이전트 브리지(Claude Code·Codex·Gemini·사용자 지정), 내장 로컬 MCP 서버(Streamable HTTP·127.0.0.1·Bearer·도구 15개), 모의 CLI 자동 검증 — 위 "Phase 7 착수 전 확정 사양"·"구현 중 확정한 변경 (Phase 7)" |
 | 공개 정비 | v0.7.0 (`chore/public-release-justpdf`) | JustPDF로 이름·내부 식별자 통일, Apache-2.0 `LICENSE`·`NOTICE`·`THIRD_PARTY_NOTICES.md`, 추적 파일·이력 감사, 공개용 README·`docs/MANUAL_TESTING.md` 분리 — 아래 "공개 정비 메모" |
 | 배포 정비 | v0.7.0 이후 (`chore/release-web-installer`) | GitHub Pages 웹 자동 배포(`deploy-web.yml`), `VITE_BASE_PATH` 하위 경로 빌드, 정적 호스팅 모드(`VITE_HOSTED_WEB`), README "바로 사용하기" — 아래 "배포 정비 메모" |
+| Antigravity CLI | v0.7.0 이후 (`feat/antigravity-cli`) | Gemini CLI 프리셋을 없애고 Antigravity CLI(agy) 프리셋으로 교체 — 도구 없는 에이전트 정의·`--settings` 거부·대화 기록 정리·180 KB 상한·`agy models` 목록, 예전 `gemini-cli` 설정 이전 — 위 "확인한 CLI 사양" |
 
 **버전 표기**: `package.json`·`src-tauri/Cargo.toml`·`src-tauri/tauri.conf.json`이 같은 버전(0.7.0)을 쓴다. 데스크톱 UA(`JustPDF/…`)와 앱 정보 명령은 `CARGO_PKG_VERSION`을 따른다.
 
 **검증 명령**: `npm run typecheck` · `npm test` · `npm run build` · `cd src-tauri && cargo test && cargo clippy --all-targets`(`cargo test`는 `--lib` 없이 — 모의 CLI example을 함께 빌드) · `npm run desktop:build`(= `tauri build` + Rust 경로 접두사 치환) 후 `npm run test:desktop`(모의 CLI를 빌드한 뒤 실제 빌드한 exe를 CDP로 구동).
 
-**남은 위험·다음 후보**: Codex `unified_exec`는 끌 수 없어 읽기 전용 샌드박스·빈 작업 폴더로만 막는다. Gemini CLI 프리셋은 미설치라 문서 사양 기준(미검증)이다. MCP는 상태 없는 JSON 응답만 지원한다(서버 → 클라이언트 SSE·세션 없음).
+**남은 위험·다음 후보**: Codex `unified_exec`는 끌 수 없어 읽기 전용 샌드박스·빈 작업 폴더로만 막는다. Antigravity CLI는 첫 출력 줄(대화 ID)이 오기 전에 멈추면 그 대화 기록을 지우지 못할 수 있다. MCP는 상태 없는 JSON 응답만 지원한다(서버 → 클라이언트 SSE·세션 없음).
 
 **공개 정비 메모** (v0.7.0, Apache-2.0 공개 전 첫 정식 정리)
 - **이름·식별자**: 표시명·창 제목(`… — JustPDF`)·`productName`·설치 파일(`JustPDF_<버전>_x64-setup.exe`)·실행 파일(`justpdf.exe`)·파일 연결(`JustPDF.pdf`)·UA(`JustPDF/<버전>`)를 통일했다.

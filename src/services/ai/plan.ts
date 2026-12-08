@@ -228,7 +228,7 @@ export function describePlan(plan: AiRunPlan): string {
       return `구간 ${plan.mapCalls}개를 차례로 처리(동시 ${MAP_CONCURRENCY}개) → 이어 붙이기 · 호출 ${plan.totalCalls}회`;
     case 'mapReduce': {
       const reduce = plan.reduceLevels.length === 1 ? '합치기 1회' : `합치기 ${plan.reduceLevels.length}단계(${plan.reduceLevels.join('→')}회)`;
-      return `Map-Reduce · 청크 ${plan.mapCalls}개 요약(동시 ${MAP_CONCURRENCY}개) → ${reduce} · 호출 ${plan.totalCalls}회`;
+      return `나눠 요약 · 조각 ${plan.mapCalls}개 요약(동시 ${MAP_CONCURRENCY}개) → ${reduce} · 호출 ${plan.totalCalls}회`;
     }
   }
 }

@@ -14,6 +14,7 @@
  *  → services/pdf/DocumentRegistry (sourceId → PDFDocumentProxy), services/persistence/AssetStore (assetId → Blob)
  */
 import type { Draft, Patch } from 'immer';
+import type { ShortcutOverrides } from '../app/shortcuts';
 import type { Annotation, NewAnnotation, NoteAnnotation, RestoredAnnotation, SmartTextEditAnnotation, TextBoxAnnotation } from '../types/annotations';
 import type { AnnotationId, AssetId, HexColor, JobId, PageId, SignatureId, SourceId, TabId } from '../types/brand';
 import type { DocModel, PdfSource, ViewState } from '../types/document';
@@ -188,7 +189,7 @@ export type RightPanelId = 'ocr' | 'ai';
 
 export type DialogState =
   | { id: 'openUrl' }
-  | { id: 'settings'; section: 'general' | 'ai' | 'ocr' }
+  | { id: 'settings'; section: 'general' | 'ai' | 'ocr' | 'shortcuts' }
   | { id: 'merge' }
   | { id: 'split' }
   | { id: 'watermark' }
@@ -282,6 +283,8 @@ export interface UiStore {
   activeTool: ToolId;
   /** Space를 누르고 있는 동안의 임시 손 도구 (activeTool은 그대로 → 떼면 이전 도구, app/spaceHand.ts) */
   spaceHand: boolean;
+  /** 설정 > 단축키에서 키를 녹화하는 중 (전역 단축키·Space 손·대화상자 Esc 닫기를 멈춘다) */
+  shortcutRecording: boolean;
   toolOptions: Record<ToolId, ToolOptions>;
   leftPanel: { open: boolean; panel: LeftPanelId; width: number };
   rightPanel: { open: boolean; panel: RightPanelId; width: number };
@@ -297,6 +300,7 @@ export interface UiStore {
   setRibbonTab(tab: RibbonTabId): void;
   setTool(tool: ToolId): void;
   setSpaceHand(on: boolean): void;
+  setShortcutRecording(on: boolean): void;
   setToolOptions(tool: ToolId, patch: Partial<ToolOptions>): void;
   toggleLeftPanel(panel?: LeftPanelId): void;
   toggleRightPanel(panel?: RightPanelId): void;
@@ -353,6 +357,8 @@ export interface SettingsStore {
   };
   recentUrls: string[];
   autosaveIntervalSec: number;
+  /** 사용자가 바꾼 단축키만 (명령 ID → 조합, null = 해제). 기본값은 app/shortcuts.ts 레지스트리 */
+  shortcuts: ShortcutOverrides;
 
   upsertProvider(config: AiProviderConfig): void;
   removeProvider(id: string): void;
@@ -361,6 +367,8 @@ export interface SettingsStore {
   update(patch: Partial<Pick<SettingsStore, 'ocr' | 'export' | 'autosaveIntervalSec'>>): void;
   /** AI 공통 설정 (온도·최대 출력·키 보관 방식) */
   updateAi(patch: Partial<Pick<SettingsStore['ai'], 'temperature' | 'maxOutputTokens' | 'keepKeysInSessionOnly'>>): void;
+  /** 단축키 변경분 통째로 교체 (applyAssignment·resetOverride 결과, {} = 전체 기본값) */
+  setShortcuts(overrides: ShortcutOverrides): void;
 }
 
 /* ════════════════════ 4. OCR 작업 ════════════════════ */

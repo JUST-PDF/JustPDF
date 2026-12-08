@@ -1,4 +1,4 @@
-import { FileText, FolderOpen, Globe, LoaderCircle, Moon, Plus, Printer, Redo2, Save, Settings, Sun, Coffee, TriangleAlert, Undo2, X } from 'lucide-react';
+import { FileText, FolderOpen, Globe, Keyboard, LoaderCircle, Moon, Plus, Printer, Redo2, Save, Settings, Sun, Coffee, TriangleAlert, Undo2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
@@ -7,22 +7,20 @@ import {
   cycleTheme,
   openApiSettings,
   openFilesFromDisk,
+  openShortcutSettings,
   printDocument,
   redo,
   saveActive,
   showOpenUrlDialog,
   undo,
 } from '../../app/commands';
-import { shortcutLabel } from '../../app/keymap';
+import { useShortcutLabel } from '../../app/shortcutRuntime';
 import { IconButton } from '../../components/ui/buttons';
 import { cn } from '../../lib/cn';
-import { detectPlatformKind } from '../../services/platform';
 import { isDirty } from '../../store/documents/selectors';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
-
-const CLOSE_TAB_SHORTCUT = shortcutLabel('closeTab', detectPlatformKind());
 
 function TabButton({ id, active }: { id: TabId; active: boolean }) {
   const info = useDocumentsStore(
@@ -34,6 +32,7 @@ function TabButton({ id, active }: { id: TabId; active: boolean }) {
     }),
   );
   const setActiveTab = useDocumentsStore((s) => s.setActiveTab);
+  const closeKey = useShortcutLabel('tab.close', { primaryOnly: true });
 
   return (
     <div
@@ -64,7 +63,7 @@ function TabButton({ id, active }: { id: TabId; active: boolean }) {
       <button
         type="button"
         aria-label={`${info.title} 닫기`}
-        title={`탭 닫기 (${CLOSE_TAB_SHORTCUT})`}
+        title={closeKey ? `탭 닫기 (${closeKey})` : '탭 닫기'}
         onClick={(event) => {
           event.stopPropagation();
           closeTabById(id);
@@ -89,6 +88,8 @@ function NewTabMenu() {
   const triggerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const open = anchor !== null;
+  const openKey = useShortcutLabel('file.open');
+  const openUrlKey = useShortcutLabel('file.openUrl');
 
   const toggle = () => {
     if (open) {
@@ -164,7 +165,7 @@ function NewTabMenu() {
               className="flex w-full items-center gap-2 px-3 py-1.5 outline-none hover:bg-hover focus-visible:bg-hover"
               onClick={choose(() => void openFilesFromDisk())}
             >
-              <FolderOpen className="size-4" /> 파일 열기 <span className="ml-auto text-xs text-fg-muted">Ctrl+O</span>
+              <FolderOpen className="size-4" /> 파일 열기 <span className="ml-auto text-xs text-fg-muted">{openKey}</span>
             </button>
             <button
               type="button"
@@ -172,7 +173,7 @@ function NewTabMenu() {
               className="flex w-full items-center gap-2 px-3 py-1.5 outline-none hover:bg-hover focus-visible:bg-hover"
               onClick={choose(showOpenUrlDialog)}
             >
-              <Globe className="size-4" /> URL에서 열기 <span className="ml-auto text-xs text-fg-muted">Ctrl+Shift+O</span>
+              <Globe className="size-4" /> URL에서 열기 <span className="ml-auto text-xs text-fg-muted">{openUrlKey}</span>
             </button>
           </div>,
           document.body,
@@ -210,10 +211,10 @@ export function TitleBar() {
           <span className="grid size-5 place-items-center rounded bg-accent text-[10px] font-bold text-accent-fg">P</span>
           <span className="hidden md:inline">PDF Studio</span>
         </div>
-        <IconButton icon={Save} label="저장" shortcut="Ctrl+S" disabled={!flags.ready} onClick={() => saveActive(false)} />
-        <IconButton icon={Undo2} label="실행 취소" shortcut="Ctrl+Z" disabled={!flags.canUndo} onClick={undo} />
-        <IconButton icon={Redo2} label="다시 실행" shortcut="Ctrl+Y" disabled={!flags.canRedo} onClick={redo} />
-        <IconButton icon={Printer} label="인쇄" shortcut="Ctrl+P" disabled={!flags.ready} onClick={printDocument} />
+        <IconButton icon={Save} label="저장" command="file.save" disabled={!flags.ready} onClick={() => saveActive(false)} />
+        <IconButton icon={Undo2} label="실행 취소" command="edit.undo" disabled={!flags.canUndo} onClick={undo} />
+        <IconButton icon={Redo2} label="다시 실행" command="edit.redo" disabled={!flags.canRedo} onClick={redo} />
+        <IconButton icon={Printer} label="인쇄" command="file.print" disabled={!flags.ready} onClick={printDocument} />
       </div>
 
       <div role="tablist" aria-label="열린 문서" className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto thin-scroll">
@@ -225,6 +226,7 @@ export function TitleBar() {
 
       <div className="flex items-center gap-0.5 self-center">
         <IconButton icon={ThemeIcon} label={`${THEME_META[theme].label} (클릭하여 전환)`} onClick={cycleTheme} />
+        <IconButton icon={Keyboard} label="단축키" command="help.shortcuts" onClick={openShortcutSettings} />
         <IconButton icon={Settings} label="API 설정" onClick={openApiSettings} />
       </div>
     </header>

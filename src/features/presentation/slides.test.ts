@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveShortcuts } from '../../app/shortcuts';
 import type { KeyLike, SlideCommand, SlideState } from './slides';
 import { applySlideCommand, createWheelStepper, fitPageZoom, HUD_ZONE_PX, inHudZone, slideCommandForKey } from './slides';
 
@@ -57,6 +58,25 @@ describe('slideCommandForKey', () => {
     expect(slideCommandForKey(k('F4', { altKey: true }), none)).toBeNull();
     expect(slideCommandForKey(k('F11'), none)).toBeNull();
     expect(slideCommandForKey(k('Shift'), none)).toBeNull();
+  });
+
+  it('한글 입력 상태에서도 물리 키로 (ㅣ=L, ㅠ=B, ㅈ=W)', () => {
+    expect(slideCommandForKey(k('ㅣ', { code: 'KeyL' }), none)).toEqual({ kind: 'toggleLaser' });
+    expect(slideCommandForKey(k('ㅠ', { code: 'KeyB' }), none)).toEqual({ kind: 'blank', color: 'black' });
+    expect(slideCommandForKey(k('ㅈ', { code: 'KeyW' }), none)).toEqual({ kind: 'blank', color: 'white' });
+    expect(slideCommandForKey(k('Process', { code: 'KeyR' }), none)).toEqual({ kind: 'swallow' });
+    expect(slideCommandForKey(k('7', { code: 'Numpad7' }), none)).toEqual({ kind: 'digit', digit: '7' });
+  });
+
+  it('설정에서 바꾼 발표 키를 따른다 (바꾸기 전 키는 삼키기만)', () => {
+    const lookup = resolveShortcuts('web', { 'presentation.laser': 'p', 'presentation.black': null }).lookup.presentation;
+    expect(slideCommandForKey(k('p', { code: 'KeyP' }), none, lookup)).toEqual({ kind: 'toggleLaser' });
+    expect(slideCommandForKey(k('l', { code: 'KeyL' }), none, lookup)).toEqual({ kind: 'swallow' });
+    expect(slideCommandForKey(k('b', { code: 'KeyB' }), none, lookup)).toEqual({ kind: 'swallow' });
+    expect(slideCommandForKey(k('w', { code: 'KeyW' }), none, lookup)).toEqual({ kind: 'blank', color: 'white' });
+    // 고정 키(이동·Esc)는 그대로
+    expect(slideCommandForKey(k('Escape', { code: 'Escape' }), none, lookup)).toEqual({ kind: 'exit' });
+    expect(slideCommandForKey(k('ArrowRight', { code: 'ArrowRight' }), none, lookup)).toEqual({ kind: 'next' });
   });
 });
 

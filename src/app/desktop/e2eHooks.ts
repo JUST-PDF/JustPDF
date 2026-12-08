@@ -18,9 +18,12 @@ import { getActiveTab, isDirty, pageGeometryFrom } from '../../store/documents/s
 import { sumRotation } from '../../lib/coords/viewport';
 import { isPristine } from '../../services/export/exportDocument';
 import { useDocumentsStore } from '../../store/documents/store';
+import type { RibbonTabId } from '../../store/contracts';
 import { useOcrStore } from '../../store/ocr';
+import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
+import type { ShortcutOverrides } from '../shortcuts';
 
 const VIEWPORT_SELECTOR = '[aria-label="PDF 문서 보기"]';
 
@@ -401,6 +404,65 @@ const api = {
   async setNativeFullscreen(on: boolean) {
     await (await nativeWindow()).setFullscreen(on);
     return on;
+  },
+
+  /* ── v0.6.2 단축키 사용자 지정 (키 입력은 스크립트가 CDP Input으로, 버튼은 data-shortcut-* 로 누른다) ── */
+
+  shortcutState() {
+    const ui = useUiStore.getState();
+    const raw = localStorage.getItem('pdfstudio.settings.v1');
+    let saved: unknown = null;
+    try {
+      saved = raw ? ((JSON.parse(raw) as { state?: { shortcuts?: unknown } }).state?.shortcuts ?? null) : null;
+    } catch {
+      saved = 'parse-error';
+    }
+    return {
+      /** 스토어의 변경분 */
+      stored: useSettingsStore.getState().shortcuts,
+      /** localStorage에 실제로 저장된 변경분 */
+      saved,
+      recording: ui.shortcutRecording,
+      dialog: ui.dialog?.id ?? null,
+      section: document.querySelector<HTMLElement>('[data-settings-section]')?.dataset.settingsSection ?? null,
+      recorder: document.querySelector('[data-shortcut-recorder]')?.textContent ?? null,
+      confirm: document.querySelector('[role="alertdialog"][aria-label="단축키 지정 확인"]')?.textContent ?? null,
+      error: document.querySelector('[data-shortcut-row] [role="alert"]')?.textContent ?? null,
+      activeTool: ui.activeTool,
+    };
+  },
+
+  /** 설정 > 단축키의 버튼 누르기 (id가 있으면 그 명령 줄의 버튼: record·reset·confirm·cancel, 없으면 reset-all·reset-all-confirm) */
+  async clickShortcut(action: string, id?: string) {
+    const scope: ParentNode | null = id ? document.querySelector(`[data-shortcut-row="${id}"]`) : document;
+    const button = scope?.querySelector<HTMLButtonElement>(`[data-shortcut-action="${action}"]`);
+    if (!button) throw new Error(`단축키 버튼 없음: ${id ?? ''} ${action}`);
+    button.focus();
+    button.click();
+    await sleep(150);
+    return api.shortcutState();
+  },
+
+  setShortcuts(overrides: ShortcutOverrides) {
+    useSettingsStore.getState().setShortcuts(overrides);
+    return api.shortcutState();
+  },
+
+  async setRibbonTab(tab: RibbonTabId) {
+    useUiStore.getState().setRibbonTab(tab);
+    await sleep(100);
+    return tab;
+  },
+
+  /** 버튼 툴팁 ('펜 (G)') — 이름이 정확히 label인 버튼 */
+  buttonTitle(label: string) {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button[title]')].find((b) => b.title === label || b.title.startsWith(`${label} (`));
+    return button?.title ?? null;
+  },
+
+  closeDialog() {
+    useUiStore.getState().closeDialog();
+    return api.shortcutState();
   },
 };
 

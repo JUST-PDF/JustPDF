@@ -17,7 +17,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { shortcutLabel } from '../../app/keymap';
+import type { CommandId } from '../../app/shortcuts';
 import {
   actualSize,
   fitPage,
@@ -34,13 +34,13 @@ import {
 import { IconButton, RibbonButton, RibbonGroup } from '../../components/ui/buttons';
 import { cn } from '../../lib/cn';
 import { startPresentation } from '../presentation/presentation';
-import { detectPlatformKind } from '../../services/platform';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useUiStore } from '../../store/ui';
 import { RIBBON_GROUPS, RIBBON_TABS } from './ribbonSpec';
 import { ZoomSelect } from './ZoomSelect';
 
-const PLATFORM = detectPlatformKind();
+/** 손 도구 툴팁: H(변경 가능) · Space(고정, 누르는 동안) */
+const HAND_COMMANDS: readonly CommandId[] = ['tool.hand', 'tool.spaceHand'];
 
 function HomeTab() {
   const tool = useUiStore((s) => s.activeTool);
@@ -60,22 +60,22 @@ function HomeTab() {
   return (
     <>
       <RibbonGroup label="도구">
-        <RibbonButton icon={MousePointer2} label="선택" shortcut="V" active={tool === 'select'} onClick={() => setTool('select')} />
-        <RibbonButton icon={Hand} label="손" shortcut="H · Space" active={tool === 'hand' || spaceHand} onClick={() => setTool('hand')} />
+        <RibbonButton icon={MousePointer2} label="선택" command="tool.select" active={tool === 'select'} onClick={() => setTool('select')} />
+        <RibbonButton icon={Hand} label="손" command={HAND_COMMANDS} active={tool === 'hand' || spaceHand} onClick={() => setTool('hand')} />
       </RibbonGroup>
 
       <RibbonGroup label="확대/축소">
         <div className="flex flex-col justify-center gap-1 px-1">
           <div className="flex items-center gap-0.5">
-            <IconButton icon={ZoomOut} label="축소" shortcut="Ctrl+-" disabled={disabled} onClick={zoomOut} />
+            <IconButton icon={ZoomOut} label="축소" command="view.zoomOut" disabled={disabled} onClick={zoomOut} />
             <ZoomSelect disabled={disabled} />
-            <IconButton icon={ZoomIn} label="확대" shortcut="Ctrl+=" disabled={disabled} onClick={zoomIn} />
+            <IconButton icon={ZoomIn} label="확대" command="view.zoomIn" disabled={disabled} onClick={zoomIn} />
           </div>
           <div className="flex items-center gap-0.5">
             <IconButton
               icon={MoveHorizontal}
               label="너비 맞춤"
-              shortcut={shortcutLabel('fitWidth', PLATFORM)}
+              command="view.fitWidth"
               showLabel
               active={view.fitMode === 'width'}
               disabled={disabled}
@@ -84,13 +84,13 @@ function HomeTab() {
             <IconButton
               icon={Maximize2}
               label="페이지 맞춤"
-              shortcut={shortcutLabel('fitPage', PLATFORM)}
+              command="view.fitPage"
               showLabel
               active={view.fitMode === 'page'}
               disabled={disabled}
               onClick={fitPage}
             />
-            <IconButton icon={Scaling} label="100%" shortcut={shortcutLabel('actualSize', PLATFORM)} showLabel disabled={disabled} onClick={actualSize} />
+            <IconButton icon={Scaling} label="100%" command="view.actualSize" showLabel disabled={disabled} onClick={actualSize} />
           </div>
         </div>
       </RibbonGroup>
@@ -109,14 +109,14 @@ function HomeTab() {
         <RibbonButton
           icon={Presentation}
           label="발표"
-          shortcut={shortcutLabel('present', PLATFORM)}
+          command="presentation.start"
           disabled={disabled}
           onClick={startPresentation}
         />
       </RibbonGroup>
 
       <RibbonGroup label="찾기">
-        <RibbonButton icon={Search} label="검색" shortcut="Ctrl+F" disabled={disabled} onClick={openSearch} />
+        <RibbonButton icon={Search} label="검색" command="view.find" disabled={disabled} onClick={openSearch} />
       </RibbonGroup>
 
       <RibbonGroup label="캡처·클립보드">
@@ -131,7 +131,7 @@ function HomeTab() {
         <RibbonButton
           icon={ClipboardPaste}
           label="이미지 붙여넣기"
-          shortcut="Ctrl+V"
+          command="edit.paste"
           disabled={disabled}
           onClick={() => void pasteImageFromClipboard()}
         />
@@ -178,6 +178,7 @@ export function Ribbon() {
                   icon={item.icon}
                   label={item.label}
                   {...(item.phase !== undefined ? { phase: item.phase } : {})}
+                  {...(item.command ? { command: item.command } : {})}
                   {...(item.shortcut ? { shortcut: item.shortcut } : {})}
                   active={item.activeWhen === 'organizeGrid' ? organizeGridOpen : item.activeWhen !== undefined && item.activeWhen === activeTool}
                   disabled={item.phase === undefined && item.needsDocument !== false && !documentReady}

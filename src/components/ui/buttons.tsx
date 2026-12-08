@@ -1,10 +1,15 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ShortcutCommandRef } from '../../app/shortcutRuntime';
+import { useShortcutLabel } from '../../app/shortcutRuntime';
 import { cn } from '../../lib/cn';
 
 interface BaseProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   readonly icon: LucideIcon;
   readonly label: string;
+  /** 단축키 명령 → 툴팁에 지금 유효한 키 (설정 > 단축키에서 바꾸면 즉시 갱신) */
+  readonly command?: ShortcutCommandRef;
+  /** 툴팁 보충 설명 (키 뒤에 붙는다) */
   readonly shortcut?: string;
   readonly active?: boolean;
   /** 아직 구현되지 않은 기능의 Phase 표시 */
@@ -15,12 +20,19 @@ function tooltip(label: string, shortcut?: string, phase?: number): string {
   return [label, shortcut ? `(${shortcut})` : '', phase ? `— Phase ${phase}에서 구현` : ''].filter(Boolean).join(' ');
 }
 
+/** 명령 키 + 보충 설명 → 'Ctrl+F' / 'H · Space' / '드래그로 영역 선택' */
+function useShortcutText(command: ShortcutCommandRef | undefined, shortcut: string | undefined): string {
+  const keys = useShortcutLabel(command);
+  return [keys, shortcut].filter(Boolean).join(' · ');
+}
+
 /** 리본의 큰 버튼 (아이콘 + 아래 라벨) */
-export function RibbonButton({ icon: Icon, label, shortcut, active, phase, className, ...rest }: BaseProps) {
+export function RibbonButton({ icon: Icon, label, command, shortcut, active, phase, className, ...rest }: BaseProps) {
+  const shortcutText = useShortcutText(command, shortcut);
   return (
     <button
       type="button"
-      title={tooltip(label, shortcut, phase)}
+      title={tooltip(label, shortcutText, phase)}
       aria-pressed={active}
       className={cn(
         'relative flex h-full min-w-[56px] flex-col items-center justify-center gap-1 rounded-md px-2 text-[11px] leading-tight',
@@ -46,6 +58,7 @@ export function RibbonButton({ icon: Icon, label, shortcut, active, phase, class
 export function IconButton({
   icon: Icon,
   label,
+  command,
   shortcut,
   active,
   phase,
@@ -53,10 +66,11 @@ export function IconButton({
   showLabel = false,
   ...rest
 }: BaseProps & { readonly showLabel?: boolean }) {
+  const shortcutText = useShortcutText(command, shortcut);
   return (
     <button
       type="button"
-      title={tooltip(label, shortcut, phase)}
+      title={tooltip(label, shortcutText, phase)}
       aria-label={label}
       aria-pressed={active}
       className={cn(

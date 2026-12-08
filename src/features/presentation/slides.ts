@@ -6,7 +6,13 @@
  * 처음·끝: Home / End, 숫자 입력 후 Enter로 그 쪽
  * L 레이저 포인터 · B(또는 .) 검은 화면 · W(또는 ,) 흰 화면 · Esc 종료
  * (발표용 리모컨은 대부분 PageUp/PageDown·B 또는 .·F5/Esc를 보낸다)
+ *
+ * 키 표는 단축키 레지스트리(app/shortcuts.ts의 PRESENTATION_COMMANDS, 범위 'presentation')에서 온다.
+ * 레이저·검은 화면·흰 화면은 설정 > 단축키에서 바꿀 수 있고, 나머지(이동·숫자·Esc)는 고정이다.
+ * 조합은 물리 키(code) 기준 → 한글 입력 상태에서도 L·B·W가 그대로 동작한다.
  */
+import type { ComboSource } from '../../app/shortcuts';
+import { comboOf, resolveShortcuts } from '../../app/shortcuts';
 import { PDF_TO_CSS_UNITS } from '../../lib/coords/viewport';
 
 export type BlankScreen = 'black' | 'white' | null;
@@ -35,59 +41,68 @@ export type SlideCommand =
   /** 처리는 하되 아무 일도 하지 않음 (기본 동작·앱 단축키만 막는다) */
   | { readonly kind: 'swallow' };
 
-export interface KeyLike {
-  readonly key: string;
-  readonly ctrlKey: boolean;
-  readonly altKey: boolean;
-  readonly metaKey: boolean;
-  readonly shiftKey: boolean;
+/** 키 이벤트에서 쓰는 부분 (code가 있으면 물리 키 기준) */
+export type KeyLike = ComboSource;
+
+/** 조합 → 발표 명령 ID (범위 'presentation') */
+export type PresentationLookup = ReadonlyMap<string, string>;
+
+/** 사용자 변경이 없을 때의 발표 키 표 (발표 키는 웹·데스크톱 공통) */
+export const DEFAULT_PRESENTATION_LOOKUP: PresentationLookup = resolveShortcuts('web', {}).lookup.presentation;
+
+function commandForId(id: string | undefined, combo: string): SlideCommand | null {
+  switch (id) {
+    case 'presentation.next':
+      return { kind: 'next' };
+    case 'presentation.previous':
+      return { kind: 'prev' };
+    case 'presentation.first':
+      return { kind: 'first' };
+    case 'presentation.last':
+      return { kind: 'last' };
+    case 'presentation.gotoPage':
+      return /^[0-9]$/.test(combo) ? { kind: 'digit', digit: combo } : null;
+    case 'presentation.laser':
+      return { kind: 'toggleLaser' };
+    case 'presentation.black':
+      return { kind: 'blank', color: 'black' };
+    case 'presentation.white':
+      return { kind: 'blank', color: 'white' };
+    case 'presentation.exit':
+      return { kind: 'exit' };
+    default:
+      return null;
+  }
 }
 
-/** null = 발표 모드가 처리하지 않음 (Alt+F4·Alt+Tab 같은 시스템 조합, F11·F12 등은 그대로 둔다) */
-export function slideCommandForKey(event: KeyLike, state: Pick<SlideState, 'digits'>): SlideCommand | null {
+/**
+ * 키 → 발표 명령. null = 발표 모드가 처리하지 않음 (Alt+F4·Alt+Tab 같은 시스템 조합, F11·F12 등은 그대로 둔다)
+ * lookup은 지금 유효한 발표 키 표 (설정에서 바꾼 값 반영, PresentationView가 넘긴다)
+ */
+export function slideCommandForKey(
+  event: KeyLike,
+  state: Pick<SlideState, 'digits'>,
+  lookup: PresentationLookup = DEFAULT_PRESENTATION_LOOKUP,
+): SlideCommand | null {
   if (event.altKey) return null;
   // Ctrl+L·F5(다시 시작)·Ctrl+S·Ctrl+P 등 앱·브라우저 단축키는 발표 중에 아무 일도 하지 않게
   if (event.ctrlKey || event.metaKey) return { kind: 'swallow' };
-  switch (event.key) {
-    case 'ArrowRight':
-    case 'ArrowDown':
-    case 'PageDown':
-      return { kind: 'next' };
-    case ' ':
-    case 'Spacebar':
-      return event.shiftKey ? { kind: 'prev' } : { kind: 'next' };
-    case 'Enter':
-      return state.digits ? { kind: 'commitDigits' } : { kind: 'next' };
-    case 'ArrowLeft':
-    case 'ArrowUp':
-    case 'PageUp':
-      return { kind: 'prev' };
-    case 'Backspace':
-      return state.digits ? { kind: 'eraseDigit' } : { kind: 'prev' };
-    case 'Home':
-      return { kind: 'first' };
-    case 'End':
-      return { kind: 'last' };
-    case 'Escape':
-      return { kind: 'exit' };
-    case 'l':
-    case 'L':
-      return { kind: 'toggleLaser' };
-    case 'b':
-    case 'B':
-    case '.':
-      return { kind: 'blank', color: 'black' };
-    case 'w':
-    case 'W':
-    case ',':
-      return { kind: 'blank', color: 'white' };
-    case 'F5':
-    case 'Tab':
-      return { kind: 'swallow' };
+  const combo = comboOf(event);
+  if (combo === null) return null; // Shift 단독·한/영 전환 등
+  const base = combo.startsWith('shift+') ? combo.slice('shift+'.length) : combo;
+  // 쪽 번호를 입력하는 중이면 Enter = 그 쪽으로, Backspace = 한 자리 지우기
+  if (state.digits && base === 'enter') return { kind: 'commitDigits' };
+  if (state.digits && base === 'backspace') return { kind: 'eraseDigit' };
+  const exact = commandForId(lookup.get(combo), combo);
+  if (exact) return exact;
+  // Shift를 함께 눌러도 같은 키로 (Shift+L, Shift+→ 등) — Shift+Space(이전 쪽)처럼 따로 정한 조합이 우선
+  if (base !== combo) {
+    const loose = commandForId(lookup.get(base), base);
+    if (loose) return loose;
   }
-  if (/^[0-9]$/.test(event.key)) return { kind: 'digit', digit: event.key };
+  if (base === 'f5' || base === 'tab') return { kind: 'swallow' };
   // 그 밖의 글자 키는 삼킨다 (편집 도구 단축키가 아래 화면에 적용되지 않게)
-  return event.key.length === 1 ? { kind: 'swallow' } : null;
+  return base.length === 1 ? { kind: 'swallow' } : null;
 }
 
 const clampIndex = (index: number, count: number) => Math.max(0, Math.min(index, count - 1));

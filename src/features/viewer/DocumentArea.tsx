@@ -1,6 +1,7 @@
 import { FileText, FolderOpen, Globe, History, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { closeTabById, openFilesFromDisk, openUrl, showOpenUrlDialog } from '../../app/commands';
+import { useShortcutLabel } from '../../app/shortcutRuntime';
 import { TextButton } from '../../components/ui/buttons';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { canRetry, retryTab } from '../../services/documents/openDocument';
@@ -17,6 +18,8 @@ import { Viewport } from './Viewport';
 
 function EmptyState() {
   const recentUrls = useSettingsStore((s) => s.recentUrls);
+  const openKey = useShortcutLabel('file.open', { primaryOnly: true });
+  const openUrlKey = useShortcutLabel('file.openUrl', { primaryOnly: true });
   return (
     <div className="flex h-full items-center justify-center overflow-auto bg-viewer p-8">
       <div className="w-full max-w-xl rounded-xl border-2 border-dashed border-line bg-panel/80 p-8 text-center">
@@ -31,7 +34,9 @@ function EmptyState() {
             <Globe className="size-4" /> URL에서 열기
           </TextButton>
         </div>
-        <p className="mt-3 text-xs text-fg-muted">Ctrl+O 파일 열기 · Ctrl+Shift+O URL 열기 · 웹 링크를 끌어다 놓아도 됩니다</p>
+        <p className="mt-3 text-xs text-fg-muted">
+          {[openKey && `${openKey} 파일 열기`, openUrlKey && `${openUrlKey} URL 열기`, '웹 링크를 끌어다 놓아도 됩니다'].filter(Boolean).join(' · ')}
+        </p>
 
         {recentUrls.length > 0 && (
           <div className="mt-6 text-left">

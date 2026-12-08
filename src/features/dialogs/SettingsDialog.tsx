@@ -1,5 +1,5 @@
 /**
- * API 설정 (AI 공급자·API 키·연결 테스트) + OCR 설정
+ * 설정: API (AI 공급자·API 키·연결 테스트) + OCR + 단축키 (ShortcutSettings.tsx)
  *
  *  - 공급자 설정(주소·모델·컨텍스트 창·연결 방식)은 설정 스토어(localStorage)에,
  *    API 키는 키 보관소(services/security/keyVault — localStorage 또는 sessionStorage의 별도 항목)에만 저장한다.
@@ -21,8 +21,9 @@ import type { AiProviderConfig, AiProviderPreset } from '../../store/contracts';
 import { useSettingsStore } from '../../store/settings';
 import { useUiStore } from '../../store/ui';
 import type { AppError } from '../../types/errors';
+import { ShortcutsSection } from './ShortcutSettings';
 
-type Section = 'ai' | 'ocr';
+type Section = 'ai' | 'ocr' | 'shortcuts';
 
 function useKeyVaultVersion(): number {
   return useSyncExternalStore(
@@ -349,13 +350,20 @@ function OcrSection() {
   );
 }
 
-export function SettingsDialog({ section }: { section: 'general' | 'ai' | 'ocr' }) {
+function initialSection(section: 'general' | 'ai' | 'ocr' | 'shortcuts'): Section {
+  return section === 'ocr' || section === 'shortcuts' ? section : 'ai';
+}
+
+export function SettingsDialog({ section }: { section: 'general' | 'ai' | 'ocr' | 'shortcuts' }) {
   const close = useUiStore((s) => s.closeDialog);
-  const [current, setCurrent] = useState<Section>(section === 'ocr' ? 'ocr' : 'ai');
+  // 단축키 녹화·덮어쓰기 확인 중에는 Esc가 녹화 취소 → 대화상자는 닫지 않는다
+  const recording = useUiStore((s) => s.shortcutRecording);
+  const [current, setCurrent] = useState<Section>(initialSection(section));
   return (
     <Dialog
-      title="API·OCR 설정"
+      title="설정"
       onClose={close}
+      closeOnEscape={!recording}
       className="w-[720px]"
       footer={
         <TextButton variant="primary" onClick={close}>
@@ -370,9 +378,12 @@ export function SettingsDialog({ section }: { section: 'general' | 'ai' | 'ocr' 
         options={[
           { value: 'ai', label: 'AI 공급자·API 키' },
           { value: 'ocr', label: 'OCR' },
+          { value: 'shortcuts', label: '단축키' },
         ]}
       />
-      <div className="max-h-[62vh] overflow-y-auto pr-1">{current === 'ai' ? <AiSection /> : <OcrSection />}</div>
+      <div className="max-h-[62vh] overflow-y-auto pr-1" data-settings-section={current}>
+        {current === 'ai' ? <AiSection /> : current === 'ocr' ? <OcrSection /> : <ShortcutsSection />}
+      </div>
     </Dialog>
   );
 }

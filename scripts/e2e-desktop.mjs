@@ -29,6 +29,9 @@
  *     Esc 후 줌·레이아웃·패널·도구·전체 화면 복원, 앱 밖에서 전체 화면을 끄면 발표도 종료
  * 14. KaTeX: 인라인·블록 수식 렌더, 글꼴은 앱 출처의 woff2만, CSP 위반 0
  * 15. 번들: dist/assets에 ORT wasm 사본 없음, vendor/ort 한 벌만
+ * 16. v0.6.2 단축키 사용자 지정: 한글 입력 상태(key 'ㅔ'·'Process')도 물리 키로 동작, Ctrl+/로 설정 > 단축키,
+ *     녹화(조합 키만은 확정 안 함, 변경 가능 키 충돌 → 덮어쓰기 확인, 고정 키 차단, Esc는 녹화만 취소),
+ *     G를 펜에 지정 → G 동작·P 해제·툴팁 즉시 갱신·바꾼 항목만 저장, 전체 기본값 복원, F5를 해제해도 새로고침 없음
  */
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -275,8 +278,19 @@ const KEYS = {
   Tab: { key: 'Tab', code: 'Tab', vk: 9 },
   F5: { key: 'F5', code: 'F5', vk: 116 },
   b: { key: 'b', code: 'KeyB', vk: 66, text: 'b' },
+  g: { key: 'g', code: 'KeyG', vk: 71, text: 'g' },
   l: { key: 'l', code: 'KeyL', vk: 76, text: 'l' },
+  p: { key: 'p', code: 'KeyP', vk: 80, text: 'p' },
+  r: { key: 'r', code: 'KeyR', vk: 82, text: 'r' },
   w: { key: 'w', code: 'KeyW', vk: 87, text: 'w' },
+  z: { key: 'z', code: 'KeyZ', vk: 90, text: 'z' },
+  slash: { key: '/', code: 'Slash', vk: 191, text: '/' },
+  Control: { key: 'Control', code: 'ControlLeft', vk: 17 },
+  /** 한글 입력 상태: key가 자모로 온다 (code는 물리 키 그대로) */
+  hangulP: { key: 'ㅔ', code: 'KeyP', vk: 80, text: 'ㅔ' },
+  hangulG: { key: 'ㅎ', code: 'KeyG', vk: 71, text: 'ㅎ' },
+  /** IME가 처리 중인 키 (key 'Process', VK_PROCESSKEY 229) */
+  processE: { key: 'Process', code: 'KeyE', vk: 229 },
   digit: (n) => ({ key: String(n), code: `Digit${n}`, vk: 48 + n, text: String(n) }),
   /** Shift+숫자 (US 자판에서 글자는 !·@ 등) */
   shiftDigit: (n) => ({ key: ')!@#$%^&*('[n], code: `Digit${n}`, vk: 48 + n }),
@@ -765,6 +779,118 @@ async function main() {
       'ORT 런타임 중복 없음 (dist/assets에 없음, vendor/ort만) — 위 로컬 OCR이 이 경로로 동작',
       ortDuplicates.length === 0 && ortVendor.some((f) => f.endsWith('.jsep.wasm')),
       `assets ${ortDuplicates.length ? ortDuplicates.join(', ') : '0개'}, vendor/ort ${ortVendor.join(', ')}`,
+    );
+
+    /* 16. v0.6.2 단축키 사용자 지정 — 레지스트리 + 바꾼 항목만 저장, 한글 입력 상태, 녹화기 */
+    await E(`activateTab(${JSON.stringify(scanTab.id)})`);
+    await sleep(300);
+    await E(`setTool('select')`);
+    await E('focusViewport()');
+    await press(cdp, KEYS.hangulP);
+    const hangulPen = await E('viewer()');
+    await press(cdp, KEYS.processE);
+    const processEdit = await E('viewer()');
+    check(
+      '한글 입력 상태: key가 ㅔ·Process로 와도 물리 키(P·E)로 펜·본문 수정 도구',
+      hangulPen.activeTool === 'pen' && processEdit.activeTool === 'editText',
+      `ㅔ(KeyP) → ${hangulPen.activeTool}, Process(KeyE) → ${processEdit.activeTool}`,
+    );
+    await E(`setTool('select')`);
+
+    await press(cdp, KEYS.slash, { modifiers: MOD.ctrl });
+    await sleep(300);
+    let sc = await E('shortcutState()');
+    check('Ctrl+/ → 설정 > 단축키 탭', sc.dialog === 'settings' && sc.section === 'shortcuts', `대화상자 ${sc.dialog}, 탭 ${sc.section}`);
+
+    sc = await E(`clickShortcut('record', 'tool.pen')`);
+    const recordingStarted = sc.recording && (sc.recorder ?? '').includes('원하는 키를 누르세요');
+    await keyDown(cdp, KEYS.Control, { modifiers: MOD.ctrl });
+    await sleep(150);
+    const modifierOnly = await E('shortcutState()');
+    await keyUp(cdp, KEYS.Control);
+    await sleep(100);
+    check(
+      '녹화 시작: 안내 표시 · Ctrl만 누른 상태는 확정하지 않음',
+      recordingStarted && modifierOnly.recording && (modifierOnly.recorder ?? '').includes('Ctrl+') && Object.keys(modifierOnly.stored).length === 0,
+      `녹화 ${sc.recording}, 안내 ${JSON.stringify(sc.recorder)}, Ctrl만: ${JSON.stringify(modifierOnly.recorder)}`,
+    );
+
+    await press(cdp, KEYS.r);
+    const conflict = await E('shortcutState()');
+    await press(cdp, KEYS.Escape);
+    const conflictCancelled = await E('shortcutState()');
+    check(
+      '변경 가능 키 충돌(R = 사각형) → [덮어쓰기(기존 해제)]/[취소] 확인, Esc는 확인만 취소 (대화상자 유지)',
+      (conflict.confirm ?? '').includes('사각형') && (conflict.confirm ?? '').includes('덮어쓰기') && Object.keys(conflict.stored).length === 0 &&
+        conflictCancelled.confirm === null && conflictCancelled.dialog === 'settings' && !conflictCancelled.recording,
+      `확인: ${JSON.stringify((conflict.confirm ?? '').slice(0, 50))} → 취소 후 대화상자 ${conflictCancelled.dialog}`,
+    );
+
+    await E(`clickShortcut('record', 'tool.pen')`);
+    await press(cdp, KEYS.z, { modifiers: MOD.ctrl });
+    const fixedBlocked = await E('shortcutState()');
+    await press(cdp, KEYS.Escape);
+    const recordCancelled = await E('shortcutState()');
+    check(
+      '고정 키(Ctrl+Z = 실행 취소)는 차단 · 녹화 중 Esc는 녹화만 취소 (대화상자 유지)',
+      fixedBlocked.recording && (fixedBlocked.error ?? '').includes('실행 취소') && Object.keys(fixedBlocked.stored).length === 0 &&
+        !recordCancelled.recording && recordCancelled.dialog === 'settings' && recordCancelled.recorder === null,
+      `오류: ${JSON.stringify((fixedBlocked.error ?? '').slice(0, 50))} → 대화상자 ${recordCancelled.dialog}`,
+    );
+
+    await E(`setRibbonTab('comment')`);
+    const penTitleBefore = await E(`buttonTitle('펜')`);
+    await E(`clickShortcut('record', 'tool.pen')`);
+    await press(cdp, KEYS.g);
+    const assigned = await E('shortcutState()');
+    const penTitleAfter = await E(`buttonTitle('펜')`);
+    check(
+      'G를 펜에 지정 → 바꾼 항목만 저장(localStorage) · 리본 툴팁 즉시 갱신',
+      JSON.stringify(assigned.stored) === '{"tool.pen":"g"}' && JSON.stringify(assigned.saved) === '{"tool.pen":"g"}' && penTitleBefore === '펜 (P)' && penTitleAfter === '펜 (G)',
+      `저장 ${JSON.stringify(assigned.saved)}, 툴팁 ${penTitleBefore} → ${penTitleAfter}`,
+    );
+    await press(cdp, KEYS.Escape);
+    const closed = await E('shortcutState()');
+    await E('focusViewport()');
+    await press(cdp, KEYS.g);
+    const viaG = await E('viewer()');
+    await E(`setTool('select')`);
+    await press(cdp, KEYS.p);
+    const viaP = await E('viewer()');
+    await press(cdp, KEYS.hangulG);
+    const viaHangulG = await E('viewer()');
+    check(
+      '녹화가 끝나면 Esc로 대화상자 닫힘 · 바꾼 키 바로 적용: G → 펜, P → 그대로, 한글 ㅎ(G) → 펜',
+      closed.dialog === null && viaG.activeTool === 'pen' && viaP.activeTool === 'select' && viaHangulG.activeTool === 'pen',
+      `대화상자 ${closed.dialog}, G ${viaG.activeTool} · P ${viaP.activeTool} · ㅎ ${viaHangulG.activeTool}`,
+    );
+    await E(`setTool('select')`);
+
+    await press(cdp, KEYS.slash, { modifiers: MOD.ctrl });
+    await sleep(300);
+    await E(`clickShortcut('reset-all')`);
+    const reset = await E(`clickShortcut('reset-all-confirm')`);
+    const penTitleReset = await E(`buttonTitle('펜')`);
+    await E('closeDialog()');
+    check(
+      '[전체 기본값 복원] → 변경분 비움 · 툴팁 P로',
+      JSON.stringify(reset.stored) === '{}' && JSON.stringify(reset.saved) === '{}' && penTitleReset === '펜 (P)',
+      `저장 ${JSON.stringify(reset.saved)}, 툴팁 ${penTitleReset}`,
+    );
+
+    await E(`setShortcuts({ 'presentation.start': null })`);
+    await E('focusViewport()');
+    await cdp.evaluate('window.__e2eNoReload = 2');
+    await press(cdp, KEYS.F5);
+    await sleep(800);
+    const f5Unbound = await E('presentation()');
+    const noReload = (await cdp.evaluate('window.__e2eNoReload')) === 2;
+    await E('setShortcuts({})');
+    await E(`setRibbonTab('home')`);
+    check(
+      '데스크톱: 발표 단축키를 해제해도 F5는 웹뷰 새로고침으로 새지 않음 (발표도 시작 안 함)',
+      noReload && f5Unbound.phase === 'idle',
+      `새로고침 없음 ${noReload}, 발표 ${f5Unbound.phase}`,
     );
 
     /* 1-b. CSP 위반·외부 요청 */

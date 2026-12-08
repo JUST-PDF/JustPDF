@@ -10,17 +10,22 @@ interface DialogProps {
   readonly children: ReactNode;
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** false면 Esc로 닫지 않는다 (예: 단축키 녹화 중 — Esc는 녹화 취소). 기본 true */
+  readonly closeOnEscape?: boolean;
 }
 
-export function Dialog({ title, onClose, children, footer, className }: DialogProps) {
+export function Dialog({ title, onClose, children, footer, className, closeOnEscape = true }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  // 효과를 다시 걸지 않고 최신 값을 읽는다 (다시 걸면 첫 입력란으로 포커스가 튄다)
+  const closeOnEscapeRef = useRef(closeOnEscape);
+  closeOnEscapeRef.current = closeOnEscape;
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const first = panelRef.current?.querySelector<HTMLElement>('input, textarea, select, button[data-autofocus]');
     first?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
+      if (event.key === 'Escape' && !event.isComposing && closeOnEscapeRef.current) {
         event.stopPropagation();
         onClose();
       }

@@ -68,11 +68,15 @@ import {
   showWatermarkDialog,
   toggleOrganizeGrid,
 } from '../../app/commands';
+import type { CommandId } from '../../app/shortcuts';
 import type { RibbonTabId, ToolId } from '../../store/contracts';
 
 export interface RibbonItem {
   readonly label: string;
   readonly icon: LucideIcon;
+  /** 단축키 명령 (툴팁에 지금 유효한 키) */
+  readonly command?: CommandId;
+  /** 툴팁 보충 설명 */
   readonly shortcut?: string;
   /** 구현 예정 Phase (있으면 안내만) */
   readonly phase?: number;
@@ -84,8 +88,8 @@ export interface RibbonItem {
 }
 
 /** 도구 버튼: 누르면 켜고, 켜져 있을 때 누르면 선택 도구로 */
-function tool(id: ToolId, label: string, icon: LucideIcon, shortcut?: string): RibbonItem {
-  return { label, icon, run: () => setTool(id, true), activeWhen: id, ...(shortcut ? { shortcut } : {}) };
+function tool(id: ToolId, label: string, icon: LucideIcon, command?: CommandId): RibbonItem {
+  return { label, icon, run: () => setTool(id, true), activeWhen: id, ...(command ? { command } : {}) };
 }
 
 export interface RibbonGroupSpec {
@@ -107,12 +111,12 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
   edit: [
     {
       label: '본문',
-      items: [tool('editText', '본문 수정', TextCursorInput, 'E'), tool('addText', '텍스트 박스', Type, 'T')],
+      items: [tool('editText', '본문 수정', TextCursorInput, 'tool.editText'), tool('addText', '텍스트 박스', Type, 'tool.addText')],
     },
     {
       label: '삽입',
       items: [
-        { label: '이미지', icon: ImagePlus, shortcut: 'Ctrl+V로 붙여넣기도 가능', run: () => void insertImageFromFile() },
+        { label: '이미지', icon: ImagePlus, command: 'edit.paste', shortcut: '붙여넣기로도 삽입', run: () => void insertImageFromFile() },
         tool('addLink', '링크', Link),
       ],
     },
@@ -120,17 +124,17 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
   comment: [
     {
       label: '텍스트 마크업',
-      items: [tool('highlight', '형광펜', Highlighter, 'K'), tool('underline', '밑줄', Underline), tool('strikeout', '취소선', Strikethrough)],
+      items: [tool('highlight', '형광펜', Highlighter, 'tool.highlight'), tool('underline', '밑줄', Underline), tool('strikeout', '취소선', Strikethrough)],
     },
     {
       label: '그리기',
-      items: [tool('pen', '펜', PenLine, 'P'), tool('eraser', '지우개', Eraser, 'Shift+E')],
+      items: [tool('pen', '펜', PenLine, 'tool.pen'), tool('eraser', '지우개', Eraser, 'tool.eraser')],
     },
     {
       label: '도형',
-      items: [tool('rect', '사각형', Square, 'R'), tool('ellipse', '원', Circle, 'O'), tool('line', '직선', Minus, 'L'), tool('arrow', '화살표', ArrowUpRight, 'A')],
+      items: [tool('rect', '사각형', Square, 'tool.rect'), tool('ellipse', '원', Circle, 'tool.ellipse'), tool('line', '직선', Minus, 'tool.line'), tool('arrow', '화살표', ArrowUpRight, 'tool.arrow')],
     },
-    { label: '메모', items: [tool('note', '스티키 노트', StickyNote, 'N')] },
+    { label: '메모', items: [tool('note', '스티키 노트', StickyNote, 'tool.note')] },
   ],
   organize: [
     {
@@ -143,7 +147,7 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
         { label: '왼쪽 회전', icon: RotateCcw, run: () => rotateSelectedPages(-90) },
         { label: '오른쪽 회전', icon: RotateCw, run: () => rotateSelectedPages(90) },
         { label: '복제', icon: CopyPlus, run: duplicateSelectedPages },
-        { label: '삭제', icon: Trash2, shortcut: 'Delete (그리드)', run: deleteSelectedPages },
+        { label: '삭제', icon: Trash2, command: 'edit.delete', shortcut: '페이지 그리드에서', run: deleteSelectedPages },
         { label: '빈 페이지', icon: FilePlus2, run: insertBlankPageAfterCurrent },
       ],
     },
@@ -208,6 +212,6 @@ export const RIBBON_GROUPS: Record<Exclude<RibbonTabId, 'home'>, readonly Ribbon
         { label: '번역', icon: Languages, shortcut: '현재 페이지 한국어 번역 (범위는 AI 패널에서)', run: () => aiQuick('translateKo', 'page') },
       ],
     },
-    { label: '패널', items: [{ label: 'AI 패널', icon: PanelRight, run: toggleAiPanel, needsDocument: false }] },
+    { label: '패널', items: [{ label: 'AI 패널', icon: PanelRight, command: 'ai.togglePanel', run: toggleAiPanel, needsDocument: false }] },
   ],
 };

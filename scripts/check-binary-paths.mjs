@@ -3,8 +3,9 @@
  *
  * 빌드한 PC의 경로가 실행 파일에 남지 않았는지 본다 (desktop-build.mjs의 --remap-path-prefix가 먹었는지).
  * 대소문자 무시, UTF-8(ASCII)과 UTF-16LE 둘 다, 구분자 \ · / · \\ 모두 찾는다.
- *   실패: 빌드 PC의 경로 — 사용자 홈(os.homedir · USERPROFILE), CARGO_HOME, RUSTUP_HOME, 프로젝트 루트,
+ *   실패: 빌드 PC의 경로 — 사용자 홈(os.homedir · USERPROFILE), CARGO_HOME, RUSTUP_HOME, 프로젝트 루트, TEMP · TMP,
  *         GitHub Actions의 GITHUB_WORKSPACE · RUNNER_TEMP · RUNNER_TOOL_CACHE, --forbid로 준 문자열(6글자 이상, 예: runneradmin)
+ *         경로마다 긴 이름과 8.3 짧은 이름도 함께 찾는다 (러너의 TEMP는 C:\Users\RUNNER~1\…, 홈은 C:\Users\runneradmin)
  *   참고(실패 아님): 그 밖의 X:\Users\… 모양 — 앱 안내 문구의 예시 경로(예: C:\Users\이름\…)도 여기에 걸리므로 목록만 보여 준다
  * 실패가 있으면 위치와 앞뒤 글자를 보여 주고 종료 코드 1.
  */
@@ -12,13 +13,39 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathForms, shortPaths } from './windows-paths.mjs';
 
 const MIN_NEEDLE = 6;
+const ABSOLUTE_PATH = /^(?:[a-z]:[\\/]|[\\/])/i;
+
+const trimNeedle = (value) => value.trim().replace(/[\\/]+$/, '');
 
 /** 기본으로 찾을 경로들 (비었거나 너무 짧은 값은 뺀다, 중복 제거) */
 export function defaultNeedles(env = process.env, home = homedir(), projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
-  const values = [home, env.USERPROFILE, env.CARGO_HOME, env.RUSTUP_HOME, projectRoot, env.GITHUB_WORKSPACE, env.RUNNER_TEMP, env.RUNNER_TOOL_CACHE];
-  return [...new Set(values.filter((v) => typeof v === 'string' && v.trim().length >= MIN_NEEDLE).map((v) => v.trim().replace(/[\\/]+$/, '')))];
+  const values = [home, env.USERPROFILE, env.CARGO_HOME, env.RUSTUP_HOME, projectRoot, env.TEMP, env.TMP, env.GITHUB_WORKSPACE, env.RUNNER_TEMP, env.RUNNER_TOOL_CACHE];
+  return [...new Set(values.filter((v) => typeof v === 'string' && v.trim().length >= MIN_NEEDLE).map(trimNeedle))];
+}
+
+/**
+ * 경로 모양인 값마다 긴 이름 · 8.3 짧은 이름을 더한다 (대소문자 무시 중복 제거, 6글자 미만은 뺀다).
+ * 경로가 아닌 값(예: runneradmin)은 그대로 둔다.
+ * @param {string[]} needles
+ * @param {(paths: string[]) => string[]} [shortOf] 테스트에서 바꿔 끼운다
+ */
+export function withPathForms(needles, shortOf = shortPaths) {
+  const paths = needles.filter((n) => ABSOLUTE_PATH.test(n));
+  const shorts = shortOf(paths);
+  const out = new Map();
+  const add = (value) => {
+    const text = trimNeedle(value);
+    if (text.length >= MIN_NEEDLE && !out.has(text.toLowerCase())) out.set(text.toLowerCase(), text);
+  };
+  for (const needle of needles) {
+    add(needle);
+    const i = paths.indexOf(needle);
+    if (i >= 0) for (const form of pathForms(needle, shorts[i])) add(form);
+  }
+  return [...out.values()];
 }
 
 /** 경로 하나 → 구분자 변형 (\ · / · \\) */
@@ -111,8 +138,8 @@ function parseArgs(argv) {
 
 function main() {
   const { files, extra } = parseArgs(process.argv.slice(2));
-  const needles = [...new Set([...defaultNeedles(), ...extra])];
-  console.log('실패로 보는 경로 (빌드 PC):');
+  const needles = withPathForms([...new Set([...defaultNeedles(), ...extra])]);
+  console.log('실패로 보는 경로 (빌드 PC, 긴 이름 · 8.3 짧은 이름 포함):');
   for (const n of needles) console.log(`  - ${n}`);
   console.log('참고로만 보여 주는 모양: X:\\Users\\…');
   let failed = 0;

@@ -1143,3 +1143,9 @@ v0.6.2부터 모든 단축키가 선언형 레지스트리 한 곳에서 나온�
   - 드라이런: 수동 실행은 Release 없이 Artifact만 올린다(`main`에서 돌리면 캐시가 `main`에 저장돼 태그 실행이 이어 받는다). 같은 태그로 다시 실행하면 초안은 덮어쓰고, 공개된 릴리스는 건드리지 않고 실패한다. 버전에 `-`가 있으면 pre-release.
   - `desktop-build.mjs`는 Tauri CLI를 셸·npx 없이 `node <@tauri-apps/cli>/tauri.js`로 실행하고, 바꿔 넣는 경로를 로그에 남긴다.
   - PowerShell(5.1 등)은 `npm run … -- --tag`의 `--`를 지워 npm이 `--tag`를 가져가므로, `release:check`는 `--tag` → `RELEASE_TAG` → `npm_config_tag` 순서로 태그를 찾는다(워크플로는 `RELEASE_TAG`).
+  - **8.3 짧은 이름**: 첫 드라이런(v0.7.1 커밋)에서 `cargo test`가 실패했다. 러너의 `TEMP`는 `C:\Users\RUNNER~1\…`(짧은 이름)이다. 자식 프로세스의 cwd는 받은 그대로 짧은 이름이고, `canonicalize`는 긴 이름(`runneradmin`)을 돌려줘 문자열 비교가 어긋났다. 테스트는 양쪽을 `dunce::canonicalize`해 비교한다.
+    - 같은 문제를 막으려고 `scripts/windows-paths.mjs`(긴 이름 `realpathSync.native` · 짧은 이름 PowerShell 한 번 · `samePath`)를 세 스크립트가 같이 쓴다.
+    - `desktop-build.mjs`: 경로마다 받은 표기·긴 이름·짧은 이름을 모두 `--remap-path-prefix`로 넘긴다.
+    - `check-binary-paths.mjs`: `TEMP`·`TMP`를 더하고 경로마다 긴·짧은 이름도 찾는다. 이전에는 `C:\Users\RUNNER~1\…`가 참고로만 나와 통과했다.
+    - `release-check.mjs`: git 최상위와 root를 긴 이름으로 비교한다. 이전에는 짧은 이름 root에서 추적 안 하는 파일까지 훑었다.
+    - 확인: `TMP`·`TEMP`를 짧은 이름으로 두고 `cargo test`·`vitest`를 모두 돌린다.

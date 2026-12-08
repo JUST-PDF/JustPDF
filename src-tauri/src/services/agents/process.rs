@@ -441,8 +441,10 @@ mod tests {
         assert_eq!(sink.report("stdin_fnv1a"), format!("{expected_hash:016x}"));
         assert_eq!(sink.report("stdin_utf8"), "true");
         assert_eq!(sink.report("cwd_entries"), "0", "빈 작업 폴더에서 실행");
+        // 양쪽을 실제 경로로 바꿔 비교: TEMP가 8.3 짧은 이름이면(GitHub 러너: C:\Users\RUNNER~1\…) 자식의 cwd는
+        // 받은 그대로 짧은 이름이고, canonicalize는 긴 이름(C:\Users\runneradmin\…)을 돌려준다
         let cwd = sink.report("cwd");
-        assert_eq!(dunce::simplified(Path::new(&cwd)), dunce::simplified(&dunce::canonicalize(ws.work_dir()).unwrap()));
+        assert_eq!(dunce::canonicalize(&cwd).unwrap(), dunce::canonicalize(ws.work_dir()).unwrap());
         assert_eq!(sink.report("console_window"), "none", "CREATE_NO_WINDOW: 콘솔 창 없음");
         assert_eq!(sink.report("in_job"), "true", "Job Object 안에서 실행");
         assert!(ws.remove());

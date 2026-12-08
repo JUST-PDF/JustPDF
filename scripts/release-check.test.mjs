@@ -8,12 +8,14 @@ import {
   cargoPackageVersion,
   checkVersions,
   findHardcodedVersions,
+  listCandidateFiles,
   parseArgs,
   readVersionSources,
   runReleaseCheck,
   scanKind,
   versionFromTag,
 } from './release-check.mjs';
+import { shortPaths } from './windows-paths.mjs';
 
 const CARGO_TOML = `[package]
 name = "justpdf"
@@ -224,4 +226,20 @@ describe('npm run release:check (CLI)', () => {
     expect(bad.code).toBe(1);
     expect(bad.out).toContain("태그 'v999.0.0'(999.0.0)가 package.json 버전");
   });
+});
+
+describe('검사할 파일 목록 (git)', () => {
+  it.runIf(process.platform === 'win32')('root가 8.3 짧은 이름이어도 git이 추적하는 파일만 본다 (폴더 훑기로 바뀌지 않는다)', () => {
+    const base = mkdtempSync(join(tmpdir(), 'release-check-git-'));
+    temps.push(base);
+    const root = join(base, 'justpdf-repository-long-name');
+    mkdirSync(root);
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    writeFileSync(join(root, 'tracked.txt'), 'a');
+    writeFileSync(join(root, 'untracked.txt'), 'b');
+    execFileSync('git', ['add', 'tracked.txt'], { cwd: root });
+    const [short] = shortPaths([root]);
+    expect(listCandidateFiles(root)).toEqual(['tracked.txt']);
+    expect(listCandidateFiles(short || root)).toEqual(['tracked.txt']);
+  }, 30_000); // git · PowerShell을 띄운다 (바쁜 러너에서 5초 기본값을 넘길 수 있다)
 });

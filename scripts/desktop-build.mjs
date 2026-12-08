@@ -11,6 +11,8 @@
  *
  * GitHub Actions(windows-latest)에서도 그대로 동작한다: CARGO_HOME·RUSTUP_HOME이 설정돼 있으면 그 값을,
  * 없으면 사용자 홈 아래 기본 위치(.cargo · .rustup)를 쓴다. 프로젝트 루트는 이 파일 위치에서 구한다.
+ * --remap-path-prefix는 글자 그대로 앞부분을 비교하므로, 경로마다 받은 표기 · 긴 이름 · 8.3 짧은 이름
+ * (예: C:\Users\runneradmin ↔ C:\Users\RUNNER~1)을 모두 넘긴다 — 어느 표기로 컴파일러에 들어가도 바뀐다.
  * Tauri CLI는 셸·npx 없이 node_modules의 것을 직접 실행한다 (인자를 셸이 다시 해석하지 않게).
  *
  * 추가 인자는 tauri build에 그대로 넘긴다 (예: npm run desktop:build -- --debug).
@@ -21,16 +23,19 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathForms, shortPaths } from './windows-paths.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cargoHome = resolve(process.env.CARGO_HOME ?? join(homedir(), '.cargo'));
 const rustupHome = resolve(process.env.RUSTUP_HOME ?? join(homedir(), '.rustup'));
 
-const mappings = [
+const sources = [
   [cargoHome, '/cargo'],
   [rustupHome, '/rustup'],
   [root, '/justpdf'],
 ];
+const shorts = shortPaths(sources.map(([from]) => from));
+const mappings = sources.flatMap(([from, to], i) => pathForms(from, shorts[i]).map((form) => [form, to]));
 const remap = mappings.map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
 
 // CARGO_ENCODED_RUSTFLAGS는 0x1F로 구분하므로 경로에 공백이 있어도 안전하다. 이미 설정된 플래그는 앞에 유지한다.

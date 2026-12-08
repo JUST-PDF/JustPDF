@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { samePath } from './windows-paths.mjs';
 
 export const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -192,8 +193,9 @@ export function scanKind(path) {
 /** 검사할 파일 목록 — root가 git 저장소의 최상위이면 추적 중인 파일, 아니면 폴더를 훑는다 */
 export function listCandidateFiles(root) {
   const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-  const samePath = (a, b) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
   try {
+    // git은 긴 이름을 돌려주므로 root가 8.3 짧은 이름(…\PDF_PR~1)이어도 같은 폴더로 봐야 한다
+    // (다르다고 보면 추적 안 하는 파일까지 훑는 쪽으로 조용히 바뀐다)
     if (!samePath(git(['rev-parse', '--show-toplevel']).trim(), root)) throw new Error('root가 저장소 최상위가 아님');
     return git(['ls-files', '-z']).split('\0').filter(Boolean);
   } catch {

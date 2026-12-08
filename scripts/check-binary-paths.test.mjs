@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultNeedles, findForbiddenPaths, separatorVariants } from './check-binary-paths.mjs';
+import { defaultNeedles, findForbiddenPaths, separatorVariants, withPathForms } from './check-binary-paths.mjs';
 
 const pad = (n) => Buffer.alloc(n, 0x41);
 const bin = (...parts) => Buffer.concat(parts.map((p) => (typeof p === 'string' ? Buffer.from(p, 'latin1') : p)));
@@ -42,12 +42,14 @@ describe('실행 파일 경로 위생 검사', () => {
     expect(hits.map((h) => h.kind)).toEqual(['profile', 'forbidden']);
   });
 
-  it('기본 경로: 홈·CARGO_HOME·RUSTUP_HOME·프로젝트 루트·러너 폴더 (빈 값·짧은 값 제외, 끝 구분자 제거, 중복 제거)', () => {
+  it('기본 경로: 홈·CARGO_HOME·RUSTUP_HOME·프로젝트 루트·TEMP·TMP·러너 폴더 (빈 값·짧은 값 제외, 끝 구분자 제거, 중복 제거)', () => {
     const needles = defaultNeedles(
       {
         USERPROFILE: 'C:\\Users\\runneradmin',
         CARGO_HOME: 'C:\\Users\\runneradmin\\.cargo\\',
         RUSTUP_HOME: 'C:\\Users\\runneradmin\\.rustup',
+        TEMP: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp',
+        TMP: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp',
         GITHUB_WORKSPACE: 'D:\\a\\JustPDF\\JustPDF',
         RUNNER_TEMP: 'D:\\a\\_temp',
         RUNNER_TOOL_CACHE: '',
@@ -55,7 +57,27 @@ describe('실행 파일 경로 위생 검사', () => {
       'C:\\Users\\runneradmin',
       'D:\\a\\JustPDF\\JustPDF',
     );
-    expect(needles).toEqual(['C:\\Users\\runneradmin', 'C:\\Users\\runneradmin\\.cargo', 'C:\\Users\\runneradmin\\.rustup', 'D:\\a\\JustPDF\\JustPDF', 'D:\\a\\_temp']);
+    expect(needles).toEqual([
+      'C:\\Users\\runneradmin',
+      'C:\\Users\\runneradmin\\.cargo',
+      'C:\\Users\\runneradmin\\.rustup',
+      'D:\\a\\JustPDF\\JustPDF',
+      'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp',
+      'D:\\a\\_temp',
+    ]);
     expect(separatorVariants('C:/Users/a')).toEqual(['C:\\Users\\a', 'C:/Users/a', 'C:\\\\Users\\\\a']);
+  });
+
+  it('8.3 짧은 이름: 홈의 짧은 이름(C:\\Users\\RUNNER~1)도 찾는 경로에 넣어, 러너 TEMP 아래 경로가 참고가 아니라 실패로 잡힌다', () => {
+    const shortOf = (paths) => paths.map((p) => (p === 'C:\\Users\\runneradmin' ? 'C:\\Users\\RUNNER~1' : ''));
+    const needles = withPathForms(['C:\\Users\\runneradmin', 'runneradmin', 'C:\\Users\\RUNNER~1\\'], shortOf);
+    expect(needles).toContain('C:\\Users\\RUNNER~1');
+    expect(needles).toContain('runneradmin');
+    // 대소문자만 다른 중복 · 끝 구분자는 하나로
+    expect(needles.filter((n) => n.toLowerCase() === 'c:\\users\\runner~1')).toHaveLength(1);
+
+    const buffer = bin(pad(8), 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\cargo-build\\x.rs', pad(8));
+    expect(findForbiddenPaths(buffer, ['C:\\Users\\runneradmin', 'runneradmin']).map((h) => h.kind)).toEqual(['profile']);
+    expect(findForbiddenPaths(buffer, needles).map((h) => h.kind)).toEqual(['forbidden']);
   });
 });

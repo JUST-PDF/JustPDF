@@ -117,6 +117,16 @@ export function activateTabByOrder(position: number): void {
   if (id) setActiveTab(id);
 }
 
+/** 다음(+1)/이전(-1) 탭으로, 끝에서는 반대쪽 끝으로 돌아간다 */
+export function cycleTab(delta: 1 | -1): void {
+  const { tabOrder, activeTabId, setActiveTab } = useDocumentsStore.getState();
+  if (tabOrder.length < 2) return;
+  const current = activeTabId ? tabOrder.indexOf(activeTabId) : -1;
+  const next = (current + delta + tabOrder.length) % tabOrder.length;
+  const id = tabOrder[next];
+  if (id) setActiveTab(id);
+}
+
 /** 인쇄 (Ctrl+P) — 저장본과 같은 최종 PDF를 인쇄 */
 export function printDocument(): void {
   const tab = getActiveTab();

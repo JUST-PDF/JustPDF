@@ -101,9 +101,10 @@ export function Viewport({ tab }: { tab: DocTab }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [observers, setObservers] = useState<PageObservers | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [spaceHeld, setSpaceHeld] = useState(false);
   const [panning, setPanning] = useState(false);
   const tool = useUiStore((s) => s.activeTool);
+  // Space를 누르고 있는 동안 임시 손 도구 (app/spaceHand.ts가 창 단위로 처리 — 활성 도구는 그대로)
+  const spaceHand = useUiStore((s) => s.spaceHand);
   const search = useUiStore(
     useShallow((s) => ({ tabId: s.search.tabId, hits: s.search.hits, activeIndex: s.search.activeIndex })),
   );
@@ -422,7 +423,9 @@ export function Viewport({ tab }: { tab: DocTab }) {
 
   /* ── 손 도구 (H 또는 Space 누른 동안) ───────────────────────────── */
 
-  const handActive = tool === 'hand' || spaceHeld;
+  const handActive = tool === 'hand' || spaceHand;
+  // 임시 손 도구 동안에는 페이지 위 도구(텍스트 선택·그리기 등)도 손 도구처럼 동작해야 끌어도 선택·그리기가 시작되지 않는다
+  const effectiveTool = handActive ? 'hand' : tool;
   const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -456,11 +459,6 @@ export function Viewport({ tab }: { tab: DocTab }) {
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     // 인라인 편집기·속성 바 입력란의 키는 페이지 이동·객체 이동으로 쓰지 않는다
     if (event.target !== event.currentTarget && (isTextEditingElement(event.target as HTMLElement) || (event.target as HTMLElement).tagName === 'SELECT')) return;
-    if (event.code === 'Space' && !event.repeat && tool !== 'hand') {
-      event.preventDefault();
-      setSpaceHeld(true);
-      return;
-    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const arrow = arrows[event.key];
@@ -501,9 +499,6 @@ export function Viewport({ tab }: { tab: DocTab }) {
         }
         break;
     }
-  };
-  const onKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.code === 'Space') setSpaceHeld(false);
   };
 
   /* ── 주석 · 선택 · 워터마크/머리글 (페이지별, 참조 안정) ─────────── */
@@ -600,8 +595,6 @@ export function Viewport({ tab }: { tab: DocTab }) {
       style={{ scrollbarGutter: 'stable' }}
       onScroll={onScroll}
       onKeyDown={onKeyDown}
-      onKeyUp={onKeyUp}
-      onBlur={() => setSpaceHeld(false)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endPan}
@@ -631,7 +624,7 @@ export function Viewport({ tab }: { tab: DocTab }) {
                 activeHit={activeHit && activeHit.pageId === info.page.id ? activeHit : null}
                 annotations={annotationsByPage.get(info.page.id) ?? EMPTY_ANNOTATIONS}
                 selectedAnnotationIds={selectedByPage.get(info.page.id) ?? EMPTY_IDS}
-                tool={tool}
+                tool={effectiveTool}
                 geometry={info.geom}
                 documentRotation={info.documentRotation}
                 decorations={decorationsByPage.get(info.page.id) ?? null}

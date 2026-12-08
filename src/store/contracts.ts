@@ -205,7 +205,11 @@ export type DialogState =
   | { id: 'leakGuard'; tabId: TabId; then: LeakGuardFollowUp; occurrences: readonly LeakGuardOccurrence[] };
 
 /** Leak Guard에 걸린 작업 (모두 마스킹한 뒤 이어서 할 일) */
-export type LeakGuardFollowUp = { readonly kind: 'save'; readonly saveAs: boolean } | { readonly kind: 'print' } | { readonly kind: 'compress' };
+export type LeakGuardFollowUp =
+  | { readonly kind: 'save'; readonly saveAs: boolean }
+  | { readonly kind: 'print' }
+  | { readonly kind: 'compress' }
+  | { readonly kind: 'present' };
 
 /** 마스킹한 문구가 본문 다른 위치에 남은 곳 (Leak Guard) */
 export interface LeakGuardOccurrence {
@@ -276,6 +280,8 @@ export interface UiStore {
   theme: ThemeId;
   ribbonTab: RibbonTabId;
   activeTool: ToolId;
+  /** Space를 누르고 있는 동안의 임시 손 도구 (activeTool은 그대로 → 떼면 이전 도구, app/spaceHand.ts) */
+  spaceHand: boolean;
   toolOptions: Record<ToolId, ToolOptions>;
   leftPanel: { open: boolean; panel: LeftPanelId; width: number };
   rightPanel: { open: boolean; panel: RightPanelId; width: number };
@@ -290,6 +296,7 @@ export interface UiStore {
   setTheme(theme: ThemeId): void;
   setRibbonTab(tab: RibbonTabId): void;
   setTool(tool: ToolId): void;
+  setSpaceHand(on: boolean): void;
   setToolOptions(tool: ToolId, patch: Partial<ToolOptions>): void;
   toggleLeftPanel(panel?: LeftPanelId): void;
   toggleRightPanel(panel?: RightPanelId): void;

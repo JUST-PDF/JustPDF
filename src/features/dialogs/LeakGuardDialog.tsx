@@ -11,6 +11,7 @@ import { TextButton } from '../../components/ui/buttons';
 import { redactionDraft } from '../../services/annotations/factory';
 import { saveTab } from '../../services/documents/saveDocument';
 import { printTab } from '../../services/print/printDocument';
+import { startPresentation } from '../presentation/presentation';
 import type { LeakGuardFollowUp, LeakGuardOccurrence } from '../../store/contracts';
 import { annotationActions } from '../../store/documents/annotationActions';
 import { useDocumentsStore } from '../../store/documents/store';
@@ -44,9 +45,9 @@ function currentRedactionColor(tabId: TabId): HexColor {
   return '#000000' as HexColor;
 }
 
-const VERB: Record<LeakGuardFollowUp['kind'], string> = { save: '저장', print: '인쇄', compress: '압축' };
+const VERB: Record<LeakGuardFollowUp['kind'], string> = { save: '저장', print: '인쇄', compress: '압축', present: '발표' };
 /** 버튼 이름 뒤 조사 (받침 있으면 '은') */
-const TOPIC: Record<LeakGuardFollowUp['kind'], string> = { save: '은', print: '는', compress: '은' };
+const TOPIC: Record<LeakGuardFollowUp['kind'], string> = { save: '은', print: '는', compress: '은', present: '는' };
 
 export function LeakGuardDialog({ tabId, then, occurrences }: { tabId: TabId; then: LeakGuardFollowUp; occurrences: readonly LeakGuardOccurrence[] }) {
   const closeDialog = useUiStore((s) => s.closeDialog);
@@ -77,6 +78,8 @@ export function LeakGuardDialog({ tabId, then, occurrences }: { tabId: TabId; th
     // 버튼 클릭(사용자 제스처) 안에서 바로 호출해야 '다른 이름으로 저장' 창을 띄울 수 있다
     if (then.kind === 'save') void saveTab(tabId, { saveAs: then.saveAs });
     else if (then.kind === 'print') void printTab(tabId);
+    // 발표: 전체 화면 요청도 이 클릭(사용자 제스처) 안에서 나가야 한다
+    else if (then.kind === 'present') startPresentation();
     else openDialog({ id: 'compress' });
   };
 

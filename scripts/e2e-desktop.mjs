@@ -7,6 +7,7 @@
  *   npm run test:desktop    [-- --exe <경로>] [--keep]
  *
  * 격리: 데이터 폴더(PDFSTUDIO_DATA_DIR)·문서 폴더를 임시 폴더에 새로 만든다 → 사용자 설정·복구 데이터·파일에 손대지 않는다.
+ *       단일 인스턴스 범위도 데이터 폴더별이라(services/launch.rs instance_identifier) 설치본이 켜져 있어도 그 창으로 넘어가지 않는다.
  * E2E 모드(PDFSTUDIO_E2E=1)에서만 DevTools 포트(PDFSTUDIO_E2E_CDP_PORT)가 열리고 window.__pdfstudioE2E가 생긴다.
  * 외부 인터넷을 쓰지 않는다: AI·웹 PDF는 이 스크립트가 127.0.0.1에 띄운 서버(CORS 헤더 없음)로 대신한다.
  *
@@ -22,9 +23,15 @@
  *  8. 인쇄: 인쇄 화면을 printToPDF(머리글/바닥글 켬)로 출력 → 날짜·주소 없음 (대조: 여백을 주면 주소가 찍힘)
  *  9. 창 닫기(X = WM_CLOSE): 저장 안 한 문서가 있으면 네이티브 확인창 → [취소] 유지 / [저장하지 않고 닫기] 종료 → 다음 실행 때 자동 복구
  * 10. 창 닫기(저장할 것 없음) → 확인 없이 종료
+ * 11. Space 임시 손: 자동 반복 keydown에도 scrollTop 불변·글자 선택 없음, 포커스된 툴바 버튼 재클릭 없음, 창 blur 시 원래 도구
+ * 12. 데스크톱 탭 단축키: Ctrl+1~9·Ctrl+Tab/Ctrl+Shift+Tab(순환)·Ctrl+W, 100%는 Ctrl+Shift+1
+ * 13. 발표 모드: F5(새로고침 없음)·Ctrl+L, 네이티브 전체 화면·앱 루트 inert·쪽 맞춤·최종본 회전, 레이저·검은 화면,
+ *     Esc 후 줌·레이아웃·패널·도구·전체 화면 복원, 앱 밖에서 전체 화면을 끄면 발표도 종료
+ * 14. KaTeX: 인라인·블록 수식 렌더, 글꼴은 앱 출처의 woff2만, CSP 위반 0
+ * 15. 번들: dist/assets에 ORT wasm 사본 없음, vendor/ort 한 벌만
  */
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -161,7 +168,11 @@ async function connectCdp(port, timeoutMs = 30_000) {
   const start = Date.now();
   let target = null;
   while (!target) {
-    if (Date.now() - start > timeoutMs) throw new Error('DevTools 대상을 찾지 못했습니다 (E2E 모드로 실행됐는지 확인)');
+    if (Date.now() - start > timeoutMs) {
+      throw new Error(
+        'DevTools 대상을 찾지 못했습니다 (E2E 모드로 실행됐는지, v0.6.1 이전 빌드라면 켜져 있는 PDF Studio 창으로 실행이 넘어가지 않았는지 확인)',
+      );
+    }
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
       target = list.find((t) => t.type === 'page' && /^https?:\/\/tauri\.localhost/.test(t.url));
@@ -250,6 +261,59 @@ async function pdfText(bytes) {
   const pages = doc.numPages;
   await task.destroy();
   return { text, pages };
+}
+
+/* ── 실제 키 입력 (CDP Input — 브라우저 기본 동작·자동 반복까지 사용자 입력과 같다) ─────────── */
+
+const MOD = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
+const KEYS = {
+  Space: { key: ' ', code: 'Space', vk: 32, text: ' ' },
+  PageDown: { key: 'PageDown', code: 'PageDown', vk: 34 },
+  ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', vk: 39 },
+  Home: { key: 'Home', code: 'Home', vk: 36 },
+  Escape: { key: 'Escape', code: 'Escape', vk: 27 },
+  Tab: { key: 'Tab', code: 'Tab', vk: 9 },
+  F5: { key: 'F5', code: 'F5', vk: 116 },
+  b: { key: 'b', code: 'KeyB', vk: 66, text: 'b' },
+  l: { key: 'l', code: 'KeyL', vk: 76, text: 'l' },
+  w: { key: 'w', code: 'KeyW', vk: 87, text: 'w' },
+  digit: (n) => ({ key: String(n), code: `Digit${n}`, vk: 48 + n, text: String(n) }),
+  /** Shift+숫자 (US 자판에서 글자는 !·@ 등) */
+  shiftDigit: (n) => ({ key: ')!@#$%^&*('[n], code: `Digit${n}`, vk: 48 + n }),
+};
+
+async function keyDown(cdp, k, { modifiers = 0, autoRepeat = false } = {}) {
+  const text = modifiers & (MOD.ctrl | MOD.alt | MOD.meta) ? undefined : k.text;
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: text ? 'keyDown' : 'rawKeyDown',
+    key: k.key,
+    code: k.code,
+    windowsVirtualKeyCode: k.vk,
+    nativeVirtualKeyCode: k.vk,
+    modifiers,
+    autoRepeat,
+    ...(text ? { text, unmodifiedText: text } : {}),
+  });
+}
+
+async function keyUp(cdp, k, { modifiers = 0 } = {}) {
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk, modifiers });
+}
+
+async function press(cdp, k, options = {}) {
+  await keyDown(cdp, k, options);
+  await keyUp(cdp, k, options);
+  await sleep(120);
+}
+
+/** Space를 누른 채 OS 자동 반복 repeats번 (30ms 간격) — keyup은 따로 */
+async function holdSpace(cdp, repeats) {
+  await keyDown(cdp, KEYS.Space);
+  for (let i = 0; i < repeats; i++) {
+    await sleep(30);
+    await keyDown(cdp, KEYS.Space, { autoRepeat: true });
+  }
+  await sleep(100);
 }
 
 /* ── 창 닫기·네이티브 대화상자 (Windows UI Automation) ───────────────────── */
@@ -524,6 +588,184 @@ async function main() {
       `${cleanText.pages}쪽, 추출 글자 ${JSON.stringify(cleanText.text.trim().slice(0, 40))} / 대조(여백 1.5cm): ${JSON.stringify(marginText.text.trim().replace(/\s+/g, ' ').slice(0, 60))}`,
     );
     check('대조 실험: 여백이 있으면 브라우저가 주소를 찍는다 (검사 방법이 유효함)', /tauri\.localhost/.test(marginText.text));
+
+    /* 11. v0.6.1 Space 임시 손 도구 — 실제 키 입력·자동 반복으로 */
+    await E(`activateTab(${JSON.stringify(scanTab.id)})`);
+    await sleep(500);
+    await E('setZoom(2)');
+    const handBefore = await E('focusViewport(200)');
+    await holdSpace(cdp, 20);
+    const handHeld = await E('viewer()');
+    await keyUp(cdp, KEYS.Space);
+    await sleep(150);
+    const handAfter = await E('viewer()');
+    check(
+      'Space 누르는 동안 손 도구 → 떼면 이전 도구 (자동 반복 keydown 20회에도 scrollTop 그대로)',
+      handHeld.spaceHand && handHeld.handClass && handHeld.activeTool === handBefore.activeTool && !handAfter.spaceHand && !handAfter.handClass &&
+        handAfter.scrollTop === handBefore.scrollTop && handAfter.activeTool === handBefore.activeTool,
+      `scrollTop ${handBefore.scrollTop} → ${handHeld.scrollTop} → ${handAfter.scrollTop}, 도구 ${handBefore.activeTool}/${handAfter.activeTool}`,
+    );
+    check('손 도구로 끄는 동안 텍스트 선택 안 됨 (user-select: none)', handHeld.userSelect === 'none', `user-select ${handHeld.userSelect}`);
+    await press(cdp, KEYS.PageDown);
+    await sleep(200);
+    const pageDownControl = await E('viewer()');
+    check('대조 실험: 같은 뷰포트에서 PageDown은 스크롤된다 (검사 방법이 유효함)', pageDownControl.scrollTop > handAfter.scrollTop, `scrollTop ${handAfter.scrollTop} → ${pageDownControl.scrollTop}`);
+
+    const buttonBefore = await E(`focusButton('확대')`);
+    await holdSpace(cdp, 5);
+    await keyUp(cdp, KEYS.Space);
+    await sleep(300);
+    const buttonAfter = await E('viewer()');
+    check(
+      '포커스가 남은 리본 버튼([확대])이 Space로 다시 눌리지 않음',
+      buttonBefore.focus === '확대' && buttonAfter.focus === '확대' && buttonAfter.zoom === buttonBefore.zoom,
+      `줌 ${buttonBefore.zoom} → ${buttonAfter.zoom}, 포커스 ${buttonAfter.focus}`,
+    );
+
+    await E(`setTool('pen')`);
+    await E('focusViewport()');
+    await holdSpace(cdp, 3);
+    const penHeld = await E('viewer()');
+    const penBlur = await E('blurWindow()');
+    await keyUp(cdp, KEYS.Space);
+    await sleep(150);
+    const penAfter = await E('viewer()');
+    check(
+      '누른 채 창 포커스를 잃으면(blur) 손 도구를 끝내고 이전 도구(펜)로',
+      penHeld.spaceHand && penHeld.activeTool === 'pen' && !penBlur.spaceHand && !penBlur.handClass && penAfter.activeTool === 'pen' && !penAfter.spaceHand,
+      `누름 ${penHeld.spaceHand}/${penHeld.activeTool}/손 커서 ${penHeld.handClass} → blur ${penBlur.spaceHand}/${penBlur.activeTool}/손 커서 ${penBlur.handClass} → 뗀 뒤 ${penAfter.activeTool}`,
+    );
+    await E(`setTool('select')`);
+
+    /* 12. v0.6.1 데스크톱 탭 단축키 (Ctrl+W · Ctrl+Tab · Ctrl+Shift+Tab · Ctrl+1~9) */
+    await E('focusViewport()');
+    const order = (await E('tabOrder()')).tabOrder;
+    const activeAfter = async (k, modifiers) => {
+      await press(cdp, k, { modifiers });
+      await sleep(250);
+      return (await E('tabOrder()')).activeTabId;
+    };
+    const tabKeys = {
+      ctrl1: await activeAfter(KEYS.digit(1), MOD.ctrl),
+      ctrl9: await activeAfter(KEYS.digit(9), MOD.ctrl),
+      ctrlTabWrap: await activeAfter(KEYS.Tab, MOD.ctrl),
+      ctrlShiftTabWrap: await activeAfter(KEYS.Tab, MOD.ctrl | MOD.shift),
+      ctrl2: await activeAfter(KEYS.digit(2), MOD.ctrl),
+      ctrlTab: await activeAfter(KEYS.Tab, MOD.ctrl),
+    };
+    check(
+      'Ctrl+1~9 직접 전환(9=마지막), Ctrl+Tab/Ctrl+Shift+Tab 다음/이전(끝에서 순환)',
+      order.length >= 3 &&
+        tabKeys.ctrl1 === order[0] &&
+        tabKeys.ctrl9 === order.at(-1) &&
+        tabKeys.ctrlTabWrap === order[0] &&
+        tabKeys.ctrlShiftTabWrap === order.at(-1) &&
+        tabKeys.ctrl2 === order[1] &&
+        tabKeys.ctrlTab === order[2],
+      `탭 ${order.length}개, ${Object.entries(tabKeys).map(([k, v]) => `${k}=${order.indexOf(v) + 1}`).join(' ')}`,
+    );
+    await E(`setZoom(2)`);
+    await press(cdp, KEYS.shiftDigit(1), { modifiers: MOD.ctrl | MOD.shift });
+    await sleep(300);
+    const actual = await E('viewer()');
+    check('데스크톱: 100%는 Ctrl+Shift+1 (Ctrl+1은 탭 전환)', Math.abs(actual.zoom - 1) < 1e-6 && actual.fitMode === 'none', `줌 ${actual.zoom}`);
+    await E(`activateTab(${JSON.stringify(urlTab.id)})`);
+    await sleep(300);
+    await E('focusViewport()');
+    await press(cdp, KEYS.w, { modifiers: MOD.ctrl });
+    await sleep(800);
+    const afterClose = await E('state()');
+    check(
+      'Ctrl+W: 현재 탭 닫기 (웹뷰·창은 그대로)',
+      !afterClose.tabs.some((t) => t.id === urlTab.id) && afterClose.tabs.length === order.length - 1 && app.child.exitCode === null,
+      `탭 ${order.length} → ${afterClose.tabs.length}`,
+    );
+
+    /* 13. v0.6.1 발표 모드 — F5·Ctrl+L 진입, 네이티브 전체 화면, 최종본, 복원, 전체 화면 해제 동기화 */
+    await E(`activateTab(${JSON.stringify(scanTab.id)})`);
+    await sleep(400);
+    await E('setZoom(1.25)');
+    // 저장 안 된 회전 → 발표는 열린 원본이 아니라 최종본(합성본)을 그려야 한다 (원본과 방향이 달라지게 회전)
+    let orient = await E(`rotateFirstPage(${JSON.stringify(scanTab.id)})`).then(() => E(`pageOrientation(${JSON.stringify(scanTab.id)}, 0)`));
+    if (orient.model === orient.source) {
+      await E(`rotateFirstPage(${JSON.stringify(scanTab.id)})`);
+      orient = await E(`pageOrientation(${JSON.stringify(scanTab.id)}, 0)`);
+    }
+    const orient2 = await E(`pageOrientation(${JSON.stringify(scanTab.id)}, 1)`);
+    const presentBefore = await E('focusViewport(0)');
+    await cdp.evaluate('window.__e2eNoReload = 1');
+    await press(cdp, KEYS.F5);
+    const shown = await E('waitPresentation("showing")', 60_000);
+    const orientationOf = (slide) => (slide.cssWidth > slide.cssHeight ? 'landscape' : 'portrait');
+    const fitsWindow = (slide, win) =>
+      slide && slide.cssWidth <= win.width + 1 && slide.cssHeight <= win.height + 1 && (Math.abs(slide.cssWidth - win.width) < 2 || Math.abs(slide.cssHeight - win.height) < 2);
+    check(
+      'F5 → 발표 모드: 네이티브 전체 화면 + 편집 화면 비활성(inert) + 페이지 맞춤 한 쪽',
+      shown.phase === 'showing' && shown.fullscreen && shown.rootInert && fitsWindow(shown.slide, shown.window) && (await cdp.evaluate('window.__e2eNoReload')) === 1,
+      `전체 화면 ${shown.fullscreen}, 창 ${shown.window.width}×${shown.window.height}, 쪽 ${shown.slide?.cssWidth.toFixed(0)}×${shown.slide?.cssHeight.toFixed(0)} (${shown.index + 1}/${shown.count})`,
+    );
+    await press(cdp, KEYS.Home);
+    const slide1 = await E('presentation()');
+    await press(cdp, KEYS.ArrowRight);
+    await sleep(400);
+    const slide2 = await E('presentation()');
+    check(
+      '최종본 표시: 저장 안 한 회전이 반영된 방향으로 그림(열린 원본과 다름), →로 다음 쪽',
+      !orient.pristine && orient.model !== orient.source &&
+        slide1.slide?.index === 0 && orientationOf(slide1.slide) === orient.model && slide2.slide?.index === 1 && orientationOf(slide2.slide) === orient2.model,
+      `1쪽 ${slide1.slide?.cssWidth.toFixed(0)}×${slide1.slide?.cssHeight.toFixed(0)} (편집 ${orient.model}, 원본 ${orient.source}), 2쪽 ${slide2.slide?.cssWidth.toFixed(0)}×${slide2.slide?.cssHeight.toFixed(0)} (${orient2.model})`,
+    );
+    await press(cdp, KEYS.l);
+    const laserOn = await E('presentation()');
+    await press(cdp, KEYS.b);
+    const blanked = await E('presentation()');
+    await press(cdp, KEYS.b);
+    await press(cdp, KEYS.l);
+    const restored = await E('presentation()');
+    check(
+      'L 레이저 포인터 · B 검은 화면 (다시 누르면 해제)',
+      laserOn.laser && laserOn.laserCanvas && blanked.blankOverlay === 'black' && restored.blankOverlay === null && !restored.laser && !restored.laserCanvas,
+      `레이저 ${laserOn.laserCanvas}, 가림 ${blanked.blankOverlay}`,
+    );
+    await press(cdp, KEYS.Escape);
+    const ended = await E('waitPresentation("idle")', 15_000);
+    const presentAfter = await E('viewer()');
+    check(
+      'Esc → 발표 종료: 전체 화면 해제, 줌·레이아웃·도구·패널 복원 (발표 중 L은 직선 도구로 새지 않음)',
+      !ended.overlay && !ended.fullscreen && !ended.rootInert &&
+        presentAfter.zoom === presentBefore.zoom && presentAfter.layout === presentBefore.layout && presentAfter.fitMode === presentBefore.fitMode &&
+        presentAfter.activeTool === presentBefore.activeTool && presentAfter.leftPanelOpen === presentBefore.leftPanelOpen && presentAfter.rightPanelOpen === presentBefore.rightPanelOpen,
+      `전체 화면 ${ended.fullscreen}, 줌 ${presentBefore.zoom}→${presentAfter.zoom}, 도구 ${presentAfter.activeTool}, 포커스 ${presentAfter.focus}`,
+    );
+    await E('focusViewport()');
+    await press(cdp, KEYS.l, { modifiers: MOD.ctrl });
+    const shown2 = await E('waitPresentation("showing")', 60_000);
+    await E('setNativeFullscreen(false)');
+    const lost = await E('waitPresentation("idle")', 15_000).catch((error) => ({ error: String(error) }));
+    check(
+      'Ctrl+L 진입 → OS 쪽에서 전체 화면을 풀면 발표도 함께 종료',
+      shown2.fullscreen && lost.phase === 'idle' && !lost.fullscreen && !lost.rootInert,
+      lost.error ?? `진입 시 전체 화면 ${shown2.fullscreen}, 해제 후 단계 ${lost.phase}`,
+    );
+
+    /* 14. v0.6.1 KaTeX 수식 — 폰트·CSS가 앱 자산에서 (CDN 없음, CSP font-src 'self') */
+    const math = await E('renderMath()', 30_000);
+    const foreignFonts = math.fontUrls.filter((u) => !/^https?:\/\/tauri\.localhost\/assets\/KaTeX_[\w-]+\.woff2$/.test(u));
+    check(
+      'KaTeX: 인라인·블록 수식 렌더링, 폰트는 앱 번들(woff2)에서만, CSP 위반 없음',
+      math.katex >= 3 && math.display >= 1 && math.errors === 0 && math.loadedFonts.includes('KaTeX_Main') && math.fontUrls.length > 0 && foreignFonts.length === 0 && math.cspViolations.length === 0,
+      `수식 ${math.katex}개(블록 ${math.display}), 폰트 ${math.loadedFonts.join(',')} · ${math.fontUrls.length}개 파일${foreignFonts.length ? `, 그 외: ${foreignFonts.join(', ')}` : ''}`,
+    );
+
+    /* 15. v0.6.1 ORT wasm 중복 제거 — 설치본 자산에 ORT 런타임은 vendor/ort 한 벌만 */
+    const distAssets = readdirSync(join(root, 'dist', 'assets'));
+    const ortDuplicates = distAssets.filter((f) => /^ort-wasm.*\.(wasm|mjs)$/.test(f));
+    const ortVendor = readdirSync(join(root, 'dist', 'vendor', 'ort'));
+    check(
+      'ORT 런타임 중복 없음 (dist/assets에 없음, vendor/ort만) — 위 로컬 OCR이 이 경로로 동작',
+      ortDuplicates.length === 0 && ortVendor.some((f) => f.endsWith('.jsep.wasm')),
+      `assets ${ortDuplicates.length ? ortDuplicates.join(', ') : '0개'}, vendor/ort ${ortVendor.join(', ')}`,
+    );
 
     /* 1-b. CSP 위반·외부 요청 */
     const cspLogs = consoleTexts.filter((t) => /Content Security Policy|Refused to (load|execute|connect|create|compile|evaluate)/i.test(t));

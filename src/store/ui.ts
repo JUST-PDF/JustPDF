@@ -62,6 +62,7 @@ export const useUiStore = create<UiStore>()(
       theme: 'light',
       ribbonTab: 'home',
       activeTool: 'select',
+      spaceHand: false,
       toolOptions: defaultToolOptions(),
       leftPanel: { open: true, panel: 'thumbnails', width: 220 },
       rightPanel: { open: false, panel: 'ai', width: 360 },
@@ -76,6 +77,7 @@ export const useUiStore = create<UiStore>()(
       setTheme: (theme) => set({ theme }),
       setRibbonTab: (ribbonTab) => set({ ribbonTab }),
       setTool: (activeTool) => set({ activeTool }),
+      setSpaceHand: (spaceHand) => set((s) => (s.spaceHand === spaceHand ? s : { spaceHand })),
       setToolOptions: (tool, patch) =>
         set((s) => ({ toolOptions: { ...s.toolOptions, [tool]: { ...s.toolOptions[tool], ...patch } } })),
       toggleLeftPanel: (panel) =>

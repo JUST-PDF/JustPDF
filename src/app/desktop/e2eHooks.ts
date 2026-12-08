@@ -5,6 +5,7 @@
  *
  * 화면 클릭 대신 앱이 실제로 쓰는 함수(열기·저장·OCR·AI 스트리밍·인쇄 준비)를 그대로 부른다.
  */
+import { usePresentationStore } from '../../features/presentation/presentationStore';
 import { streamChat } from '../../services/ai/openaiCompatible';
 import { saveTab } from '../../services/documents/saveDocument';
 import { openPdfUrl } from '../../services/documents/openDocument';
@@ -13,11 +14,19 @@ import { runOcr } from '../../services/ocr/runOcr';
 import { getPlatform } from '../../services/platform/current';
 import { mountPrintView, preparePrintPages } from '../../services/print/printDocument';
 import { pageActions } from '../../store/documents/pageActions';
-import { getActiveTab, isDirty } from '../../store/documents/selectors';
+import { getActiveTab, isDirty, pageGeometryFrom } from '../../store/documents/selectors';
+import { sumRotation } from '../../lib/coords/viewport';
+import { isPristine } from '../../services/export/exportDocument';
 import { useDocumentsStore } from '../../store/documents/store';
 import { useOcrStore } from '../../store/ocr';
 import { useUiStore } from '../../store/ui';
 import type { TabId } from '../../types/brand';
+
+const VIEWPORT_SELECTOR = '[aria-label="PDF 문서 보기"]';
+
+async function nativeWindow() {
+  return (await import('@tauri-apps/api/window')).getCurrentWindow();
+}
 
 const cspViolations: string[] = [];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -210,6 +219,188 @@ const api = {
   printCleanup() {
     printCleanup?.();
     printCleanup = null;
+  },
+
+  /* ── v0.6.1 폴리싱: Space 임시 손 도구·발표 모드·탭 단축키 (키 입력은 스크립트가 CDP Input으로 실제처럼 보낸다) ── */
+
+  activateTab(tabId: TabId) {
+    useDocumentsStore.getState().setActiveTab(tabId);
+    return api.state();
+  },
+
+  tabOrder() {
+    const { tabOrder, activeTabId } = useDocumentsStore.getState();
+    return { tabOrder, activeTabId };
+  },
+
+  /** 현재 탭의 줌(배율)·맞춤 모드를 바꾼다 (스크롤할 거리를 만들기 위해) */
+  async setZoom(zoom: number) {
+    const tab = getActiveTab();
+    if (!tab) throw new Error('탭 없음');
+    useDocumentsStore.getState().setView(tab.id, { zoom, fitMode: 'none', layout: 'continuous' });
+    await sleep(300);
+    return api.viewer();
+  },
+
+  viewer() {
+    const el = document.querySelector<HTMLElement>(VIEWPORT_SELECTOR);
+    const tab = getActiveTab();
+    const ui = useUiStore.getState();
+    const active = document.activeElement as HTMLElement | null;
+    return {
+      found: el !== null,
+      scrollTop: el?.scrollTop ?? -1,
+      scrollHeight: el?.scrollHeight ?? -1,
+      clientHeight: el?.clientHeight ?? -1,
+      handClass: el?.classList.contains('viewer-hand') ?? false,
+      userSelect: el ? getComputedStyle(el).userSelect : '',
+      spaceHand: ui.spaceHand,
+      activeTool: ui.activeTool,
+      zoom: tab?.view.zoom ?? null,
+      fitMode: tab?.view.fitMode ?? null,
+      layout: tab?.view.layout ?? null,
+      leftPanelOpen: ui.leftPanel.open,
+      rightPanelOpen: ui.rightPanel.open,
+      focus: active ? (active.getAttribute('aria-label') ?? active.getAttribute('title') ?? active.tagName) : null,
+    };
+  },
+
+  /** 뷰포트로 포커스 (스크롤 위치 지정 가능) */
+  focusViewport(scrollTop?: number) {
+    const el = document.querySelector<HTMLElement>(VIEWPORT_SELECTOR);
+    if (!el) throw new Error('뷰포트 없음');
+    if (scrollTop !== undefined) el.scrollTop = scrollTop;
+    el.focus({ preventScroll: true });
+    return api.viewer();
+  },
+
+  /** 리본 버튼(툴팁 이름이 label로 시작)에 포커스 — 방금 누른 버튼에 포커스가 남은 상태 재현 */
+  focusButton(label: string) {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      (b.getAttribute('aria-label') ?? b.title ?? '').startsWith(label),
+    );
+    if (!button) throw new Error(`버튼 없음: ${label}`);
+    button.focus();
+    return api.viewer();
+  },
+
+  setTool(tool: Parameters<ReturnType<typeof useUiStore.getState>['setTool']>[0]) {
+    useUiStore.getState().setTool(tool);
+    return api.viewer();
+  },
+
+  /** 창이 포커스를 잃은 상황 (Alt+Tab 등) */
+  async blurWindow() {
+    window.dispatchEvent(new Event('blur'));
+    // 스토어는 바로 바뀌지만 뷰포트 클래스(viewer-hand)는 React가 다시 그린 뒤에 바뀐다
+    await sleep(100);
+    return api.viewer();
+  },
+
+  async presentation() {
+    const state = usePresentationStore.getState();
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-presentation-stage] canvas');
+    const root = document.getElementById('root');
+    const blank = [...document.querySelectorAll<HTMLElement>('[data-presentation] > div')].find((d) => d.className.includes('z-20'));
+    return {
+      phase: state.phase,
+      index: state.index,
+      count: state.count,
+      laser: state.laser,
+      blank: state.blank,
+      overlay: document.querySelector('[data-presentation]') !== null,
+      laserCanvas: document.querySelector('[data-presentation-laser]') !== null,
+      blankOverlay: blank ? (blank.className.includes('bg-white') ? 'white' : 'black') : null,
+      slide: canvas
+        ? {
+            index: Number(canvas.dataset.slideIndex),
+            cssWidth: Number.parseFloat(canvas.style.width),
+            cssHeight: Number.parseFloat(canvas.style.height),
+            pixelWidth: canvas.width,
+            pixelHeight: canvas.height,
+          }
+        : null,
+      window: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio },
+      rootInert: root?.inert ?? false,
+      fullscreen: await (await nativeWindow()).isFullscreen(),
+      toasts: api.state().toasts,
+      dialog: useUiStore.getState().dialog?.id ?? null,
+    };
+  },
+
+  async waitPresentation(phase: 'idle' | 'showing', timeoutMs = 30_000) {
+    await waitFor(() => {
+      const s = usePresentationStore.getState();
+      if (s.phase !== phase) return false;
+      return phase === 'idle' || document.querySelector('[data-presentation-stage] canvas') !== null;
+    }, timeoutMs, `발표 ${phase}`);
+    await sleep(phase === 'idle' ? 600 : 300);
+    return api.presentation();
+  },
+
+  /** 쪽 방향: 편집 모델(저장 안 한 회전 포함)과 열려 있는 원본 문서 기준 — 발표가 최종본을 그리는지 확인용 */
+  pageOrientation(tabId: TabId, index: number) {
+    const tab = useDocumentsStore.getState().tabs[tabId];
+    const page = tab?.model.pages[index];
+    if (!tab || !page) throw new Error('쪽 없음');
+    const geom = pageGeometryFrom(tab.geometry, page);
+    const width = geom.viewBox[2] - geom.viewBox[0];
+    const height = geom.viewBox[3] - geom.viewBox[1];
+    const orientation = (rotation: number) => ((rotation % 180 === 0 ? width > height : height > width) ? 'landscape' : 'portrait');
+    return {
+      model: orientation(sumRotation(geom.intrinsicRotation, page.rotation)),
+      source: orientation(geom.intrinsicRotation),
+      pristine: isPristine(tab),
+    };
+  },
+
+  /** AI 패널·메모와 같은 Markdown 렌더러로 수식을 그려 KaTeX 폰트가 앱 자산에서 로드되는지 (CSP·오프라인) */
+  async renderMath() {
+    const [{ createElement }, { createRoot }, { flushSync }, { default: Markdown }, plugins] = await Promise.all([
+      import('react'),
+      import('react-dom/client'),
+      import('react-dom'),
+      import('react-markdown'),
+      import('../../lib/markdown/plugins'),
+    ]);
+    const host = document.createElement('div');
+    host.className = 'ai-markdown';
+    host.style.cssText = 'position:fixed;left:0;top:0;width:480px;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.append(host);
+    const root = createRoot(host);
+    const source = '인라인 $E = mc^2$ 와 \\(\\sqrt{2}\\)\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$\n';
+    flushSync(() =>
+      root.render(
+        createElement(
+          Markdown,
+          { remarkPlugins: plugins.MARKDOWN_REMARK_PLUGINS, rehypePlugins: plugins.MARKDOWN_REHYPE_PLUGINS },
+          plugins.normalizeMathDelimiters(source),
+        ),
+      ),
+    );
+    await document.fonts.ready;
+    await sleep(300);
+    await document.fonts.ready;
+    const result = {
+      katex: host.querySelectorAll('.katex').length,
+      display: host.querySelectorAll('.katex-display').length,
+      errors: host.querySelectorAll('.katex-error').length,
+      loadedFonts: [...new Set([...document.fonts].filter((f) => f.family.includes('KaTeX') && f.status === 'loaded').map((f) => f.family))],
+      fontUrls: performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .filter((name) => /KaTeX_/.test(name)),
+      cspViolations: [...cspViolations],
+    };
+    root.unmount();
+    host.remove();
+    return result;
+  },
+
+  /** 사용자가 OS 단축키 등으로 창 전체 화면을 끈 상황 */
+  async setNativeFullscreen(on: boolean) {
+    await (await nativeWindow()).setFullscreen(on);
+    return on;
   },
 };
 

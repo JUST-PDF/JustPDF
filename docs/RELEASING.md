@@ -6,18 +6,18 @@
 
 ## 체크리스트
 
-### 1. 버전 올리기 (예: 0.7.1)
+### 1. 버전 올리기 (예: 0.7.2)
 
 버전은 세 곳에 있고, 잠금 파일 두 개가 따라옵니다. 코드는 버전을 직접 적지 않고 여기서 읽습니다
 (웹: `package.json`, Rust: `CARGO_PKG_VERSION`).
 
 ```powershell
-npm version 0.7.1 --no-git-tag-version
+npm version 0.7.2 --no-git-tag-version
 ```
 `package.json`과 `package-lock.json`이 함께 바뀝니다.
 
-- `src-tauri/Cargo.toml`의 `[package]` → `version = "0.7.1"`
-- `src-tauri/tauri.conf.json` → `"version": "0.7.1"`
+- `src-tauri/Cargo.toml`의 `[package]` → `version = "0.7.2"`
+- `src-tauri/tauri.conf.json` → `"version": "0.7.2"`
 
 Cargo.lock의 justpdf 버전 맞추기 (`src-tauri` 폴더에서, 네트워크 없이 됩니다):
 ```powershell
@@ -34,9 +34,9 @@ npm run release:check
 - 버전 세 곳과 잠금 파일(`package-lock.json` · `Cargo.lock`)이 모두 같은지
 - 코드·설정에 버전이 박힌 곳이 없는지 (예: UA `JustPDF/<버전>`, 설치 파일 이름, README 배지)
 
-태그와도 맞춰 보려면 `-- --tag v0.7.1`을 붙입니다.
+태그와도 맞춰 보려면 `-- --tag v0.7.2`을 붙입니다.
 PowerShell 5.1이 `--`를 지워도 npm이 넘겨 주는 값(`npm_config_tag`)으로 태그 검사가 그대로 됩니다.
-`RELEASE_TAG=v0.7.1` 환경 변수로 줘도 됩니다.
+`RELEASE_TAG=v0.7.2` 환경 변수로 줘도 됩니다.
 
 ### 3. 커밋 → `main`에 병합·push
 
@@ -48,23 +48,23 @@ PowerShell 5.1이 `--`를 지워도 npm이 넘겨 주는 값(`npm_config_tag`)�
 
 ### 4. annotated 태그 만들기 · push
 
-태그 본문이 릴리스 본문 맨 위에 들어갑니다. 첫 줄에 버전(`v0.7.1`)이 있으면 그 줄이 제목이 됩니다.
+태그 본문이 릴리스 본문 맨 위에 들어갑니다. 첫 줄에 버전(`v0.7.2`)이 있으면 그 줄이 제목이 됩니다.
 
 ```powershell
-git tag -a v0.7.1 -m "JustPDF v0.7.1 — 한 줄 요약" -m "- 바뀐 점 1`n- 바뀐 점 2"
+git tag -a v0.7.2 -m "JustPDF v0.7.2 — 한 줄 요약" -m "- 바뀐 점 1`n- 바뀐 점 2"
 ```
 ```powershell
-git push origin v0.7.1
+git push origin v0.7.2
 ```
 
-가벼운 태그(`git tag v0.7.1`)여도 됩니다. 그때는 GitHub 자동 변경 내역(PR·커밋 목록)이 들어갑니다.
+가벼운 태그(`git tag v0.7.2`)여도 됩니다. 그때는 GitHub 자동 변경 내역(PR·커밋 목록)이 들어갑니다.
 
 ### 5. Actions 진행
 
 순서대로 진행하고, 하나라도 실패하면 Release를 만들지 않습니다.
 
 1. 버전 검사 (태그 ↔ 세 곳) — 의존성 설치 전에 바로 실패
-2. 회귀 테스트: `npm run typecheck` → `npx vitest run` → `cargo test --locked`
+2. 회귀 테스트: `npm run typecheck` → `npx vitest run` → `npx vite build`(Rust 테스트용 프런트엔드) → `cargo test --locked`
 3. `npm run desktop:build`: 빌드 PC 경로를 `/cargo` · `/rustup` · `/justpdf`로 바꿔 넣고 빌드
 4. 설치 파일 존재 확인, `justpdf.exe` 경로 위생 검사 (`C:\Users\runneradmin\…` 등이 남으면 실패)
 5. `Get-FileHash`로 `SHA256SUMS.txt`, 본문 생성 (다운로드 표·웹 링크·SmartScreen 안내·SHA-256·PowerShell 확인 명령)
@@ -82,10 +82,10 @@ Releases 화면에서 초안을 엽니다.
 
 | 상황 | 할 일 |
 | --- | --- |
-| 버전 검사 실패 (태그 ≠ 버전) | 태그를 지우고(`git push --delete origin v0.7.1`, `git tag -d v0.7.1`) 버전을 맞춘 커밋에 다시 태그 |
+| 버전 검사 실패 (태그 ≠ 버전) | 태그를 지우고(`git push --delete origin v0.7.2`, `git tag -d v0.7.2`) 버전을 맞춘 커밋에 다시 태그 |
 | 테스트·빌드 실패 | 고쳐서 `main`에 넣은 뒤 태그를 지우고 새 커밋에 다시 태그. 일시적인 실패면 Actions에서 **Re-run** |
 | 같은 태그로 다시 실행 | 초안이 이미 있으면 파일·본문을 덮어씁니다. **이미 공개된 릴리스는 건드리지 않고 실패**합니다 |
-| 공개한 릴리스에 문제 | 공개 릴리스·태그를 고쳐 쓰지 말고 다음 패치 버전(`v0.7.2`)으로 다시 냅니다 |
+| 공개한 릴리스에 문제 | 공개 릴리스·태그를 고쳐 쓰지 말고 다음 패치 버전(`v0.7.3`)으로 다시 냅니다 |
 
 ## 참고
 

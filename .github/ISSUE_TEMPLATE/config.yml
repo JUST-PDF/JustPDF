@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 보안 취약점 제보
+    url: https://github.com/JUST-PDF/JustPDF/blob/main/SECURITY.md
+    about: 취약점은 공개 이슈에 적지 말고 보안 정책의 방법으로 알려 주세요.

@@ -2,12 +2,17 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { webBasePath } from './server/basePath.ts';
 import { katexWoff2Only, noDuplicateOrtWasm } from './server/bundleTrimPlugin.ts';
 import { desktopBundle, isDesktopBuild } from './server/desktopBundlePlugin.ts';
 import { crossOriginIsolation } from './server/isolationPlugin.ts';
 import { justPdfProxy } from './server/proxyPlugin.ts';
 
+// 웹 배포 하위 경로: VITE_BASE_PATH가 있을 때만 (GitHub Pages: /JustPDF/). 없으면 기존과 같은 '/' — server/basePath.ts
+const base = webBasePath();
+
 export default defineConfig({
+  ...(base !== undefined ? { base } : {}),
   plugins: [react(), tailwindcss(), crossOriginIsolation(), justPdfProxy(), desktopBundle(), katexWoff2Only(), noDuplicateOrtWasm()],
   resolve: {
     // onnxruntime-web: wasm을 품지 않는 외부 wasm용 빌드(ort.min.mjs) — 런타임은 env.wasm.wasmPaths(public/vendor/ort)에서만 불러온다

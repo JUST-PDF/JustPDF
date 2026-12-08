@@ -2,6 +2,7 @@
  * 웹 NetworkAdapter
  *  - 외부 PDF: 같은 출처 Vite 미들웨어(/api/proxy-pdf)를 경유해 CORS를 원천 차단
  *  - API 호출: transport 'direct'(브라우저 fetch) 또는 'proxy'(/api/proxy)
+ *  - 정적 호스팅 웹 버전(hostedWeb.ts)에는 프록시가 없다: 외부 PDF는 직접 받고, 'proxy' 전송은 바로 proxy_unavailable
  */
 import { concatChunks, hasPdfSignature } from '../../../lib/bytes';
 import { filenameFromContentDisposition, filenameFromUrl } from '../../../lib/http/contentDisposition';
@@ -24,6 +25,7 @@ import {
   makeHttpResponse,
   tooLargeError,
 } from '../httpCommon';
+import { isHostedWeb } from './hostedWeb';
 
 export const PROXY_PDF_PATH = '/api/proxy-pdf';
 export const PROXY_API_PATH = '/api/proxy';
@@ -139,9 +141,12 @@ function toHttpResponse(response: Response, body: ReadableStream<Uint8Array> | n
 export class WebNetworkAdapter implements NetworkAdapter {
   readonly platform = 'web' as const;
   readonly #origin: string;
+  /** 같은 출처 프록시(/api/proxy-pdf, /api/proxy)가 있는지 — 정적 호스팅 웹 버전에는 없다 (hostedWeb.ts) */
+  readonly #proxy: boolean;
 
-  constructor(origin: string = window.location.origin) {
+  constructor(origin: string = window.location.origin, options: { proxy?: boolean } = {}) {
     this.#origin = origin;
+    this.#proxy = options.proxy ?? !isHostedWeb();
   }
 
   async fetchBinary(url: string, options: FetchBinaryOptions = {}): Promise<BinaryResponse> {
@@ -156,7 +161,9 @@ export class WebNetworkAdapter implements NetworkAdapter {
       throw new NetworkError('bad_url', 'http/https 주소만 열 수 있습니다.');
     }
 
-    const direct = parsed.protocol === 'blob:' || parsed.protocol === 'data:' || parsed.origin === this.#origin;
+    const sameOrigin = parsed.protocol === 'blob:' || parsed.protocol === 'data:' || parsed.origin === this.#origin;
+    // 프록시가 없으면(정적 호스팅) 다른 출처 PDF도 브라우저가 직접 받는다 — 사이트가 CORS를 허용할 때만 성공
+    const direct = sameOrigin || !this.#proxy;
     const requestUrl = direct ? parsed.toString() : `${PROXY_PDF_PATH}?url=${encodeURIComponent(parsed.toString())}`;
 
     let response: Response;
@@ -164,6 +171,11 @@ export class WebNetworkAdapter implements NetworkAdapter {
       response = await fetch(requestUrl, { signal, credentials: 'same-origin' });
     } catch (error) {
       if (isAbortError(error)) throw new NetworkError('aborted', '다운로드를 취소했습니다.', { cause: error });
+      // 브라우저는 CORS 실패와 네트워크 실패를 구분하지 못한다 → 다른 출처 직접 요청이고 온라인이면 CORS로 추정
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (!sameOrigin && direct && online) {
+        throw new NetworkError('cors', '이 사이트는 브라우저가 파일을 직접 받아 가는 것을 허용하지 않습니다 (CORS).', { cause: error });
+      }
       throw new NetworkError('network', '네트워크 요청에 실패했습니다.', { cause: error });
     }
 
@@ -238,6 +250,9 @@ export class WebNetworkAdapter implements NetworkAdapter {
       throw new NetworkError('bad_url', 'API 주소는 http/https여야 합니다.');
     }
     if (signal?.aborted) throw new NetworkError('aborted', '요청을 취소했습니다.');
+    if (transport === 'proxy' && !this.#proxy) {
+      throw new NetworkError('proxy_unavailable', '웹 버전에는 로컬 프록시(/api/proxy)가 없습니다.');
+    }
 
     // 하나의 컨트롤러로 [사용자 취소 · 헤더 시간 초과 · 본문 멈춤]을 모두 처리 → fetch와 본문 스트림이 즉시 끊긴다
     const controller = new AbortController();

@@ -4,6 +4,7 @@
 import { redactSecrets } from '../../lib/security/redactSecrets';
 import type { AppError, AppErrorKind } from '../../types/errors';
 import { NetworkError } from '../platform/NetworkAdapter';
+import { isHostedWeb } from '../platform/web/hostedWeb';
 import { keyVault } from '../security/keyVault';
 
 interface Copy {
@@ -17,7 +18,9 @@ function copyFor(kind: AppErrorKind, status?: number, retryAfterSec?: number): C
     case 'cors':
       return {
         message: '이 서버는 브라우저의 직접 요청을 허용하지 않습니다 (CORS).',
-        hint: '설정에서 이 Provider의 연결 방식을 "로컬 프록시 경유"로 바꿔 다시 시도하세요.',
+        hint: isHostedWeb()
+          ? 'PDF라면 파일을 내려받은 뒤 열어 주세요. AI라면 브라우저 직접 요청을 허용하는 공급자를 고르세요. 데스크톱 앱에서는 이 제한 없이 열립니다.'
+          : '설정에서 이 Provider의 연결 방식을 "로컬 프록시 경유"로 바꿔 다시 시도하세요.',
         retryable: true,
       };
     case 'auth':
@@ -57,11 +60,17 @@ function copyFor(kind: AppErrorKind, status?: number, retryAfterSec?: number): C
     case 'bad_url':
       return { message: '올바른 URL이 아닙니다.', hint: 'http:// 또는 https:// 로 시작하는 주소를 입력하세요.', retryable: false };
     case 'proxy_unavailable':
-      return {
-        message: '로컬 프록시를 사용할 수 없습니다.',
-        hint: 'npm run dev 또는 npm run preview 로 실행 중인지 확인하세요.',
-        retryable: true,
-      };
+      return isHostedWeb()
+        ? {
+            message: '웹 버전에서는 로컬 프록시를 쓸 수 없습니다.',
+            hint: '설정에서 이 Provider의 연결 방식을 "브라우저 직접"으로 바꾸거나, 데스크톱 앱을 쓰세요.',
+            retryable: false,
+          }
+        : {
+            message: '로컬 프록시를 사용할 수 없습니다.',
+            hint: 'npm run dev 또는 npm run preview 로 실행 중인지 확인하세요.',
+            retryable: true,
+          };
     case 'pdf_invalid':
       return { message: '올바른 PDF 파일이 아니거나 손상된 파일입니다.', retryable: false };
     case 'pdf_password_required':

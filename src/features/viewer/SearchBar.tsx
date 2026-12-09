@@ -96,7 +96,7 @@ export function SearchBar({ tabId, pages }: { tabId: TabId; pages: readonly Page
           disabled={total === 0 || search.status !== 'done'}
           onClick={() => {
             const count = redactSearchHits(tabId);
-            if (count > 0) useUiStore.getState().pushToast({ level: 'info', message: `검색 결과 ${count}곳을 마스킹 표시했습니다. 실제 제거는 저장(Phase 4 영구 마스킹) 시 적용됩니다.` });
+            if (count > 0) useUiStore.getState().pushToast({ level: 'info', message: `검색 결과 ${count}곳을 마스킹 표시했습니다. 저장할 때 가린 글자가 문서에서 실제로 지워집니다.` });
           }}
         />
         <IconButton icon={X} label="검색 닫기" shortcut="Esc" onClick={closeSearch} />

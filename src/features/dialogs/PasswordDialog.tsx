@@ -41,8 +41,8 @@ export function PasswordDialog({ fileName, retry }: { fileName: string; retry: b
           placeholder="문서 열기 비밀번호"
         />
         <p className="mt-2 text-[11px] text-fg-muted">
-          비밀번호는 이 문서를 여는 데에만 쓰이며 저장되지 않습니다. 암호화된 PDF는 편집 내용을 그대로 저장할 수 없어
-          저장 시 래스터 PDF로만 내보낼 수 있습니다 (Phase 4).
+          비밀번호는 이 문서를 여는 데에만 쓰이며 저장되지 않습니다. 암호가 걸린 PDF는 보기·검색·OCR·AI는 쓸 수 있지만,
+          고친 내용을 저장하는 기능은 아직 지원하지 않습니다.
         </p>
       </form>
     </Dialog>

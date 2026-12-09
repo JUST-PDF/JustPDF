@@ -78,7 +78,7 @@ function copyFor(kind: AppErrorKind, status?: number, retryAfterSec?: number): C
     case 'pdf_encrypted_unsupported':
       return {
         message: '암호화된 PDF는 편집 내용을 그대로 저장할 수 없습니다.',
-        hint: '보기·주석·OCR·AI는 사용할 수 있으며, 저장은 래스터 PDF로만 가능합니다.',
+        hint: '보기·검색·OCR·AI는 그대로 쓸 수 있습니다. 고친 내용을 저장하려면 암호를 푼 사본을 만든 뒤 그 파일을 열어 작업하세요.',
         retryable: false,
       };
     case 'font_load_failed':

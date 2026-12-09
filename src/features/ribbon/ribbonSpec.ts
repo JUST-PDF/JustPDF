@@ -1,6 +1,6 @@
 /**
  * 리본 탭 구성 (홈 탭 외의 도구 세트).
- * run이 있는 항목은 동작하고, phase가 있는 항목은 아직 구현 전이라 클릭 시 해당 Phase 안내를 띄운다.
+ * run이 있는 항목은 동작하고, unavailable 항목은 아직 지원하지 않는 기능이라 클릭 시 안내만 띄운다.
  */
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -82,8 +82,8 @@ export interface RibbonItem {
   readonly command?: CommandId;
   /** 툴팁 보충 설명 */
   readonly shortcut?: string;
-  /** 구현 예정 Phase (있으면 안내만) */
-  readonly phase?: number;
+  /** 아직 지원하지 않는 기능 (true면 누를 때 안내만) */
+  readonly unavailable?: boolean;
   readonly run?: () => void;
   /** 열린 문서가 있어야 동작 (기본 true) */
   readonly needsDocument?: boolean;

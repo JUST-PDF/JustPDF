@@ -30,7 +30,7 @@ const TOOL_HINTS: Partial<Record<ToolId, string>> = {
   arrow: '화살표 — 드래그 · Shift 45° 단위',
   note: '메모 — 붙일 위치를 클릭 · Ctrl+Enter 저장',
   signature: '서명 — 놓을 위치를 클릭 · Esc 취소',
-  redact: '영구 마스킹 표시 — 가릴 영역을 드래그 (실제 제거·저장은 Phase 4)',
+  redact: '영구 마스킹 — 가릴 영역을 드래그 · 저장할 때 가린 글자와 이미지를 문서에서 실제로 지웁니다',
 };
 
 /** 펜 안내: 지우개 단축키는 사용자가 바꿀 수 있어 지금 유효한 키로 */

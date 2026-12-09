@@ -43,8 +43,8 @@ export function notifyError(error: unknown): void {
   useUiStore.getState().pushToast({ level: 'error', message: appError.message, error: appError });
 }
 
-export function notImplemented(feature: string, phase: number): void {
-  useUiStore.getState().pushToast({ level: 'info', message: `${feature} 기능은 Phase ${phase}에서 구현됩니다.` });
+export function notImplemented(feature: string): void {
+  useUiStore.getState().pushToast({ level: 'info', message: `${feature} 기능은 아직 지원하지 않습니다.` });
 }
 
 /* ── 파일 ─────────────────────────────────────────────────────── */

@@ -177,12 +177,12 @@ export function Ribbon() {
                   key={item.label}
                   icon={item.icon}
                   label={item.label}
-                  {...(item.phase !== undefined ? { phase: item.phase } : {})}
+                  {...(item.unavailable ? { unavailable: true } : {})}
                   {...(item.command ? { command: item.command } : {})}
                   {...(item.shortcut ? { shortcut: item.shortcut } : {})}
                   active={item.activeWhen === 'organizeGrid' ? organizeGridOpen : item.activeWhen !== undefined && item.activeWhen === activeTool}
-                  disabled={item.phase === undefined && item.needsDocument !== false && !documentReady}
-                  onClick={() => (item.phase !== undefined ? notImplemented(item.label, item.phase) : item.run?.())}
+                  disabled={!item.unavailable && item.needsDocument !== false && !documentReady}
+                  onClick={() => (item.unavailable ? notImplemented(item.label) : item.run?.())}
                 />
               ))}
             </RibbonGroup>

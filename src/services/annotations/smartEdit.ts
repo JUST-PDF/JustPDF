@@ -213,7 +213,7 @@ export async function beginSmartEdit(tabId: TabId, pageId: PageId, point: PdfPoi
   if (!run) {
     useUiStore.getState().pushToast({
       level: 'info',
-      message: '이 위치에서 편집할 본문 텍스트를 찾지 못했습니다. (글자가 이미지인 스캔 문서는 Phase 5 OCR 이후 지원)',
+      message: '이 위치에서 고칠 본문 글자를 찾지 못했습니다. 글자가 이미지로 된 스캔 문서는 아직 본문 수정을 지원하지 않으니 텍스트 박스로 덧써 주세요.',
     });
     return;
   }

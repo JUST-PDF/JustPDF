@@ -12,12 +12,12 @@ interface BaseProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'child
   /** 툴팁 보충 설명 (키 뒤에 붙는다) */
   readonly shortcut?: string;
   readonly active?: boolean;
-  /** 아직 구현되지 않은 기능의 Phase 표시 */
-  readonly phase?: number;
+  /** 아직 지원하지 않는 기능 (흐리게 + "미지원" 표시, 툴팁에 안내) */
+  readonly unavailable?: boolean;
 }
 
-function tooltip(label: string, shortcut?: string, phase?: number): string {
-  return [label, shortcut ? `(${shortcut})` : '', phase ? `— Phase ${phase}에서 구현` : ''].filter(Boolean).join(' ');
+function tooltip(label: string, shortcut?: string, unavailable?: boolean): string {
+  return [label, shortcut ? `(${shortcut})` : '', unavailable ? '— 아직 지원하지 않습니다' : ''].filter(Boolean).join(' ');
 }
 
 /** 명령 키 + 보충 설명 → 'Ctrl+F' / 'H · Space' / '드래그로 영역 선택' */
@@ -27,27 +27,27 @@ function useShortcutText(command: ShortcutCommandRef | undefined, shortcut: stri
 }
 
 /** 리본의 큰 버튼 (아이콘 + 아래 라벨) */
-export function RibbonButton({ icon: Icon, label, command, shortcut, active, phase, className, ...rest }: BaseProps) {
+export function RibbonButton({ icon: Icon, label, command, shortcut, active, unavailable, className, ...rest }: BaseProps) {
   const shortcutText = useShortcutText(command, shortcut);
   return (
     <button
       type="button"
-      title={tooltip(label, shortcutText, phase)}
+      title={tooltip(label, shortcutText, unavailable)}
       aria-pressed={active}
       className={cn(
         'relative flex h-full min-w-[56px] flex-col items-center justify-center gap-1 rounded-md px-2 text-[11px] leading-tight',
         'text-fg transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40',
         active && 'bg-accent-soft text-accent',
-        phase !== undefined && 'text-fg-muted',
+        unavailable && 'text-fg-muted',
         className,
       )}
       {...rest}
     >
       <Icon className="size-[22px]" strokeWidth={1.6} />
       <span className="whitespace-nowrap">{label}</span>
-      {phase !== undefined && (
+      {unavailable && (
         <span className="absolute top-0.5 right-0.5 rounded bg-panel-muted px-1 text-[9px] font-medium text-fg-muted">
-          P{phase}
+          미지원
         </span>
       )}
     </button>
@@ -61,7 +61,7 @@ export function IconButton({
   command,
   shortcut,
   active,
-  phase,
+  unavailable,
   className,
   showLabel = false,
   ...rest
@@ -70,7 +70,7 @@ export function IconButton({
   return (
     <button
       type="button"
-      title={tooltip(label, shortcutText, phase)}
+      title={tooltip(label, shortcutText, unavailable)}
       aria-label={label}
       aria-pressed={active}
       className={cn(
